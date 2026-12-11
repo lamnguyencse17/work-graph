@@ -1,0 +1,90 @@
+"use client";
+import "@/app/inspector.css";
+
+import type { StageNode, WorkNode } from "@work-graph/contracts";
+import { useEffect, useRef } from "react";
+import { useBoard } from "./board-context";
+import { InteractionPanel } from "./interaction-panel";
+import { RunConsole } from "./run-console";
+import { NodeStagePanel } from "./node-stage-panel";
+import { NodeWorkPanel } from "./node-work-panel";
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The workspace is one rail, not three grid cells: the node form, the dialog a
+ * run is waiting on, and the run console stack and scroll together.
+ *
+ * It covers the board, so it behaves like a dialog rather than looking like one:
+ * it is announced as a dialog, focus moves into it, Tab stays inside, Escape
+ * closes, and closing returns focus to whatever opened it.
+ */
+export function NodeWorkspace({ node }: { node: StageNode | WorkNode }) {
+  const board = useBoard();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const restoreTo = useRef<Element | null>(null);
+
+  useEffect(() => {
+    restoreTo.current = document.activeElement;
+    const panel = panelRef.current;
+    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
+    (first ?? panel)?.focus();
+    return () => {
+      const target = restoreTo.current;
+      if (target instanceof HTMLElement && target.isConnected) target.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        board.selectNode(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const panel = panelRef.current;
+      if (panel === null) return;
+      const focusable = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      // Tab never leaves the surface that covers the board: without this the
+      // keyboard walks header controls the user cannot see.
+      if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && (active === first || active === panel)) {
+        event.preventDefault();
+        last.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [board]);
+
+  return (
+    <div
+      className="node-workspace"
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Workspace for ${node.title}`}
+      tabIndex={-1}
+    >
+      {node.kind === "stage" ? (
+        <NodeStagePanel stage={node} />
+      ) : (
+        <>
+          {/* A run waiting on a human comes first: answering it is the reason
+              this node was opened from the attention inbox. */}
+          <InteractionPanel node={node} />
+          <NodeWorkPanel node={node} />
+          <RunConsole node={node} />
+        </>
+      )}
+    </div>
+  );
+}

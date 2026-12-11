@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Work Graph</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        margin: 0;
+        background: Canvas;
+        color: CanvasText;
+      }
+      main {
+        max-width: 34rem;
+        padding: 2rem;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.75rem;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 0.85em;
+      }
+      p {
+        margin: 0 0 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Work Graph desktop shell</h1>
+      <p>
+        This page is the bundled fallback. The shell navigates to the local web
+        UI at <code>http://127.0.0.1:4318</code> by default.
+      </p>
+      <p>
+        If you are seeing this page, the shell could not load the web UI. Start
+        the engine and web app, or set <code>WORK_GRAPH_WEB_URL</code> to the
+        origin the window should load, then relaunch.
+      </p>
+      <p>
+        See <code>apps/desktop/README.md</code> for what is and is not
+        implemented.
+      </p>
+    </main>
+  </body>
+</html>

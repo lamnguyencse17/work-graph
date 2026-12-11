@@ -1,0 +1,876 @@
+/*
+ * Tokens, base elements, and the application shell: the sidebar, the topbar,
+ * the main area, and the dialogs and buttons every surface shares.
+ *
+ * Everything a single surface owns lives with that surface — board.css,
+ * inspector.css, attention.css, graph-view.css — and no selector appears in two
+ * sheets, so the cascade between them cannot depend on load order.
+ */
+
+:root {
+  --primary: #5645d4;
+  --primary-pressed: #4534b3;
+  --navy: #0a1530;
+  --canvas: #ffffff;
+  --surface: #f6f5f4;
+  --surface-soft: #fafaf9;
+  --hairline: #e5e3df;
+  --hairline-strong: #c8c4be;
+  --surface-muted: #f1efec;
+  --surface-hover: #e9e6e1;
+  --ink: #1a1a1a;
+  --slate: #5d5b54;
+  --steel: #787671;
+  --success: #1aae39;
+  --warning: #dd5b00;
+  --error: #e03131;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --font-sans:
+    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --shadow-overlay: 0 18px 50px rgb(10 21 48 / 18%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: rgb(86 69 212 / 18%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* The Next.js dev indicator is a 36px badge inset 20px from the bottom-left
+   corner, and it sits on top of the rail's footer. Reserve that corner only
+   while the indicator exists: the portal element is dev-only, so production
+   keeps its own padding. */
+
+body:has(nextjs-portal) .sidebar-footer {
+  padding-bottom: 44px;
+}
+
+/*
+ * Loading mirrors the board it replaces: same lane width, same header rhythm,
+ * same card footprint, so the first paint does not jump when data lands.
+ */
+
+.loading-board {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  min-height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  /* Tracks .board-view so the skeleton does not jump when the board arrives. */
+  padding: var(--space-5);
+  background: var(--surface);
+}
+
+.loading-column {
+  display: grid;
+  flex: 0 0 292px;
+  align-content: start;
+  align-self: stretch;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+}
+
+.skeleton-line {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+.skeleton-name {
+  width: 62%;
+  height: 13px;
+}
+
+.skeleton-guide {
+  width: 88%;
+  margin-bottom: var(--space-2);
+}
+
+.skeleton-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  height: 86px;
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+
+.skeleton-card-title {
+  width: 74%;
+}
+
+.skeleton-card-body {
+  width: 92%;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.spinning {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.executor-provenance {
+  margin-left: 5px;
+  color: var(--slate);
+  font-size: 11px;
+}
+
+/* A model chooser that shows where each model comes from. */
+.model-picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.model-picker-label {
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.model-picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-picker-trigger:hover {
+  border-color: #cfccc6;
+}
+
+.model-picker-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.model-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-picker-provider {
+  color: var(--slate);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.model-picker-empty {
+  color: var(--slate);
+}
+
+.model-picker-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(380px, 90vw);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--canvas);
+  box-shadow: 0 12px 30px rgb(10 21 48 / 12%);
+}
+
+.model-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--slate);
+}
+
+.model-picker-search input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+}
+
+.model-picker-list {
+  margin: 0;
+  padding: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.model-group {
+  margin: 6px 6px 2px;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-option:hover,
+.model-option[aria-selected="true"] {
+  background: var(--surface);
+}
+
+.model-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.model-option-name {
+  font-size: 13px;
+}
+
+.model-option-id {
+  color: var(--slate);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+
+/* The one card in the lane whose pickup run may fan it out. */
+.card-decompose {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.stage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.node-title {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.node-body {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--slate);
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.model-label {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 3px rgb(86 69 212 / 12%);
+}
+
+.retry-line {
+  color: #a61b1b;
+  font-size: 11px;
+}
+
+/* A finished run whose lane names a next step the engine may not enter. */
+.card-advance {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(86 69 212 / 10%);
+  color: var(--primary);
+  font-size: 11px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  outline-offset: 3px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/*
+ * A disabled action that still wears the primary fill reads as "click me and
+ * nothing happens". It drops to a neutral control and keeps full-strength text,
+ * because the adjacent note — not the fade — explains why it cannot be used.
+ */
+
+.button:disabled,
+.button.primary:disabled,
+.button.secondary:disabled {
+  border-color: var(--hairline);
+  background: var(--surface-muted);
+  color: var(--slate);
+  opacity: 1;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  /* A fixed row, not auto: without the explicit minmax(0, 1fr) row the rail's
+     content sets the row height, so a tall inbox grows the shell past the
+     viewport instead of giving the rail something to scroll inside. */
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+  overflow: hidden;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  background: var(--navy);
+  color: #fff;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-6);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* The rail gives its width back to the board on request: the boards list is
+   navigation, and navigation does not need 224px of a 13-inch screen. */
+.rail-toggle {
+  margin-left: auto;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: rgb(255 255 255 / 60%);
+}
+
+.rail-toggle:hover {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+
+.app-shell.rail-collapsed {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.rail-collapsed .brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.rail-collapsed .brand span,
+.rail-collapsed .sidebar-section-title,
+.rail-collapsed .board-link span,
+.rail-collapsed .sidebar-action span,
+.rail-collapsed .attention-inbox,
+.rail-collapsed .sidebar-footer {
+  display: none;
+}
+
+.rail-collapsed .board-link,
+.rail-collapsed .sidebar-action {
+  justify-content: center;
+  width: 40px;
+  margin-inline: auto;
+}
+
+.sidebar-section-title {
+  padding: 0 var(--space-2) var(--space-2);
+  color: rgb(255 255 255 / 55%);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.board-link,
+.sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: rgb(255 255 255 / 72%);
+  text-align: left;
+}
+
+.board-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-link:hover,
+.sidebar-action:hover {
+  background: rgb(255 255 255 / 8%);
+  color: #fff;
+}
+
+.board-link.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.sidebar-action {
+  margin-top: var(--space-2);
+}
+
+.sidebar-footer {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: auto;
+  padding: var(--space-3) var(--space-2) 0;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  color: rgb(255 255 255 / 48%);
+  font-size: 11px;
+}
+
+.local-indicator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: #8ce99a;
+}
+
+.main-area {
+  display: grid;
+  /* The implicit column would size to the workspace's content and push the
+     overlay panel past the viewport edge at narrow widths. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * The error banner only exists while there is an error, so the workspace is
+ * pinned to the last, flexible row. Without this it falls into the banner's
+ * auto row and the board collapses to its content height on a clean load.
+ */
+
+.main-area > .workspace {
+  grid-row: 3;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  min-height: 76px;
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.topbar-actions,
+.live-summary,
+.view-switch {
+  display: flex;
+  align-items: center;
+}
+
+.topbar-actions {
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.live-summary {
+  gap: 6px;
+  margin-right: var(--space-2);
+  color: var(--slate);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.view-switch {
+  padding: 3px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.view-switch button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--slate);
+}
+
+.view-switch button:hover {
+  color: var(--ink);
+}
+
+.view-switch button.active {
+  background: var(--canvas);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgb(10 21 48 / 10%);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-weight: 600;
+}
+
+.button.primary {
+  background: var(--primary);
+  color: #fff;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--primary-pressed);
+}
+
+.button.secondary {
+  border-color: var(--hairline-strong);
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.button.secondary:hover:not(:disabled) {
+  border-color: var(--slate);
+  background: var(--surface-soft);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--slate);
+}
+
+.icon-button:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid #ffc9c9;
+  background: #fff5f5;
+  color: #a61b1b;
+}
+
+.error-banner span {
+  flex: 1;
+}
+
+.workspace {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The task dialog is an overlay now, so the board keeps the full width and is
+   not pushed sideways when a card is opened. */
+
+/* Screen-reader text that a visual state still needs to announce. */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: rgb(10 21 48 / 38%);
+}
+
+.dialog {
+  width: min(480px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+  box-shadow: var(--shadow-overlay);
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dialog-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.dialog-body label {
+  display: grid;
+  gap: 6px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dialog-body input,
+.dialog-body textarea,
+.dialog-body select,
+.inspector input,
+.inspector textarea,
+.inspector select,
+.inspector-body input,
+.inspector-body textarea,
+.inspector-body select {
+  width: 100%;
+  padding: var(--space-2) 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+@media (max-width: 1050px) {
+  .app-shell {
+    grid-template-columns: 184px minmax(0, 1fr);
+  }
+
+  .live-summary {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .brand span,
+  .sidebar-section-title,
+  .board-link span,
+  .sidebar-footer {
+    display: none;
+  }
+
+  .sidebar-action {
+    display: flex;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin-inline: auto;
+    padding: 0;
+    overflow: hidden;
+    font-size: 0;
+  }
+
+  .brand {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .board-link {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .topbar {
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .topbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .workspace.with-inspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace.with-inspector .node-workspace {
+    inset: 0;
+    width: 100%;
+  }
+}
+
+/* Card metadata: the node's type, in the same words the inspector uses. Upper
+   case at 10px was the eyebrow this codebase removed everywhere else. */
+.node-type {
+  color: var(--steel);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--steel);
+  font-size: 12px;
+}

@@ -1,0 +1,1199 @@
+/*
+ * The board: lanes, their headers and counts, the cards inside them, and the
+ * drag affordances. Imported by the board view, which is the only surface that
+ * renders these.
+ */
+
+.board-list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.board-heading {
+  position: relative;
+  min-width: 0;
+}
+
+.board-name-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The chevron only exists when the board list is known; it opens the menu the
+   title belongs to rather than being decoration beside a heading. */
+.board-switcher-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--slate);
+}
+
+.board-switcher-trigger:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.board-switcher-trigger[aria-expanded="true"] {
+  background: var(--surface);
+  color: var(--primary);
+}
+
+.board-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  gap: 2px;
+  width: min(280px, 70vw);
+  max-height: 60vh;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+  box-shadow: var(--shadow-overlay);
+}
+
+.board-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+
+.board-menu-item:hover {
+  background: var(--surface);
+}
+
+.board-menu-item.current {
+  background: rgb(86 69 212 / 8%);
+  font-weight: 650;
+}
+
+.board-menu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The settings entries sit below the board list, after a hairline: switching a
+   board and configuring what runs are two jobs, and the menu says so. */
+.board-menu-separator {
+  height: 0;
+  margin: var(--space-1) 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.board-menu-hint {
+  flex: 0 0 auto;
+  color: var(--steel);
+  font-size: 11px;
+}
+
+.board-menu-current {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.board-heading h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-heading p {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--slate);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-state {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  min-height: 100%;
+  color: var(--slate);
+  text-align: center;
+}
+
+.empty-state h2,
+.empty-state p {
+  margin: 0;
+}
+
+.empty-state h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
+
+.empty-state p {
+  max-width: 34ch;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .board-heading p {
+    display: none;
+  }
+}
+
+.board-view {
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  /* Matches .topbar's inline padding so the lanes line up with the heading
+     instead of starting on a different vertical rule. */
+  padding: var(--space-5);
+  background: var(--surface);
+}
+
+/* A dashed lane at the end of the board: adding a stage is the last thing on
+   the trail, not a box competing with the first stage for attention. The lane
+   is a fixed-height card, so a long guide in a neighbouring stage can never
+   push it out of view. */
+
+.add-stage {
+  display: flex;
+  flex: 0 0 220px;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 132px;
+  padding: var(--space-4) var(--space-3);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-panel);
+  color: var(--slate);
+  background: transparent;
+  font-weight: 600;
+  text-align: center;
+}
+
+.add-stage-label {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.add-stage-hint {
+  max-width: 22ch;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.add-stage:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.add-stage:hover .add-stage-label {
+  color: var(--primary);
+}
+
+.add-stage:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* An empty board says what to do next and puts the add-stage lane beside that
+   sentence, so the first action is the only thing competing for attention. */
+
+.board-empty {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  min-width: 0;
+  max-width: 520px;
+  color: var(--slate);
+}
+
+.board-empty p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.column-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 18px;
+}
+
+.board-column {
+  display: flex;
+  /* Shrinks from its 292px basis before the board scrolls, so the lanes that
+     fit on screen end on a real inset instead of being sliced off at the
+     viewport edge. The floor keeps a busy board scrolling rather than
+     squeezing every lane to an unreadable width. */
+  flex: 0 1 292px;
+  /* The floor is the lane's real minimum: it also overrides the min-content
+     floor the guide's nowrap text used to set, so a lane can neither balloon
+     past its basis nor collapse below a readable width. */
+  min-width: 272px;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.board-column.drop-target {
+  border-color: var(--primary);
+  background: rgb(86 69 212 / 5%);
+}
+
+.board-column.interstitial {
+  border-style: dashed;
+  background: var(--surface);
+}
+
+/* Two fixed rows — title, then count and status — so a busy lane does not
+   reflow its heading the way a single flex row did. */
+
+.column-header {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.column-header h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.column-header span {
+  color: var(--steel);
+  font-size: 11px;
+}
+
+.column-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.column-summary span {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.column-summary .active {
+  color: var(--primary);
+  background: rgb(86 69 212 / 9%);
+}
+
+.column-summary .waiting {
+  color: #a84400;
+  background: #fff0e6;
+}
+
+.column-summary .failed {
+  color: #a61b1b;
+  background: #fff0f0;
+}
+
+/* The frame owns the lane's rule so a Show more control sits inside the
+   guide's block instead of under its border. */
+
+.column-guide-frame {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.board-column > .column-guide {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.column-guide {
+  display: block;
+  max-height: calc(2 * 1.4em + 2 * var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  border-bottom: 0;
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.4;
+  /* Long seeded guides are paragraphs, and one unbroken token must break
+     rather than widen the lane or paint over the card edge. */
+  overflow-wrap: anywhere;
+  /* A clamp that cuts a line in half reads as a bug. The seeded guide fades at
+     its own bottom edge instead, which says "more" and pairs with the control
+     that opens it. */
+  mask-image: linear-gradient(
+    180deg,
+    #000 calc(100% - 1.1em),
+    transparent 100%
+  );
+}
+
+/* Show more drops the clamp in place: the guide grows inside its lane instead
+   of sending the rest of the seeded text somewhere unreachable. */
+
+.column-guide.expanded {
+  display: block;
+  max-height: none;
+  overflow: visible;
+  mask-image: none;
+}
+
+.column-guide-toggle {
+  display: block;
+  padding: 0 var(--space-3) var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.column-guide-toggle:hover {
+  text-decoration: underline;
+}
+
+.column-guide-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.column-footer {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+/* Adding a task is the last row of its stage, never hidden behind the cards. */
+
+.add-task {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.add-task:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.add-task:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.column-cards {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+/*
+ * A lane with no cards shows a compact drop strip at the top of the card area
+ * rather than a full-height dashed slab: the whole lane is already a drop
+ * target, so a box that tall only made the lane look hollow.
+ */
+
+.column-empty {
+  display: grid;
+  flex: 0 0 auto;
+  min-height: 96px;
+  padding: var(--space-3);
+  place-items: center;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-control);
+  color: var(--slate);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.draggable-node {
+  position: relative;
+  /* Dragging starts anywhere on the card, so the whole card suppresses the
+     browser's own scroll gesture; the sensor's distance keeps clicks working. */
+  touch-action: none;
+  cursor: grab;
+}
+
+.draggable-node:active {
+  cursor: grabbing;
+}
+
+/* The card in the lane while its copy is carried: a faint placeholder, because
+   the card the person sees follows the pointer in the overlay. */
+.draggable-node.dragging {
+  opacity: 0.35;
+}
+
+.drag-overlay {
+  width: 292px;
+  cursor: grabbing;
+  transform: rotate(1.5deg);
+  filter: drop-shadow(0 12px 24px rgb(16 18 30 / 18%));
+  pointer-events: none;
+}
+
+.draggable-node .node-card-topline {
+  /* Clears the two card actions at the top right: grip, then delete. */
+  padding-right: 74px;
+}
+
+.card-delete {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--slate);
+}
+
+.card-delete:hover {
+  background: #fff0f0;
+  color: #a61b1b;
+}
+
+.card-delete:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.drag-handle {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--slate);
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-handle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.drag-handle:hover {
+  background: var(--surface);
+  color: var(--slate);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.node-card {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+  color: var(--ink);
+  text-align: left;
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.node-card:hover {
+  border-color: var(--hairline-strong);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgb(10 21 48 / 7%);
+}
+
+.node-card.selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.node-card.waiting {
+  border-left: 3px solid var(--warning);
+}
+
+.node-card-topline,
+.node-meta,
+.node-card-footer,
+.node-card-topline > span,
+.node-meta > span,
+.node-card-footer > span {
+  display: flex;
+  align-items: center;
+}
+
+.node-card-topline {
+  justify-content: space-between;
+  color: var(--warning);
+}
+
+.node-meta,
+.node-card-footer {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.node-meta > span,
+.node-card-footer > span {
+  gap: 4px;
+}
+
+.run-state {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-state.active {
+  color: var(--primary);
+  background: rgb(86 69 212 / 9%);
+}
+
+.run-state.waiting {
+  color: #a84400;
+  background: #fff0e6;
+}
+
+.run-state.failed {
+  color: #a61b1b;
+  background: #fff0f0;
+}
+
+/*
+ * Editing a board: the destructive control, the board-creation choice, and the
+ * stage's delete section. They live here because this sheet is the board's own
+ * and every one of them belongs to building a board.
+ */
+
+.button.danger {
+  border-color: #f0b4b4;
+  background: #fff5f5;
+  color: #a61b1b;
+}
+
+.button.danger:hover:not(:disabled) {
+  border-color: #d64545;
+  background: #ffe9e9;
+}
+
+.template-choice {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.template-choice legend {
+  padding: 0 0 6px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.template-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+
+.template-option:has(input:checked) {
+  border-color: var(--primary);
+  background: rgb(86 69 212 / 5%);
+}
+
+.template-option input {
+  margin-top: 3px;
+  accent-color: var(--primary);
+}
+
+.template-option > span {
+  display: grid;
+  gap: 2px;
+}
+
+.template-option strong {
+  color: var(--ink);
+}
+
+.template-option span span {
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.template-preview {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+
+.template-preview-label {
+  color: var(--steel);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.template-preview-stage {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+
+.template-preview-stage strong {
+  font-size: 13px;
+}
+
+.template-preview-stage span {
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.template-preview p,
+.field-hint,
+.dialog-target {
+  margin: 0;
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.stage-danger {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+
+.stage-danger .inspector-section-title {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+
+.stage-danger-count,
+.stage-danger p {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.stage-danger-confirm,
+.stage-danger-refusal {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+
+.stage-danger-refusal {
+  border-color: #ffc9c9;
+  background: #fff5f5;
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings: provider profiles, board default, and the task's Run gate */
+/* ------------------------------------------------------------------ */
+
+.dialog.dialog-wide {
+  width: min(640px, 100%);
+}
+
+.settings-body {
+  gap: var(--space-4);
+}
+
+/* Two scopes on one surface: the tab strip says which one is showing, and a
+   tab that cannot be edited says why through its title. */
+
+.settings-tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.settings-tab {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--slate);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-tab:hover:not(:disabled) {
+  color: var(--ink, var(--slate));
+}
+
+.settings-tab.active {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+}
+
+.settings-tab:disabled {
+  color: var(--muted, var(--slate));
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.settings-intro {
+  margin: 0;
+  color: var(--slate);
+}
+
+.settings-empty {
+  padding: var(--space-4);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+}
+
+.settings-empty h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.settings-empty p {
+  margin: 0;
+  color: var(--slate);
+}
+
+.profile-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px var(--space-3);
+  align-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+}
+
+.profile-identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-name {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-platform,
+.profile-facts {
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.profile-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  justify-content: flex-end;
+}
+
+.profile-actions .button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.profile-delete {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--error) 35%, var(--hairline));
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--error) 6%, var(--canvas));
+}
+
+.profile-delete p {
+  margin: 0;
+}
+
+.profile-delete-refusal {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--error);
+  background: var(--canvas);
+}
+
+.profile-delete .dialog-actions {
+  padding-top: 0;
+}
+
+.profile-platform-locked {
+  margin: 0;
+  color: var(--slate);
+}
+
+.model-field {
+  display: grid;
+  gap: 6px;
+}
+
+.model-add {
+  display: flex;
+  gap: 6px;
+}
+
+.model-add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-source {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--slate);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.model-source.source-configured {
+  color: var(--primary);
+}
+
+.profile-form .role-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* Three role columns in a dialog: any child that refuses to shrink pushes the
+   third one past the edge, so every level down to the text can shrink. */
+.profile-form .role-field,
+.profile-form .role-field .model-picker,
+.profile-form .role-field .model-picker-trigger {
+  min-width: 0;
+}
+
+.profile-form .role-effort {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.profile-form .role-effort span {
+  flex: 0 0 auto;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.profile-form .role-effort select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The provider is a label, so it may be cut; the model name keeps its space. */
+.profile-form .role-field .model-picker-provider {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 620px) {
+  .profile-form .role-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * The profile form is taller than a laptop viewport. Its actions pin to the
+ * bottom of the dialog's scroll area so Cancel and Add profile stay in reach
+ * while the fields above scroll.
+ */
+.profile-form .dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-5));
+  margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.field-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.form-error {
+  padding: 10px 12px;
+  border-left: 3px solid var(--error);
+  background: color-mix(in srgb, var(--error) 8%, var(--canvas));
+}
+
+.form-error p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.form-error ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.dialog-body .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dialog-body .checkbox-label input {
+  width: auto;
+  margin: 0;
+}
+
+.run-launch {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+
+.run-launch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.run-executor,
+.run-state-line {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.run-reason {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--canvas));
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.profile-form .role-field {
+  display: grid;
+  gap: 6px;
+}
+
+.profile-form .role-field label {
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.profile-form .role-field .field-hint {
+  margin: 0;
+}
+
+/* A board wider than the window hides whole lanes behind nothing at all: macOS
+   draws an overlay scrollbar only after the reader has already scrolled. The
+   shell states that there is more, and keeps a thin scrollbar on screen. */
+.board-scroll {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board-scroll::before,
+.board-scroll::after {
+  position: absolute;
+  top: 0;
+  bottom: 10px;
+  width: 72px;
+  content: "";
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  z-index: 2;
+}
+
+.board-scroll::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--surface) 30%, rgb(246 245 244 / 0%));
+}
+
+.board-scroll::after {
+  right: 0;
+  background: linear-gradient(
+    270deg,
+    var(--surface) 30%,
+    rgb(246 245 244 / 0%)
+  );
+}
+
+.board-scroll[data-edge-left="true"]::before,
+.board-scroll[data-edge-right="true"]::after {
+  opacity: 1;
+}
+
+.board-view {
+  flex: 1;
+  scroll-padding-inline: var(--space-5);
+}
+
+.board-view::-webkit-scrollbar {
+  height: 10px;
+}
+
+.board-view::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.board-view::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--hairline);
+}
+
+.board-view::-webkit-scrollbar-thumb:hover {
+  background: var(--steel);
+}

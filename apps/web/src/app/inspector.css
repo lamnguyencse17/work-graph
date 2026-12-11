@@ -1,0 +1,1239 @@
+/*
+ * The node workspace: the inspector aside, its tabs and forms, the dependency
+ * list, the interaction dialog, and the run console. Imported by the workspace,
+ * which mounts all of them as one rail.
+ */
+
+.policy-summary {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+}
+
+.policy-summary span {
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.override-disclosure {
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, var(--canvas));
+}
+
+/*
+ * The workspace column stacks the node form, the waiting dialog, and the run
+ * console in one scrolling rail. They are one surface, so they share a single
+ * border and scroll container instead of each claiming a grid cell.
+ */
+
+/* The task surface is a dialog, not a fourth column: a 360px rail clipped the
+   run console to a strip and left no room for the thing a person opened it for.
+   It is wide enough for a code line, tall enough for the log, and it closes. */
+.inspector-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgb(20 18 30 / 32%);
+}
+
+.node-workspace {
+  display: flex;
+  flex-direction: column;
+  width: min(920px, 96vw);
+  max-height: min(90vh, 900px);
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+  box-shadow: var(--shadow-overlay);
+}
+
+.node-inspector {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--canvas);
+}
+
+/* Sticky: the rail scrolls under this header, and Close has to stay reachable
+   wherever the form has scrolled to. The workspace is the scroll container, so
+   the offset is its own top edge. */
+.inspector-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+/* What kind of node this is, said in words. It was the raw id in 10px caps,
+   which read as decoration rather than as the node's type. */
+.node-type-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.inspector-header h2 {
+  margin: 4px 0 0;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.inspector-tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.inspector-tabs button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--slate);
+}
+
+.inspector-tabs button:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.inspector-tabs button[aria-pressed="true"] {
+  background: rgb(86 69 212 / 10%);
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.inspector-body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.inspector-body .button {
+  justify-self: start;
+}
+
+.inspector-body .inspector-save {
+  justify-self: stretch;
+}
+
+.inspector-body label {
+  display: grid;
+  gap: 5px;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.inspector-body .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A checkbox is not a text field: it keeps its own width inside a form whose
+   inputs stretch. Scoped to the form so the rule does not depend on which sheet
+   loads last. */
+.inspector-body .checkbox-label input {
+  width: auto;
+}
+
+.inspector-section-title {
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Save ends the form it saves. It used to stick to the panel's bottom edge,
+   where it covered the next field and made the form look finished early. */
+.inspector-save {
+  margin-top: var(--space-3);
+}
+
+.connection-form {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.connection-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.connection-row div {
+  display: grid;
+  gap: 2px;
+}
+
+.connection-row span {
+  color: var(--slate);
+  font-size: 12px;
+}
+
+/*
+ * A run waiting on a human is the one place the board stops and asks, so the
+ * panel reuses the waiting accent (left rule + amber tint) already used by a
+ * waiting card, and keeps the inspector's own type scale.
+ */
+
+.node-workspace > .interaction-panel:first-child {
+  border-top: 0;
+}
+
+.interaction-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-top: 1px solid var(--hairline);
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 4%, var(--canvas));
+}
+
+.interaction-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.interaction-type {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warning) 14%, var(--canvas));
+  color: #a84400;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.interaction-heading strong {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.interaction-prompt {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.interaction-options {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+
+.interaction-options legend {
+  padding: 0 var(--space-1);
+  color: var(--steel);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.interaction-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.interaction-options label:hover {
+  background: var(--surface);
+}
+
+.interaction-options input {
+  accent-color: var(--primary);
+}
+
+.interaction-answer {
+  display: grid;
+  gap: 6px;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/*
+ * The tool's arguments, in the same monospace the console uses: a human decides
+ * on the command itself, so the panel shows the text rather than summarising it.
+ */
+.interaction-details {
+  display: grid;
+  gap: 4px;
+}
+
+.interaction-details-label {
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.interaction-details-body {
+  margin: 0;
+  padding: var(--space-2) 10px;
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.interaction-details-note {
+  margin: 0;
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* Approve or refuse: one decision, two explicit buttons. */
+.interaction-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.interaction-options label:has(input:disabled) {
+  color: var(--slate);
+  cursor: not-allowed;
+}
+
+.interaction-options label:has(input:disabled):hover {
+  background: transparent;
+}
+
+.interaction-answer textarea:disabled {
+  background: var(--surface-soft);
+  color: var(--slate);
+}
+
+.interaction-answer textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: var(--space-2) 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.interaction-late,
+.interaction-reason {
+  margin: 0;
+  padding: var(--space-2) 10px;
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--canvas));
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* State is carried by the rule and ground as well as the hue, so a colour
+   blind reader still sees that the answer went through. */
+
+.interaction-sent,
+.interaction-error {
+  margin: 0;
+  padding: var(--space-2) 10px;
+  border-left: 3px solid var(--success);
+  background: color-mix(in srgb, var(--success) 8%, var(--canvas));
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.interaction-error {
+  border-left-color: var(--error);
+  background: color-mix(in srgb, var(--error) 8%, var(--canvas));
+  color: #a61b1b;
+}
+
+/*
+ * The console is the last block of the workspace rail, so it separates with a
+ * rule instead of carrying its own outer margin.
+ */
+
+.run-console {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.run-console-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.run-console-header h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.run-console-meta {
+  margin: 0;
+  color: var(--slate);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-console-stall {
+  margin: 0;
+  padding: var(--space-2) 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.run-console-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.run-console-usage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.run-console-usage dt {
+  font-size: 10px;
+  color: var(--slate);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.run-console-usage dd {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+/* A console that shows three lines of a two-hundred-line run is decoration.
+   It takes the room the workspace gives it, scrolls inside itself, and keeps
+   the newest line in view (the component scrolls it to the tail). */
+.run-console-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  min-height: 260px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.run-console-timeline li {
+  line-height: 1.5;
+}
+
+/* What the provider said, as a sentence rather than a column of tokens. */
+.run-console-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-console-event {
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.run-console-tool {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.run-console-tool-name {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.run-console-tool-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--slate);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-console-tool-state {
+  color: var(--steel);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.run-console-tool-state.running {
+  color: var(--primary);
+}
+
+.run-console-controls {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.run-console-controls label {
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.run-console-controls input {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.run-console-controls input:disabled {
+  border-color: var(--hairline);
+  background: var(--surface-soft);
+}
+
+.run-console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.run-console-reason,
+.run-console-command,
+.run-console-error {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2) 10px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* A disabled control names the provider's reason, so the reason carries the
+   same weight as the control it explains. */
+
+.run-console-reason {
+  border-left: 3px solid var(--hairline-strong);
+  background: var(--surface-soft);
+  color: var(--slate);
+}
+
+.run-console-command {
+  border-left: 3px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, var(--canvas));
+  color: var(--ink);
+}
+
+.run-console-error {
+  border-left: 3px solid var(--error);
+  background: color-mix(in srgb, var(--error) 8%, var(--canvas));
+  color: #a61b1b;
+}
+
+/* The output surface: what each run answered, and the files it left. Read as a
+   sequence of verdicts, so the answer is the body of each block rather than a
+   line in a log. */
+.output-body {
+  gap: var(--space-4);
+}
+
+.output-heading {
+  margin: 0 0 var(--space-2);
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.output-answers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.output-answer {
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+}
+
+.output-answer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.output-answer-stage {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.output-answer-run {
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.output-verdict {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.output-verdict.completed {
+  background: rgb(86 69 212 / 10%);
+  color: var(--primary);
+}
+
+.output-verdict.failed,
+.output-verdict.cancelled {
+  background: rgb(190 60 60 / 10%);
+  color: #a13636;
+}
+
+.output-verdict.running,
+.output-verdict.queued {
+  background: var(--surface-soft);
+  color: var(--slate);
+}
+
+.output-text {
+  margin: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output-reason {
+  margin: var(--space-2) 0 0;
+  color: #a13636;
+  font-size: 11px;
+}
+
+.output-empty {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.output-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.output-file {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+  text-align: left;
+}
+
+.output-file[aria-pressed="true"] {
+  border-color: var(--primary);
+}
+
+.output-file-name {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 12px;
+}
+
+.output-file-meta {
+  color: var(--steel);
+  font-size: 11px;
+}
+
+.output-preview {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+}
+
+.output-preview-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+  color: var(--steel);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* --- a file as a document ------------------------------------------------ */
+.artifact-preview {
+  margin-top: var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+.artifact-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+}
+.artifact-preview-name {
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-preview-format {
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--steel);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.artifact-preview-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.artifact-preview-actions button {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.artifact-preview-actions button:hover {
+  color: var(--ink);
+}
+/* The quote box sits under the file's own bar: a note taken while reading, with
+   the passage already in it, so composing never costs the page being read. */
+.artifact-quote-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-soft);
+}
+.artifact-quote-label {
+  color: var(--slate);
+  font-size: 11px;
+}
+.artifact-quote-input {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.artifact-quote-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.artifact-quote-actions button {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.artifact-quote-actions button:first-child {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.artifact-quote-hint {
+  color: var(--steel);
+  font-size: 10px;
+}
+.artifact-quote-done {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--primary);
+  font-size: 11px;
+}
+.artifact-preview-body {
+  max-height: 42vh;
+  overflow: auto;
+  padding: var(--space-3);
+}
+.artifact-preview-text {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.artifact-preview-note {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--steel);
+  font-size: 10px;
+}
+.artifact-markdown h1,
+.artifact-markdown h2,
+.artifact-markdown h3,
+.artifact-markdown h4 {
+  margin: 0 0 var(--space-2);
+  line-height: 1.3;
+}
+.artifact-markdown h1 {
+  font-size: 16px;
+}
+.artifact-markdown h2 {
+  font-size: 14px;
+}
+.artifact-markdown h3,
+.artifact-markdown h4 {
+  font-size: 12px;
+}
+.artifact-markdown-paragraph,
+.artifact-markdown-item,
+.artifact-markdown-quote {
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.artifact-markdown-item {
+  padding-left: var(--space-3);
+  position: relative;
+}
+.artifact-markdown-item::before {
+  content: "·";
+  position: absolute;
+  left: 2px;
+  color: var(--steel);
+}
+.artifact-markdown-quote {
+  border-left: 2px solid var(--hairline);
+  padding-left: var(--space-3);
+  color: var(--ink-muted);
+}
+.artifact-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: var(--space-3) 0;
+}
+
+.output-hint {
+  color: var(--steel);
+  font-size: 11px;
+}
+
+/* The save button closes the form rather than floating over it. */
+.inspector-body .inspector-save {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--hairline);
+}
+
+/* ---------------------------------------------------------------- thread ---- */
+
+/* The card's requests. A comment is evidence of what was asked, so it reads like
+   a record — timestamped, attributed, and never editable in place. */
+
+.thread-panel {
+  gap: var(--space-3);
+}
+
+.thread-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.thread-waiting {
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.thread-hint {
+  margin: 0;
+  color: var(--slate);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.thread-composer {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.thread-composer textarea {
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.thread-composer button {
+  justify-self: start;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.thread-composer button:disabled {
+  border-color: var(--hairline);
+  background: var(--surface);
+  color: var(--slate);
+  cursor: default;
+}
+
+.thread-notice,
+.thread-failure {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.thread-notice {
+  background: #eef0ff;
+  color: var(--ink);
+}
+
+.thread-failure {
+  background: #fdecec;
+  color: #8a1c1c;
+}
+
+.thread-empty {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.thread-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-entry {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--canvas);
+}
+
+.thread-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.thread-author {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.thread-state.waiting {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.thread-body {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- questions beside the card ------------------------------------------- */
+.question-panel {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+.question-composer {
+  display: grid;
+  gap: 8px;
+}
+.question-composer label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.question-composer textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.question-composer button {
+  justify-self: end;
+  padding: 6px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.question-composer button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.question-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.question-entry {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--canvas);
+}
+.question-answer {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.question-usage {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.question-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.question-attachments li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  font-size: 11px;
+}
+.question-attachments button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.question-escalate {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.question-escalate:hover:not(:disabled) {
+  color: var(--ink);
+}
+.question-escalate:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* --- output files grouped by the run that wrote them --------------------- */
+.output-file-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.output-file-group {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+.output-file-group > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  cursor: pointer;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.output-file-group[open] > summary {
+  border-bottom: 1px solid var(--hairline);
+}
+.output-file-group-run {
+  font-weight: 600;
+  color: var(--ink);
+}
+.output-file-group-download {
+  margin-left: var(--space-2);
+  color: var(--ink-muted);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.output-file-group-download:hover {
+  color: var(--ink);
+}
+.output-file-group .output-file-list {
+  padding: 4px;
+}
+.output-file-row {
+  display: grid;
+  gap: 4px;
+}

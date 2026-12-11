@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Work Graph",
+  "version": "0.0.0",
+  "identifier": "dev.workgraph.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Work Graph",
+        "url": "index.html",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "category": "DeveloperTool",
+    "shortDescription": "Local-first work graph",
+    "longDescription": "Optional local desktop shell that starts the Work Graph engine and loads the local web UI.",
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png"],
+    "resources": ["engine-resources/engine/**/*", "web-resources/web/**/*"]
+  }
+}

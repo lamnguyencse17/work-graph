@@ -1,0 +1,22 @@
+[package]
+name = "work-graph-desktop"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+description = "Optional Tauri shell for Work Graph (Phase 9)"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-notification = "2"
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

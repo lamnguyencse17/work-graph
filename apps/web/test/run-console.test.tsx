@@ -1,0 +1,378 @@
+// @vitest-environment jsdom
+
+import "@testing-library/jest-dom/vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { Event, Run, WorkNode } from "@work-graph/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ sendRunCommand: vi.fn() }));
+
+vi.mock("../src/lib/api", () => ({
+  api: { sendRunCommand: mocks.sendRunCommand },
+}));
+
+let boardValue: {
+  boardId: string;
+  graph: { runs: Run[] } | null;
+};
+
+vi.mock("../src/components/board-context", () => ({
+  useBoard: () => ({ ...boardValue, refresh: async () => {} }),
+}));
+
+import {
+  RunConsole,
+  type StreamSubscriber,
+} from "../src/components/run-console";
+
+afterEach(() => {
+  cleanup();
+  mocks.sendRunCommand.mockReset();
+});
+
+const node = { id: "n_1", kind: "work", title: "Schema" } as WorkNode;
+
+function run(overrides: Partial<Run> = {}): Run {
+  return {
+    id: 7,
+    node_id: "n_1",
+    status: "running",
+    attempt: 1,
+    retryability: "not_applicable",
+    retry_reason: null,
+    retry_actions: [],
+    retry_of_run_id: null,
+    lease_expires_at: null,
+    ended_at: null,
+    usage: {},
+    provider_capabilities: { mid_run_input: true },
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    ...overrides,
+  } as Run;
+}
+
+function event(
+  overrides: Partial<Event> & { id: number; type: Event["type"] },
+): Event {
+  return {
+    board_id: "b_1",
+    node_id: "n_1",
+    run_id: 7,
+    actor_type: "engine",
+    actor_id: "engine",
+    payload: {},
+    // A fixture pinned to a past date would read as stalled against the real
+    // clock, which is the behaviour under test elsewhere.
+    created_at: new Date().toISOString(),
+    ...overrides,
+  } as Event;
+}
+
+function stream(batches: Event[][]): StreamSubscriber {
+  return (_boardId, onEvent) => {
+    for (const batch of batches) for (const item of batch) onEvent(item);
+    return () => {};
+  };
+}
+
+describe("RunConsole", () => {
+  it("states a live run's silence as a stall instead of only showing its status", () => {
+    // The acceptance criterion: a person can tell a stalled run from a working
+    // one. The only difference here is the age of the last event.
+    const quiet = new Date(Date.now() - 5 * 60_000).toISOString();
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [event({ id: 1, type: "run.started", created_at: quiet })],
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "No event for 5m 00s — this run may be stalled.",
+    );
+  });
+
+  it("shows a review run's own progress, not only that it was created", () => {
+    // A review is a run on the same node. While it executes, the console has to
+    // stream it and say it is the review, or the operator waits on a worker run
+    // that has already finished.
+    boardValue = {
+      boardId: "b_1",
+      graph: {
+        runs: [
+          run({ id: 7, status: "completed" }),
+          run({
+            id: 8,
+            role: "reviewer",
+            reviewed_run_id: 7,
+            status: "running",
+          }),
+        ],
+      },
+    };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({ id: 1, run_id: 8, type: "run.started" }),
+            event({
+              id: 2,
+              run_id: 8,
+              type: "run.progress",
+              payload: { message: "Reading the diff" },
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    expect(
+      screen.getByText("Review · Attempt 1 · running"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Reading the diff")).toBeInTheDocument();
+  });
+
+  it("renders replayed events once when the live stream repeats them", () => {
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({ id: 1, type: "run.started" }),
+            event({
+              id: 2,
+              type: "run.progress",
+              payload: { message: "Step 1" },
+            }),
+          ],
+          [
+            event({
+              id: 2,
+              type: "run.progress",
+              payload: { message: "Step 1" },
+            }),
+            event({
+              id: 3,
+              type: "run.progress",
+              payload: { message: "Step 2" },
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("listitem").filter((row) => row.dataset.eventId),
+    ).toHaveLength(3);
+    expect(screen.getAllByText("Step 1")).toHaveLength(1);
+    expect(screen.getAllByText("Step 2")).toHaveLength(1);
+  });
+
+  it("reads streamed prose as a sentence and leaves meta events out of it", () => {
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({
+              id: 11,
+              type: "assistant.message.delta",
+              payload: { text: "Reading the " },
+            }),
+            event({
+              id: 12,
+              type: "assistant.message.delta",
+              payload: { text: "epic now." },
+            }),
+            event({
+              id: 13,
+              type: "tool.started",
+              payload: {
+                tool_name: "terminal",
+                tool_call_id: "call_9",
+                detail: "acli jira workitem view PROJ-489 --json",
+              },
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    // Three provider deltas are one paragraph, not three fragments.
+    expect(screen.getByText("Reading the epic now.")).toBeVisible();
+    // The call keeps the line it was launched with.
+    expect(
+      screen.getByText("acli jira workitem view PROJ-489 --json"),
+    ).toBeVisible();
+  });
+
+  it("pairs a tool start with its finish in one row", () => {
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({
+              id: 4,
+              type: "tool.started",
+              payload: { tool_name: "read_file", tool_call_id: "call_1" },
+            }),
+            event({
+              id: 5,
+              type: "tool.finished",
+              payload: { tool_name: "read_file", tool_call_id: "call_1" },
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("read_file")).toBeVisible();
+    expect(screen.getByText("done")).toBeVisible();
+    // The console names the call, its line, and whether it is still going.
+    expect(screen.getByText(/Attempt 1 · running · 1 tool call/)).toBeVisible();
+  });
+
+  it("explains why steering is unavailable when the provider lacks mid-run input", () => {
+    boardValue = {
+      boardId: "b_1",
+      graph: {
+        runs: [run({ platform: "hermes", provider_capabilities: {} })],
+      },
+    };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    expect(
+      screen.getByText(
+        "Hermes answers one query per run and cannot take input mid-run. Interrupt stops this attempt and keeps its transcript.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Steer this run")).toBeDisabled();
+  });
+
+  it("sends a steer command when the provider accepts mid-run input", async () => {
+    mocks.sendRunCommand.mockResolvedValue({ command: { id: 1 }, event_id: 9 });
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    fireEvent.change(screen.getByLabelText("Steer this run"), {
+      target: { value: "Prefer SQLite" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(mocks.sendRunCommand).toHaveBeenCalledTimes(1));
+    expect(mocks.sendRunCommand).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        kind: "steer",
+        payload: { message: "Prefer SQLite" },
+      }),
+    );
+  });
+
+  it("presents an accepted steer as awaiting the executor", async () => {
+    mocks.sendRunCommand.mockResolvedValue({
+      command: { id: 12, state: "accepted" },
+      event_id: 9,
+    });
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    fireEvent.change(screen.getByLabelText("Steer this run"), {
+      target: { value: "Prefer SQLite" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("command #12"),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("awaiting executor");
+  });
+
+  it("presents a sent interrupt as a cancellation, not as a stored command", async () => {
+    // Interrupt is not a durable command: the engine cancels the run and answers
+    // `{accepted, cancelled}`. Reading `command.id` off that answer is what broke.
+    mocks.sendRunCommand.mockResolvedValue({ accepted: true, cancelled: true });
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Interrupt sent"),
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("command #");
+    expect(screen.getByRole("status")).toHaveTextContent("stopping");
+  });
+
+  it("stops offering interrupt once the stream reports completion", () => {
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([[event({ id: 9, type: "run.completed" })]])}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Interrupt" })).toBeDisabled();
+  });
+
+  it("states the reason a failed run stopped, beside its status", () => {
+    boardValue = {
+      boardId: "b_1",
+      graph: {
+        runs: [
+          run({
+            status: "failed",
+            retryability: "retriable",
+            retry_reason: "Provider exited before the first result.",
+          }),
+        ],
+      },
+    };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    expect(
+      screen.getByText("Stopped: Provider exited before the first result."),
+    ).toBeVisible();
+  });
+
+  it("shows usage and retry history for the attempt", () => {
+    boardValue = {
+      boardId: "b_1",
+      graph: {
+        runs: [
+          run({
+            attempt: 2,
+            retry_of_run_id: 5,
+            retry_reason: "Retry after timeout.",
+            usage: { input_tokens: 1200, output_tokens: 340 },
+          }),
+        ],
+      },
+    };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    expect(
+      screen.getByText("Retry of run #5 · Retry after timeout."),
+    ).toBeVisible();
+    expect(screen.getByText("input_tokens")).toBeVisible();
+    expect(screen.getByText("1200")).toBeVisible();
+    expect(screen.getByText("output_tokens")).toBeVisible();
+  });
+});

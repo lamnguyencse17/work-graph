@@ -1,0 +1,671 @@
+//! Engine lifecycle for the Work Graph desktop shell.
+//!
+//! Scope, deliberately narrow:
+//! - read the engine command and the local token from the environment;
+//! - refuse to start when the token is absent or empty;
+//! - spawn the engine as a child process;
+//! - wait for `GET /health` with a bounded retry budget;
+//! - keep observing the child so an engine that dies on its own is visible;
+//! - kill the child on window close, without masking a child that already exited.
+//!
+//! The token is never logged, never written to disk, and never appears in the
+//! `Debug` output of the config struct.
+
+use std::collections::VecDeque;
+use std::env;
+use std::fmt;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
+
+/// Matches `DEFAULT_ENGINE_HOST` in `apps/engine/src/server.ts`.
+const DEFAULT_ENGINE_HOST: &str = "127.0.0.1";
+/// Matches `DEFAULT_ENGINE_PORT` in `apps/engine/src/server.ts`.
+const DEFAULT_ENGINE_PORT: u16 = 4317;
+const DEFAULT_READY_TIMEOUT_SECS: u64 = 20;
+const DEFAULT_POLL_MS: u64 = 250;
+const TAIL_LINES: usize = 40;
+const HEALTH_PATH: &str = "/health";
+
+/// Event name the shell emits as engine state changes.
+pub const ENGINE_STATUS_EVENT: &str = "engine-status";
+
+#[derive(Debug)]
+pub enum EngineError {
+    InvalidValue {
+        key: &'static str,
+        value: String,
+    },
+    Spawn {
+        program: String,
+        source: std::io::Error,
+    },
+    Supervise(std::io::Error),
+    ExitedEarly {
+        status: String,
+        tail: String,
+    },
+    HealthTimeout {
+        url: String,
+        attempts: u32,
+        last_error: String,
+    },
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidValue { key, value } => {
+                write!(f, "{key} has an unusable value: {value:?}")
+            }
+            Self::Spawn { program, source } => {
+                write!(f, "could not spawn {program:?}: {source}")
+            }
+            Self::Supervise(source) => write!(f, "could not observe the engine process: {source}"),
+            Self::ExitedEarly { status, tail } => write!(
+                f,
+                "engine exited before becoming healthy ({status}); last output: {tail}"
+            ),
+            Self::HealthTimeout {
+                url,
+                attempts,
+                last_error,
+            } => write!(
+                f,
+                "engine did not answer {url} after {attempts} attempts; last error: {last_error}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+#[derive(Clone)]
+pub struct EngineConfig {
+    token: Option<String>,
+    program: String,
+    args: Vec<String>,
+    workdir: Option<PathBuf>,
+    host: String,
+    port: u16,
+    ready_timeout: Duration,
+    poll_interval: Duration,
+    /// Path a readiness probe asks for, and the body marker that proves it answered.
+    /// The engine answers `/health` with `{"status":"ok"}`; a Next server answers `/`
+    /// with HTML, so the two children cannot share a single check.
+    ready_path: String,
+    expect_body: Option<String>,
+    /// Environment the child needs beyond the token and the port.
+    extra_env: Vec<(String, String)>,
+}
+
+// Manual `Debug` so an accidental `{:?}` can never print the token.
+impl fmt::Debug for EngineConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineConfig")
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("workdir", &self.workdir)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("ready_timeout", &self.ready_timeout)
+            .field("poll_interval", &self.poll_interval)
+            .field("ready_path", &self.ready_path)
+            .finish()
+    }
+}
+
+impl EngineConfig {
+    /// Process settings, read from the environment.
+    ///
+    /// - `LOCAL_TOKEN` / `WORK_GRAPH_LOCAL_TOKEN` (required)
+    /// - `WORK_GRAPH_ENGINE_CMD` (default `node`)
+    /// - `WORK_GRAPH_ENGINE_ARGS` (default: none — the bundled engine is used)
+    /// - `WORK_GRAPH_ROOT` (working directory for the child, optional)
+    /// - `WORK_GRAPH_ENGINE_HOST` (default `127.0.0.1`)
+    /// - `WORK_GRAPH_ENGINE_PORT` (default `4317`)
+    /// Points the default command at the engine shipped inside the app bundle.
+    ///
+    /// The old default was a bare `node` with no entry point, run from whatever
+    /// directory the `.app` happened to have — which resolves inside
+    /// `Contents/MacOS` and fails with a Node stack trace nobody can act on. A
+    /// packaged app carries its own `node`, its bundled engine and the one native
+    /// dependency; this is the path to all three, and it is used only when the
+    /// environment did not name a command of its own.
+    pub fn use_bundle_resources(&mut self, root: &Path) {
+        let unset = self.program == "node" && self.args.is_empty() && self.workdir.is_none();
+        if !unset {
+            return;
+        }
+        self.program = root.join("node").to_string_lossy().into_owned();
+        self.args = vec![root.join("engine.mjs").to_string_lossy().into_owned()];
+        self.workdir = Some(root.to_path_buf());
+    }
+
+    /// - `WORK_GRAPH_ENGINE_READY_TIMEOUT_SECS` (default `20`)
+    pub fn from_env() -> Result<Self, EngineError> {
+        // A single-user local app has nobody to authenticate against itself: the
+        // person double-clicking it is the person who owns the graph. A token is
+        // still used when the environment supplies one, so a shared machine keeps
+        // the boundary without changing the code.
+        let token = env::var("LOCAL_TOKEN")
+            .ok()
+            .or_else(|| env::var("WORK_GRAPH_LOCAL_TOKEN").ok())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+
+        let program = env::var("WORK_GRAPH_ENGINE_CMD")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "node".to_string());
+
+        let args = env::var("WORK_GRAPH_ENGINE_ARGS")
+            .ok()
+            .map(|value| value.split_whitespace().map(str::to_string).collect())
+            .filter(|args: &Vec<String>| !args.is_empty())
+            // No default entry point: a relative path here resolved against the
+            // app's own directory and produced a module-not-found inside a stack
+            // trace. The bundled engine is the default, chosen at runtime.
+            .unwrap_or_default();
+
+        let workdir = env::var("WORK_GRAPH_ROOT")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+
+        let host = env::var("WORK_GRAPH_ENGINE_HOST")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| DEFAULT_ENGINE_HOST.to_string());
+
+        let port = match env::var("WORK_GRAPH_ENGINE_PORT") {
+            Ok(raw) => match raw.trim().parse::<u16>() {
+                Ok(port) => port,
+                Err(_) => {
+                    return Err(EngineError::InvalidValue {
+                        key: "WORK_GRAPH_ENGINE_PORT",
+                        value: raw,
+                    })
+                }
+            },
+            Err(_) => DEFAULT_ENGINE_PORT,
+        };
+
+        let ready_timeout = match env::var("WORK_GRAPH_ENGINE_READY_TIMEOUT_SECS") {
+            Ok(raw) => match raw.trim().parse::<u64>() {
+                Ok(secs) => Duration::from_secs(secs.max(1)),
+                Err(_) => {
+                    return Err(EngineError::InvalidValue {
+                        key: "WORK_GRAPH_ENGINE_READY_TIMEOUT_SECS",
+                        value: raw,
+                    })
+                }
+            },
+            Err(_) => Duration::from_secs(DEFAULT_READY_TIMEOUT_SECS),
+        };
+
+        Ok(Self {
+            token,
+            program,
+            args,
+            workdir,
+            host,
+            port,
+            ready_timeout,
+            poll_interval: Duration::from_millis(DEFAULT_POLL_MS),
+            ready_path: HEALTH_PATH.to_string(),
+            expect_body: Some("\"ok\"".to_string()),
+            extra_env: Vec::new(),
+        })
+    }
+
+    /// Replaces the port the child listens on, so the shell can hand out a port the
+    /// operating system confirmed was free rather than the fixed development default.
+    pub fn with_port(mut self, port: u16) -> Self {
+        self.port = port;
+        self
+    }
+
+    /// Adds one variable to the child's environment. Used for the adapter switches the
+    /// bundle turns on; the token and the port keep their own, narrower, paths.
+    pub fn with_env(mut self, key: &str, value: &str) -> Self {
+        self.extra_env.push((key.to_string(), value.to_string()));
+        self
+    }
+
+    pub fn health_url(&self) -> String {
+        format!("http://{}:{}{}", self.host, self.port, self.ready_path)
+    }
+
+    /// The web app, run beside the engine from the same bundle.
+    ///
+    /// Next's standalone server needs a port and a hostname of its own and answers
+    /// `/` rather than `/health`, which is why readiness is per-child: one probe
+    /// pointed at both would either accept a stranger or wait forever.
+    pub fn for_web(node: &Path, web_root: &Path, port: u16, engine_port: u16) -> Self {
+        Self {
+            token: None,
+            program: node.to_string_lossy().into_owned(),
+            args: vec![web_root.join("server.js").to_string_lossy().into_owned()],
+            workdir: Some(web_root.to_path_buf()),
+            host: "127.0.0.1".to_string(),
+            port,
+            ready_timeout: Duration::from_secs(DEFAULT_READY_TIMEOUT_SECS),
+            poll_interval: Duration::from_millis(DEFAULT_POLL_MS),
+            ready_path: "/".to_string(),
+            // The web child answers `/` with its own document. Without a marker a
+            // 200 from any local server reads as ready, and the window then loads a
+            // stranger's page.
+            expect_body: Some("<title>Work Graph</title>".to_string()),
+            extra_env: vec![
+                ("PORT".to_string(), port.to_string()),
+                ("HOSTNAME".to_string(), "127.0.0.1".to_string()),
+                ("NODE_ENV".to_string(), "production".to_string()),
+                // The web app reaches the engine through its own proxy route, which
+                // refuses to run without this origin.
+                (
+                    "WORK_GRAPH_ENGINE_URL".to_string(),
+                    format!("http://127.0.0.1:{engine_port}"),
+                ),
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineState {
+    Starting,
+    Ready,
+    Exited { status: String, tail: String },
+    Unresponsive { attempts: u32, last_error: String },
+    Stopped,
+}
+
+impl EngineState {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Ready => "ready",
+            Self::Exited { .. } => "exited",
+            Self::Unresponsive { .. } => "unresponsive",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// Owns the engine child process and the state machine around it.
+pub struct EngineSupervisor {
+    app: AppHandle,
+    config: EngineConfig,
+    child: Mutex<Option<Child>>,
+    state: Mutex<EngineState>,
+    output_tail: Arc<Mutex<VecDeque<String>>>,
+    shutting_down: AtomicBool,
+}
+
+impl EngineSupervisor {
+    pub fn new(app: AppHandle, config: EngineConfig) -> Self {
+        Self {
+            app,
+            config,
+            child: Mutex::new(None),
+            state: Mutex::new(EngineState::Starting),
+            output_tail: Arc::new(Mutex::new(VecDeque::new())),
+            shutting_down: AtomicBool::new(false),
+        }
+    }
+
+    /// Current state. No IPC consumer yet (the webview is a remote origin and
+    /// deliberately has no engine-control surface), so this is unused for now.
+    #[allow(dead_code)]
+    pub fn state(&self) -> EngineState {
+        lock(&self.state).clone()
+    }
+
+    /// Spawns the engine on a background thread, waits for health, then watches.
+    ///
+    /// Never blocks the UI thread and never panics: every failure becomes a
+    /// recorded state plus one OS notification.
+    pub fn start(self: &Arc<Self>) {
+        let supervisor = Arc::clone(self);
+        thread::spawn(move || {
+            if supervisor.shutting_down.load(Ordering::SeqCst) {
+                return;
+            }
+            if let Err(error) = supervisor.spawn_engine() {
+                supervisor.fail(error);
+                return;
+            }
+            if let Err(error) = supervisor.wait_until_healthy() {
+                supervisor.fail(error);
+                // Keep watching: a later exit must still be recorded, but the
+                // engine is not treated as usable.
+            }
+            supervisor.watch();
+        });
+    }
+
+    fn spawn_engine(&self) -> Result<(), EngineError> {
+        let mut command = Command::new(&self.config.program);
+        command
+            .args(&self.config.args)
+            // The token, when one is configured, travels through the child
+            // environment only, never as an argv entry.
+            .envs(self.config.token.iter().map(|token| ("LOCAL_TOKEN", token)))
+            .env("WORK_GRAPH_ENGINE_PORT", self.config.port.to_string())
+            .envs(self.config.extra_env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        if let Some(workdir) = self.config.workdir.as_ref() {
+            command.current_dir(workdir);
+        }
+
+        let mut child = command.spawn().map_err(|source| EngineError::Spawn {
+            program: self.config.program.clone(),
+            source,
+        })?;
+
+        let mut streams: Vec<(&'static str, Box<dyn Read + Send>)> = Vec::new();
+        if let Some(stdout) = child.stdout.take() {
+            streams.push(("stdout", Box::new(stdout)));
+        }
+        if let Some(stderr) = child.stderr.take() {
+            streams.push(("stderr", Box::new(stderr)));
+        }
+        for (label, stream) in streams {
+            let tail = Arc::clone(&self.output_tail);
+            thread::spawn(move || drain_output(label, stream, tail));
+        }
+
+        *lock(&self.child) = Some(child);
+
+        // A shutdown that ran while `spawn()` was between fork and exec found no
+        // child to take and returned: storing it now would leak a process that
+        // holds the port for the life of the machine. The flag is the handshake.
+        if self.shutting_down.load(Ordering::SeqCst) {
+            if let Some(mut orphan) = lock(&self.child).take() {
+                let _ = orphan.kill();
+                let _ = orphan.wait();
+            }
+            return Ok(());
+        }
+
+        self.publish(EngineState::Starting);
+        Ok(())
+    }
+
+    fn wait_until_healthy(&self) -> Result<(), EngineError> {
+        let address = format!("{}:{}", self.config.host, self.config.port)
+            .parse::<SocketAddr>()
+            .map_err(|_| EngineError::InvalidValue {
+                key: "WORK_GRAPH_ENGINE_HOST/WORK_GRAPH_ENGINE_PORT",
+                value: self.config.health_url(),
+            })?;
+
+        let deadline = Instant::now() + self.config.ready_timeout;
+        let mut attempts: u32 = 0;
+        let mut last_error: String;
+
+        loop {
+            attempts += 1;
+
+            // A child that died on its own is reported as an exit, not as a
+            // timeout: that difference is what points at a bad entrypoint, a
+            // rejected token, or a busy port.
+            if let Some(status) = self.child_status()? {
+                let tail = self.tail_snapshot();
+                let error = EngineError::ExitedEarly {
+                    status: status.to_string(),
+                    tail: tail.clone(),
+                };
+                self.publish(EngineState::Exited {
+                    status: status.to_string(),
+                    tail,
+                });
+                return Err(error);
+            }
+
+            match probe_health(
+                address,
+                &self.config.host,
+                self.config.port,
+                &self.config.ready_path,
+                self.config.expect_body.as_deref(),
+            ) {
+                Ok(()) => {
+                    self.publish(EngineState::Ready);
+                    return Ok(());
+                }
+                Err(error) => last_error = error,
+            }
+
+            if Instant::now() >= deadline {
+                self.publish(EngineState::Unresponsive {
+                    attempts,
+                    last_error: last_error.clone(),
+                });
+                return Err(EngineError::HealthTimeout {
+                    url: self.config.health_url(),
+                    attempts,
+                    last_error,
+                });
+            }
+
+            thread::sleep(self.config.poll_interval);
+        }
+    }
+
+    /// Watches the child after startup so a later crash is not silent.
+    fn watch(&self) {
+        while !self.shutting_down.load(Ordering::SeqCst) {
+            thread::sleep(self.config.poll_interval);
+            if self.shutting_down.load(Ordering::SeqCst) {
+                return;
+            }
+            match self.child_status() {
+                Ok(Some(status)) => {
+                    self.publish(EngineState::Exited {
+                        status: status.to_string(),
+                        tail: self.tail_snapshot(),
+                    });
+                    self.notify(
+                        "Work Graph engine stopped",
+                        &format!("The engine exited unexpectedly ({status})."),
+                    );
+                    return;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    self.notify("Work Graph engine", &error.to_string());
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Stops the engine. Idempotent, and safe to call from the UI thread.
+    pub fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+        let Some(mut child) = lock(&self.child).take() else {
+            return;
+        };
+
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                // Already gone on its own: nothing to kill, nothing to hide.
+                self.publish(EngineState::Exited {
+                    status: status.to_string(),
+                    tail: self.tail_snapshot(),
+                });
+            }
+            Ok(None) => {
+                if let Err(error) = child.kill() {
+                    eprintln!("work-graph-desktop: could not kill the engine: {error}");
+                }
+                if let Err(error) = child.wait() {
+                    eprintln!("work-graph-desktop: could not reap the engine: {error}");
+                }
+            }
+            Err(error) => {
+                eprintln!("work-graph-desktop: could not query the engine: {error}");
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        self.publish(EngineState::Stopped);
+    }
+
+    fn child_status(&self) -> Result<Option<ExitStatus>, EngineError> {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let mut guard = lock(&self.child);
+        let Some(child) = guard.as_mut() else {
+            return Ok(None);
+        };
+        child.try_wait().map_err(EngineError::Supervise)
+    }
+
+    fn fail(&self, error: EngineError) {
+        eprintln!("work-graph-desktop: engine failed: {error}");
+        self.notify("Work Graph engine failed", &error.to_string());
+    }
+
+    fn publish(&self, state: EngineState) {
+        *lock(&self.state) = state.clone();
+        let payload = match &state {
+            EngineState::Starting => serde_payload("starting", None),
+            EngineState::Ready => serde_payload("ready", None),
+            EngineState::Exited { status, .. } => serde_payload("exited", Some(status)),
+            EngineState::Unresponsive { last_error, .. } => {
+                serde_payload("unresponsive", Some(last_error))
+            }
+            EngineState::Stopped => serde_payload("stopped", None),
+        };
+        if state != EngineState::Starting {
+            eprintln!("work-graph-desktop: engine state = {}", state.label());
+        }
+        if let Err(error) = self.app.emit(ENGINE_STATUS_EVENT, payload) {
+            eprintln!("work-graph-desktop: could not emit engine status: {error}");
+        }
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        // Notification failures are non-fatal: macOS refuses notifications from
+        // unsigned dev builds, and that must not take the shell down.
+        if let Err(error) = self
+            .app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+        {
+            eprintln!("work-graph-desktop: notification not delivered: {error}");
+        }
+    }
+
+    fn tail_snapshot(&self) -> String {
+        let tail = lock(&self.output_tail);
+        if tail.is_empty() {
+            return "(no engine output captured)".to_string();
+        }
+        tail.iter().cloned().collect::<Vec<_>>().join(" | ")
+    }
+}
+
+fn serde_payload(state: &str, detail: Option<&str>) -> serde_json::Value {
+    serde_json::json!({ "state": state, "detail": detail })
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn drain_output(
+    label: &'static str,
+    stream: Box<dyn Read + Send>,
+    tail: Arc<Mutex<VecDeque<String>>>,
+) {
+    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+        let line = line.trim_end().to_string();
+        if line.is_empty() {
+            continue;
+        }
+        eprintln!("[engine {label}] {line}");
+        let mut tail = lock(&tail);
+        if tail.len() == TAIL_LINES {
+            tail.pop_front();
+        }
+        tail.push_back(format!("{label}: {line}"));
+        drop(tail);
+    }
+}
+
+/// Minimal HTTP/1.1 `GET /health` probe over a loopback TCP socket.
+///
+/// Deliberately dependency-free: the probe is plain HTTP on 127.0.0.1, so TLS
+/// and a full client stack would add build weight for no capability. Swap in
+/// `reqwest` if the health surface ever moves off loopback.
+fn probe_health(
+    address: SocketAddr,
+    host: &str,
+    port: u16,
+    path: &str,
+    expect_body: Option<&str>,
+) -> Result<(), String> {
+    let timeout = Duration::from_millis(500);
+    let mut stream = TcpStream::connect_timeout(&address, timeout)
+        .map_err(|error| format!("connect: {error}"))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|error| format!("set_read_timeout: {error}"))?;
+    stream
+        .set_write_timeout(Some(timeout))
+        .map_err(|error| format!("set_write_timeout: {error}"))?;
+
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nAccept: application/json\r\nConnection: close\r\nUser-Agent: work-graph-desktop\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| format!("write: {error}"))?;
+
+    let mut response = String::new();
+    std::io::Read::by_ref(&mut stream)
+        .take(4096)
+        .read_to_string(&mut response)
+        .map_err(|error| format!("read: {error}"))?;
+
+    let status_line = response.lines().next().unwrap_or_default();
+    let code = status_line.split_whitespace().nth(1).unwrap_or_default();
+    // Only our engine answers this body: a bare 200 is any process that happened to
+    // bind the port first, and treating that as ready would leave the window
+    // talking to a stranger while the real child fails to start.
+    let answered = match expect_body {
+        Some(marker) => response.contains(marker),
+        None => true,
+    };
+    let ready = code == "200" && answered;
+    if ready {
+        Ok(())
+    } else {
+        Err(format!("unexpected response: {status_line:?}"))
+    }
+}

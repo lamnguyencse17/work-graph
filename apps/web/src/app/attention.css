@@ -1,0 +1,137 @@
+/*
+ * The attention inbox: what is waiting on a human, and the acknowledgement that
+ * clears it. Imported by the inbox itself.
+ */
+
+.attention-inbox {
+  margin: var(--space-4) var(--space-2) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  /* The rail is a fixed-height column: the panel gives up height before the
+     footer does, and the list inside it scrolls instead of being cut off. */
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: var(--space-2);
+  overflow: hidden;
+}
+
+.attention-heading {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--slate);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.attention-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--hairline);
+  color: var(--ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: center;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.attention-empty {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.attention-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* No fixed cap: the panel is already bounded by the rail's height, so the
+     list shows every item whole when it can and scrolls when it cannot. A
+     320px cap sliced the third card in half at rest. */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.attention-list li {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.attention-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.attention-item:hover,
+.attention-item:focus-visible {
+  background: var(--surface-hover);
+}
+
+.attention-item strong {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* The list scrolls and the panel is bounded by the rail, so a description never
+   needs a line cap: an approval proposal is exactly the copy a reader has to be
+   able to finish. Clamping it at three lines cut "The run proposes 4 attempts
+   with exponential backoff starting at 2s. Th…" into something unreadable. */
+
+.attention-detail {
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.attention-ack {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.attention-ack:hover,
+.attention-ack:focus-visible {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .attention-inbox {
+    display: none;
+  }
+}

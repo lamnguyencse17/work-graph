@@ -1,0 +1,236 @@
+.graph-stage-view {
+  display: flex;
+  min-height: 520px;
+  height: 100%;
+  width: 100%;
+}
+
+.stage-node {
+  display: flex;
+  width: 240px;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 2px 10px rgb(10 21 48 / 6%);
+}
+
+.stage-node.selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgb(86 69 212 / 18%);
+}
+
+.stage-node-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--slate);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.stage-node-order {
+  color: var(--steel);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-node-title {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.stage-node-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.stage-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-count-active {
+  color: var(--primary);
+}
+
+.stage-count-failed {
+  color: var(--error);
+}
+
+.stage-count-retries {
+  color: var(--warning);
+}
+
+.stage-node-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  color: var(--steel);
+  font-size: 11px;
+}
+
+.stage-node-wip {
+  color: var(--slate);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-node-executor {
+  overflow: hidden;
+  max-width: 130px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-edge .react-flow__edge-path {
+  stroke: var(--hairline-strong);
+  stroke-width: 1.5;
+}
+
+/* Three kinds of move, drawn on three lanes: the next lane reads as the flow,
+   a skip is a lighter arc under the row, and a return is a dashed arc over it.
+   A returning move is normal board traffic — a card goes back to Running — so it
+   is drawn as an ordinary possibility rather than as an error. */
+.stage-edge-forward .react-flow__edge-path {
+  stroke: var(--hairline-strong);
+  stroke-opacity: 0.7;
+}
+
+.stage-edge-back .react-flow__edge-path {
+  stroke: var(--steel);
+  stroke-dasharray: 5 4;
+}
+
+.stage-edge-label {
+  fill: var(--steel);
+  font-size: 10px;
+}
+
+.stage-view-panel {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: rgb(255 255 255 / 92%);
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.stage-view-panel strong {
+  color: var(--ink);
+}
+
+.stage-view-empty {
+  display: flex;
+  min-height: 520px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-8);
+  color: var(--slate);
+  text-align: center;
+}
+
+.stage-view-empty strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.graph-view {
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-soft);
+}
+
+.react-flow__node-workNode {
+  width: 220px;
+}
+
+/* The dependency layer: task cards narrow enough that a column of them still
+   reads beside its stage, and a switch that states which layer is drawn. */
+.task-node {
+  display: flex;
+  width: 208px;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 1px 6px rgb(10 21 48 / 5%);
+}
+
+.task-node.selected {
+  border-color: var(--primary);
+}
+
+.task-node-topline {
+  display: flex;
+  justify-content: space-between;
+  color: var(--slate);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.task-node-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.graph-view-switch {
+  display: flex;
+  gap: 2px;
+}
+
+.graph-view-tab {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--slate);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.graph-view-tab[aria-pressed="true"] {
+  border-color: var(--hairline-strong);
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.graph-view-edge-type {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.graph-view-edge-type select {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 11px;
+  padding: 1px 4px;
+}
+
+.dependency-edge .react-flow__edge-path {
+  stroke: var(--primary);
+}
+
+.graph-view-hint {
+  color: var(--slate);
+}

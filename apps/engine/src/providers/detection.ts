@@ -1,0 +1,341 @@
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type { ProviderEffort } from "@work-graph/contracts";
+import {
+  resolveBinaryPath,
+  type BinaryLookupOptions,
+  type BinarySource,
+} from "./binary-lookup";
+import { effortLevelsFor } from "./effort-levels";
+import {
+  parseHermesProfileList,
+  type HermesCommandResult,
+  type HermesCommandRunner,
+} from "./hermes/discovery";
+
+const execFileAsync = promisify(execFile);
+/** Every probe is bounded: a CLI that hangs must not hang the screen. */
+const COMMAND_TIMEOUT_MS = 5_000;
+const COMMAND_OUTPUT_LIMIT = 65_536;
+/** One platform's picker stays usable; the endpoint is a form filler, not an index. */
+const MODEL_LIMIT = 100;
+
+export type PlatformName = "hermes" | "claude";
+export const PLATFORM_ORDER: readonly PlatformName[] = ["hermes", "claude"];
+export type PlatformModelSource =
+  "configured" | "endpoint" | "catalog" | "documented";
+
+export interface DetectedModel {
+  readonly id: string;
+  readonly source: PlatformModelSource;
+  /**
+   * The provider the model was listed under, when the source names one. A model
+   * id alone does not say who serves it: `anthropic/claude-...` is offered by
+   * both `openrouter` and `nous`, and an endpoint's models are its own.
+   */
+  readonly provider: string | null;
+}
+
+/** `https://ollama.com/v1 [sha256:…]` names its provider by host. */
+export function providerLabelFromEndpointKey(key: string): string | null {
+  const raw = key.split(/\s+\[/)[0] ?? key;
+  try {
+    const host = new URL(raw).hostname;
+    return host === "" ? null : host;
+  } catch {
+    return null;
+  }
+}
+
+export interface DetectedPlatform {
+  readonly platform: PlatformName;
+  readonly binary: { readonly path: string; readonly source: BinarySource };
+  readonly models: readonly DetectedModel[];
+  readonly effort_levels: readonly ProviderEffort[];
+}
+
+export interface PlatformDetectionOptions {
+  /** Platforms whose adapter is enabled in this process. Omitted means both. */
+  readonly enabled?: readonly PlatformName[];
+  /** Overridable so tests read their own home instead of this machine's. */
+  readonly homeDirectory?: string;
+  readonly pathVariable?: string;
+  readonly loginShellLookup?: (name: string) => string | null;
+  readonly hermesBinary?: string;
+  readonly claudeBinary?: string;
+  readonly runHermesCommand?: HermesCommandRunner;
+}
+
+export interface PlatformsResponse {
+  readonly platforms: DetectedPlatform[];
+}
+
+/** Claude's documented `--model` aliases, used when `--help` cannot be read. */
+const CLAUDE_DOCUMENTED_MODELS = ["sonnet", "opus", "haiku"] as const;
+
+function lookupOptions(
+  home: string,
+  options: PlatformDetectionOptions,
+): BinaryLookupOptions {
+  return {
+    homeDirectory: home,
+    ...(options.pathVariable === undefined
+      ? {}
+      : { pathVariable: options.pathVariable }),
+    ...(options.loginShellLookup === undefined
+      ? {}
+      : { loginShellLookup: options.loginShellLookup }),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs one probe with a hard five-second bound. A missing, unexecutable, or
+ * over-budget binary answers "nothing" rather than failing the whole call.
+ */
+function createProbe(binary: string) {
+  return async (args: string[]): Promise<HermesCommandResult> => {
+    try {
+      const result = await execFileAsync(binary, args, {
+        encoding: "utf8",
+        timeout: COMMAND_TIMEOUT_MS,
+        maxBuffer: COMMAND_OUTPUT_LIMIT,
+        shell: false,
+      });
+      return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
+    } catch (error) {
+      const failure = error as {
+        stdout?: string;
+        stderr?: string;
+        code?: number | string;
+      };
+      return {
+        stdout: failure.stdout ?? "",
+        stderr: failure.stderr ?? "",
+        exitCode: typeof failure.code === "number" ? failure.code : 1,
+      };
+    }
+  };
+}
+
+/**
+ * The default model `~/.hermes/config.yaml` names. Read as text rather than
+ * through a YAML parser: only the top-level `model:` block's `default:` key is
+ * evidence here, and a full parse would widen what this touches.
+ */
+export function parseHermesConfigDefaultModel(text: string): string | null {
+  let inModelBlock = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (!inModelBlock) {
+      if (/^model:\s*(#.*)?$/.test(line)) inModelBlock = true;
+      continue;
+    }
+    if (line.trim() !== "" && !/^\s/.test(line)) return null;
+    const match = /^\s+default:\s*(.+?)\s*$/.exec(line);
+    if (match === null) continue;
+    const value = match[1]!
+      .replace(/\s+#.*$/, "")
+      .replace(/^["']|["']$/g, "")
+      .trim();
+    return value === "" ? null : value;
+  }
+  return null;
+}
+
+async function configuredHermesModels(
+  home: string,
+  run: HermesCommandRunner,
+): Promise<string[]> {
+  const ids: string[] = [];
+  const list = await run(["profile", "list"]);
+  if (list.exitCode === 0) {
+    for (const entry of parseHermesProfileList(list.stdout)) {
+      if (entry.model !== null) ids.push(entry.model);
+    }
+  }
+  try {
+    const config = readFileSync(join(home, ".hermes", "config.yaml"), "utf8");
+    const fallback = parseHermesConfigDefaultModel(config);
+    if (fallback !== null) ids.push(fallback);
+  } catch {
+    // No config file: the profile list is still what the CLI runs.
+  }
+  return ids;
+}
+
+/** Model ids the configured endpoint advertised on its last live query. */
+export function endpointModelIds(
+  home: string,
+): Array<{ id: string; provider: string | null }> {
+  const metadata = readJson(
+    join(home, ".hermes", "cache", "endpoint_model_metadata.json"),
+  );
+  if (!isRecord(metadata)) return [];
+  const found: Array<{ id: string; provider: string | null }> = [];
+  for (const [key, entry] of Object.entries(metadata)) {
+    if (!isRecord(entry) || !isRecord(entry.models)) continue;
+    const provider = providerLabelFromEndpointKey(key);
+    for (const id of Object.keys(entry.models)) {
+      if (id.trim() !== "") found.push({ id, provider });
+    }
+  }
+  return found;
+}
+
+/** The curated catalog, for a machine that has never queried an endpoint. */
+export function catalogModelIds(
+  home: string,
+): Array<{ id: string; provider: string | null }> {
+  const catalog = readJson(
+    join(home, ".hermes", "cache", "model_catalog.json"),
+  );
+  if (!isRecord(catalog) || !isRecord(catalog.providers)) return [];
+  const found: Array<{ id: string; provider: string | null }> = [];
+  for (const [name, provider] of Object.entries(catalog.providers)) {
+    if (!isRecord(provider) || !Array.isArray(provider.models)) continue;
+    for (const model of provider.models) {
+      if (!isRecord(model) || typeof model.id !== "string") continue;
+      if (model.id.trim() !== "") found.push({ id: model.id, provider: name });
+    }
+  }
+  return found;
+}
+
+/**
+ * Source order is the contract's, ids are de-duplicated in first-seen order,
+ * and the list is capped so one endpoint cannot flood a picker.
+ */
+function collect(models: readonly DetectedModel[]): DetectedModel[] {
+  const seen = new Set<string>();
+  const collected: DetectedModel[] = [];
+  for (const model of models) {
+    if (seen.has(model.id)) continue;
+    seen.add(model.id);
+    collected.push(model);
+    if (collected.length === MODEL_LIMIT) break;
+  }
+  return collected;
+}
+
+function withSource(
+  source: PlatformModelSource,
+  models: ReadonlyArray<{ id: string; provider?: string | null }>,
+): DetectedModel[] {
+  return models.map((model) => ({
+    id: model.id,
+    source,
+    provider: model.provider ?? null,
+  }));
+}
+
+async function detectHermes(
+  home: string,
+  binaryName: string,
+  options: PlatformDetectionOptions,
+): Promise<DetectedPlatform> {
+  const binary = resolveBinaryPath(binaryName, lookupOptions(home, options));
+  const run = options.runHermesCommand ?? createProbe(binary.path);
+  // A binary that was not found is reported as such: spawning a bare name would
+  // search this process's PATH for a CLI the person does not have.
+  const models =
+    binary.source === "not_found"
+      ? []
+      : collect([
+          // `hermes profile list` names a profile's model and not its provider,
+          // so a configured model carries no provider until something names one.
+          ...(await configuredHermesModels(home, run)).map((id) => ({
+            id,
+            source: "configured" as const,
+            provider: null,
+          })),
+          ...withSource("endpoint", endpointModelIds(home)),
+          ...withSource("catalog", catalogModelIds(home)),
+        ]);
+  return {
+    platform: "hermes",
+    binary: { path: binary.path, source: binary.source },
+    models,
+    effort_levels: effortLevelsFor("hermes"),
+  };
+}
+
+function documentedClaudeModels(): DetectedModel[] {
+  return withSource(
+    "documented",
+    CLAUDE_DOCUMENTED_MODELS.map((id) => ({ id })),
+  );
+}
+
+/**
+ * Claude's `--help` names the aliases a person can type. When the binary cannot
+ * be read, or names none of them, the documented list is the answer rather than
+ * an empty picker.
+ */
+async function claudeModels(binary: {
+  readonly path: string;
+  readonly source: BinarySource;
+}): Promise<DetectedModel[]> {
+  if (binary.source === "not_found") return documentedClaudeModels();
+  const help = await createProbe(binary.path)(["--help"]);
+  if (help.exitCode !== 0 || help.stdout.trim() === "") {
+    return documentedClaudeModels();
+  }
+  const named = CLAUDE_DOCUMENTED_MODELS.filter((alias) =>
+    new RegExp(`\\b${alias}\\b`).test(help.stdout),
+  );
+  return withSource(
+    "documented",
+    (named.length === 0 ? CLAUDE_DOCUMENTED_MODELS : named).map((id) => ({
+      id,
+    })),
+  );
+}
+
+async function detectClaude(
+  home: string,
+  binaryName: string,
+  options: PlatformDetectionOptions,
+): Promise<DetectedPlatform> {
+  const binary = resolveBinaryPath(binaryName, lookupOptions(home, options));
+  return {
+    platform: "claude",
+    binary: { path: binary.path, source: binary.source },
+    models: collect(await claudeModels(binary)),
+    effort_levels: effortLevelsFor("claude"),
+  };
+}
+
+/**
+ * Answers "what can this machine run" from files and short probes only. It
+ * never reads a credential: a source that would need a key is absent, not
+ * fetched.
+ */
+export async function detectPlatforms(
+  options: PlatformDetectionOptions = {},
+): Promise<PlatformsResponse> {
+  const home = options.homeDirectory ?? process.env.HOME ?? "";
+  const enabled = new Set<PlatformName>(options.enabled ?? PLATFORM_ORDER);
+  const platforms: DetectedPlatform[] = [];
+  for (const platform of PLATFORM_ORDER) {
+    if (!enabled.has(platform)) continue;
+    platforms.push(
+      platform === "hermes"
+        ? await detectHermes(home, options.hermesBinary ?? "hermes", options)
+        : await detectClaude(home, options.claudeBinary ?? "claude", options),
+    );
+  }
+  return { platforms };
+}

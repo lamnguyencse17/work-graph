@@ -1,0 +1,6 @@
+src-tauri/target/
+src-tauri/gen/
+# Staged at build time: node, the bundled engine and its native dependency.
+src-tauri/engine-resources/
+# Staged at build time: Next standalone output for the bundled web app.
+src-tauri/web-resources/

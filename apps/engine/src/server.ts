@@ -1,0 +1,430 @@
+import { mkdir } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { FastifyInstance } from "fastify";
+import type { Run, WorkNode } from "@work-graph/contracts";
+import { closeDatabase, openDatabase, type DatabaseHandle } from "./db/client";
+import { EventBroker } from "./events";
+import { GraphRepository } from "./graph/repository";
+import { buildServer } from "./http/server";
+import { RunQueueRepository } from "./runtime/queue";
+import {
+  MAX_RUN_BUDGET_SECONDS,
+  ProviderRunError,
+  type RunProvider,
+} from "./runtime/provider";
+import { createClaudeProviderFactory } from "./providers/claude/factory";
+import { MAX_TURNS_LIMIT as CLAUDE_MAX_TURNS_LIMIT } from "./providers/claude/provider";
+import type { ClaudeRuntimeConfig } from "./providers/claude/factory";
+import { RunSupervisor } from "./runtime/supervisor";
+import { CommentRepository } from "./comments/repository";
+import { appendEngineEvent } from "./graph/engine-state";
+import { QuestionRepository } from "./questions/repository";
+import { QuestionRunner } from "./questions/runner";
+import { RunRepository } from "./runs/repository";
+import { RunCommandService } from "./runs/commands";
+import { RunCommandRepository } from "./runs/commands-repository";
+import { DurableRunCommandService } from "./runs/commands-service";
+import { WorkflowMetadataRepository } from "./workflow/repository";
+import {
+  createHermesProviderFactory,
+  type HermesRuntimeConfig,
+} from "./providers/hermes/factory";
+
+export const DEFAULT_ENGINE_HOST = "127.0.0.1";
+const DEFAULT_ENGINE_PORT = 4317;
+const DEFAULT_WEB_PORT = 4318;
+
+export interface EngineConfig {
+  readonly host: typeof DEFAULT_ENGINE_HOST;
+  readonly port: number;
+  readonly localToken: string | undefined;
+  readonly allowedOrigin: string;
+  readonly databasePath: string;
+  readonly workspaceRoot: string;
+  readonly hermes?: HermesRuntimeConfig;
+  readonly claude?: ClaudeRuntimeConfig;
+}
+
+export interface RunningEngineServer {
+  readonly app: FastifyInstance;
+  readonly database: DatabaseHandle;
+  readonly address: string;
+  readonly config: EngineConfig;
+  readonly supervisor: RunSupervisor;
+}
+
+function parsePort(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+): number {
+  if (value === undefined || value.length === 0) {
+    return fallback;
+  }
+
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`${name} must be an integer between 1 and 65535.`);
+  }
+  return port;
+}
+
+function normalizeOrigin(value: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("LOCAL_ORIGIN must be an absolute HTTP origin.");
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("LOCAL_ORIGIN must use HTTP or HTTPS.");
+  }
+
+  return parsed.origin;
+}
+
+function emptyToUndefined(value: string | undefined): string | undefined {
+  return value === undefined || value.length === 0 ? undefined : value;
+}
+
+export function loadEngineConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EngineConfig {
+  // A single-user local engine does not need a credential to be started: the
+  // operator running it is the operator using it, and asking for a token made the
+  // app refuse to launch until someone pasted one in. A token that *is* set still
+  // gates the API, so a shared machine can keep the boundary.
+  const localToken = emptyToUndefined(
+    env.LOCAL_TOKEN ?? env.WORK_GRAPH_LOCAL_TOKEN,
+  );
+
+  const port = parsePort(
+    env.WORK_GRAPH_ENGINE_PORT ?? env.PORT,
+    DEFAULT_ENGINE_PORT,
+    "WORK_GRAPH_ENGINE_PORT",
+  );
+  const webPort = parsePort(
+    env.WORK_GRAPH_WEB_PORT,
+    DEFAULT_WEB_PORT,
+    "WORK_GRAPH_WEB_PORT",
+  );
+  const allowedOrigin = normalizeOrigin(
+    env.LOCAL_ORIGIN ??
+      env.WORK_GRAPH_LOCAL_ORIGIN ??
+      `http://127.0.0.1:${webPort}`,
+  );
+  const dataRoot = resolve(
+    env.WORK_GRAPH_DATA_ROOT ?? resolve(process.cwd(), ".work-graph"),
+  );
+  const hermesEnabled = env.WORK_GRAPH_HERMES_ENABLED === "1";
+  // Each knob names itself in its own failure: boot validation and provider
+  // validation must read the same bound, or a green start hides a run that can
+  // never succeed.
+  const requireBoundedInt = (
+    name: string,
+    raw: string | undefined,
+    fallback: number,
+    max: number,
+  ): number => {
+    const value = Number(raw ?? String(fallback));
+    if (!Number.isSafeInteger(value) || value < 1 || value > max) {
+      throw new Error(
+        max === Number.MAX_SAFE_INTEGER
+          ? `${name} must be a positive integer.`
+          : `${name} must be a positive integer no greater than ${max}.`,
+      );
+    }
+    return value;
+  };
+  const claudeEnabled = env.WORK_GRAPH_CLAUDE_ENABLED === "1";
+  // A disabled adapter validates nothing: a stale variable for a provider this
+  // process does not run must not stop it booting, and every knob of one adapter
+  // is governed by the same switch.
+  const claudeMaxTurns = claudeEnabled
+    ? requireBoundedInt(
+        "WORK_GRAPH_CLAUDE_MAX_TURNS",
+        env.WORK_GRAPH_CLAUDE_MAX_TURNS,
+        10,
+        CLAUDE_MAX_TURNS_LIMIT,
+      )
+    : 10;
+  const claudeRunBudgetSeconds = claudeEnabled
+    ? requireBoundedInt(
+        "WORK_GRAPH_CLAUDE_RUN_BUDGET_SECONDS",
+        env.WORK_GRAPH_CLAUDE_RUN_BUDGET_SECONDS,
+        300,
+        MAX_RUN_BUDGET_SECONDS,
+      )
+    : 300;
+  const claudeMaxBudgetUsd = claudeEnabled
+    ? env.WORK_GRAPH_CLAUDE_MAX_BUDGET_USD === undefined
+      ? null
+      : Number(env.WORK_GRAPH_CLAUDE_MAX_BUDGET_USD)
+    : null;
+  if (
+    claudeEnabled &&
+    claudeMaxBudgetUsd !== null &&
+    (!Number.isFinite(claudeMaxBudgetUsd) || claudeMaxBudgetUsd <= 0)
+  ) {
+    throw new Error(
+      "WORK_GRAPH_CLAUDE_MAX_BUDGET_USD must be a positive number of dollars.",
+    );
+  }
+  const hermesMaxTurns = hermesEnabled
+    ? requireBoundedInt(
+        "WORK_GRAPH_HERMES_MAX_TURNS",
+        env.WORK_GRAPH_HERMES_MAX_TURNS,
+        10,
+        Number.MAX_SAFE_INTEGER,
+      )
+    : 10;
+  const hermesRunBudgetSeconds = hermesEnabled
+    ? requireBoundedInt(
+        "WORK_GRAPH_HERMES_RUN_BUDGET_SECONDS",
+        env.WORK_GRAPH_HERMES_RUN_BUDGET_SECONDS,
+        300,
+        MAX_RUN_BUDGET_SECONDS,
+      )
+    : 300;
+  return {
+    host: DEFAULT_ENGINE_HOST,
+    port,
+    localToken,
+    allowedOrigin,
+    databasePath: resolve(
+      env.WORK_GRAPH_DATABASE_PATH ?? resolve(dataRoot, "work-graph.sqlite"),
+    ),
+    workspaceRoot: resolve(
+      env.WORK_GRAPH_WORKSPACE_ROOT ?? resolve(dataRoot, "workspaces"),
+    ),
+    ...(claudeEnabled
+      ? {
+          claude: {
+            binary: env.WORK_GRAPH_CLAUDE_BINARY ?? "claude",
+            maxTurns: claudeMaxTurns,
+            maxBudgetUsd: claudeMaxBudgetUsd,
+            runBudgetSeconds: claudeRunBudgetSeconds,
+            // An operator who has chosen Claude's automatic permission mode has
+            // an approval layer; without it a command tool is withheld.
+            unattendedApprovals:
+              env.WORK_GRAPH_CLAUDE_UNATTENDED_APPROVALS === "1",
+          },
+        }
+      : {}),
+    ...(hermesEnabled
+      ? {
+          hermes: {
+            binary: env.WORK_GRAPH_HERMES_BINARY ?? "hermes",
+            profile: env.WORK_GRAPH_HERMES_PROFILE ?? "default",
+            toolsets: env.WORK_GRAPH_HERMES_TOOLSETS ?? "file",
+            maxTurns: hermesMaxTurns,
+            runBudgetSeconds: hermesRunBudgetSeconds,
+            rawRoot: resolve(
+              env.WORK_GRAPH_HERMES_RAW_ROOT ??
+                resolve(dataRoot, "provider-runs"),
+            ),
+          },
+        }
+      : {}),
+  };
+}
+
+export async function startEngineServer(
+  config: EngineConfig = loadEngineConfig(),
+): Promise<RunningEngineServer> {
+  await mkdir(dirname(config.databasePath), { recursive: true });
+  const database = openDatabase(config.databasePath);
+  const eventBroker = new EventBroker();
+  const graph = new GraphRepository(database);
+  const runs = new RunRepository(database);
+  const comments = new CommentRepository(database);
+  const questions = new QuestionRepository(database);
+  const workflow = new WorkflowMetadataRepository(database);
+  const queue = new RunQueueRepository(database);
+  const runCommands = new RunCommandService({ database, runs, graph });
+  // A question is answered by the card's own executor over a snapshot, never by a
+  // run: no run row, no lease, no brief. The configs are the same ones the run
+  // factory uses, so the answer comes from the binary an ordinary run would use.
+  const questionRunner = new QuestionRunner({
+    graph,
+    runs,
+    workflow,
+    questions,
+    workspaceRoot: config.workspaceRoot,
+    ...(config.hermes === undefined ? {} : { hermes: config.hermes }),
+    ...(config.claude === undefined ? {} : { claude: config.claude }),
+    // The answer is already in the row when this runs: the event tells a screen
+    // that there is something new to read, and never carries the text itself.
+    notify: ({ boardId, nodeId, questionId, status }) => {
+      const event = appendEngineEvent(
+        runs,
+        "question.settled",
+        boardId,
+        { question_id: questionId, status },
+        nodeId,
+      );
+      eventBroker.publish(event);
+    },
+    onError: (error) => {
+      app?.log.error({ question: error }, "Work graph question error");
+    },
+  });
+  // A row left queued or running by an engine that is gone would block this card's
+  // next question through the partial unique index, so boot releases it and says so.
+  for (const questionId of questions.abandonOpen()) {
+    const row = questions.get(questionId);
+    if (row === null) continue;
+    const node = graph.getNode(row.node_id);
+    if (node === null) continue;
+    eventBroker.publish(
+      appendEngineEvent(
+        runs,
+        "question.settled",
+        node.board_id,
+        { question_id: questionId, status: "failed" },
+        node.id,
+      ),
+    );
+  }
+  // One instance for both the HTTP command route and the supervisor: a submit
+  // wakes the supervisor through it, and two instances would leave the wake
+  // firing on an object the route never touches.
+  const durableCommands = new DurableRunCommandService({
+    commands: new RunCommandRepository(database),
+    runs,
+  });
+  let supervisor: RunSupervisor | undefined;
+  let app: FastifyInstance | undefined;
+
+  try {
+    app = buildServer({
+      database,
+      localToken: config.localToken,
+      allowedOrigin: config.allowedOrigin,
+      eventBroker,
+      runCommands,
+      durableCommands,
+      questionRunner,
+      enqueueRun: (runId) => supervisor?.enqueue(runId),
+      cancelRun: async (runId) => (await supervisor?.cancel(runId)) ?? false,
+      // Only an adapter this process runs is reported; a disabled one is absent
+      // rather than an entry that cannot start a run.
+      platforms: {
+        enabled: [
+          ...(config.hermes === undefined ? [] : (["hermes"] as const)),
+          ...(config.claude === undefined ? [] : (["claude"] as const)),
+        ],
+        ...(config.hermes === undefined
+          ? {}
+          : { hermesBinary: config.hermes.binary }),
+        ...(config.claude === undefined
+          ? {}
+          : { claudeBinary: config.claude.binary }),
+      },
+    });
+    // Composed once: each factory answers only for its own platform and returns
+    // null otherwise, so a Claude node never gets a Hermes provider. Building them
+    // per run would also re-probe the installed CLI on every run.
+    const hermesFactory =
+      config.hermes === undefined
+        ? null
+        : createHermesProviderFactory({ graph, runs, comments }, config.hermes);
+    const claudeFactory =
+      config.claude === undefined
+        ? null
+        : createClaudeProviderFactory({ graph, runs, comments }, config.claude);
+    const providerFactory = async (input: {
+      run: Run;
+      node: WorkNode;
+    }): Promise<RunProvider> => {
+      const provider =
+        (await hermesFactory?.(input)) ??
+        (await claudeFactory?.(input)) ??
+        null;
+      if (provider === null) {
+        throw new ProviderRunError("executor_unavailable", "non_retriable", {
+          platform: input.run.platform,
+          reason: "no adapter is registered for this platform",
+        });
+      }
+      return provider;
+    };
+
+    supervisor = new RunSupervisor({
+      database,
+      queue,
+      runs,
+      workflow,
+      graph,
+      runCommands,
+      durableCommands,
+      // The run's answer is also written into the card's thread, beside the request
+      // that produced it; `pending` reads human entries only, so it is never quoted
+      // back to the next run as an instruction.
+      comments,
+      eventBroker,
+      workspaceRoot: config.workspaceRoot,
+      versionsRoot: resolve(config.workspaceRoot, "..", "artifact-versions"),
+      lockPath: resolve(dirname(config.databasePath), "engine.owner"),
+      providerFactory,
+      onError: (error) => {
+        app?.log.error({ supervisor: error }, "Work graph supervisor error");
+      },
+    });
+    app.addHook("onClose", async () => {
+      await supervisor?.stop();
+    });
+    // Listen before recovery, not after. The port is what makes "one engine per install"
+    // true, and a launch that cannot bind has to fail before it touches another engine's
+    // leases — otherwise a double launch reclaims live runs and then exits on EADDRINUSE.
+    const address = await app.listen({ host: config.host, port: config.port });
+    // Cards already sitting in a lane when the engine comes up are the same case as
+    // cards that arrive, so they are asked once, at boot.
+    (app as unknown as { dispatchPending?: () => void }).dispatchPending?.();
+    await supervisor.start();
+    return { app, database, address, config, supervisor };
+  } catch (error) {
+    await supervisor?.stop();
+    await app?.close();
+    closeDatabase(database);
+    throw error;
+  }
+}
+
+async function main(): Promise<void> {
+  const running = await startEngineServer();
+  let stopping = false;
+
+  const stop = async (): Promise<void> => {
+    if (stopping) {
+      return;
+    }
+    stopping = true;
+    await running.app.close();
+    closeDatabase(running.database);
+  };
+
+  process.once("SIGINT", () => void stop());
+  process.once("SIGTERM", () => void stop());
+  running.app.log.info(
+    { address: running.address },
+    "Work graph engine is listening on loopback",
+  );
+}
+
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMain) {
+  main().catch((error: unknown) => {
+    console.error(
+      error instanceof Error
+        ? error.message
+        : "Work graph engine failed to start.",
+    );
+    process.exitCode = 1;
+  });
+}

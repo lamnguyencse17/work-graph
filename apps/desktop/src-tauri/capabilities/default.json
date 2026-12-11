@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Minimum surface for the Work Graph shell: core window defaults plus native OS notifications.",
+  "windows": ["main"],
+  "permissions": ["core:default", "notification:default"]
+}

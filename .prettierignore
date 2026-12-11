@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+coverage/
+pnpm-lock.yaml
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+!.env.example
+# Rust build output and Tauri-generated files: not authored in this repo.
+**/src-tauri/target/
+**/src-tauri/gen/
+**/src-tauri/engine-resources/
+**/src-tauri/web-resources/

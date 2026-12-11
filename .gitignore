@@ -1,0 +1,25 @@
+.DS_Store
+node_modules/
+.next/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+data/
+logs/
+*.log
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.tsbuildinfo
+playwright-report/
+test-results/
+.turbo/
+.tauri/
+
+# Python bytecode from spike probes
+__pycache__/
+*.pyc
+.e2e-data/
