@@ -702,12 +702,14 @@ describe("brief budget", () => {
   });
 
   it("stays inside the byte budget it was measured at", () => {
-    // Measured on this fixture: 5,573 bytes before the compaction, 4,318 after.
-    // What is left is mostly policy — the prohibitions, the approval boundaries,
-    // the human hand-off — and the reduction stops where those begin. The larger
-    // win is the case below: 500 unrelated decisions used to add 69,390 bytes,
-    // and now add nothing.
-    expect(briefWith([]).length).toBeLessThanOrEqual(4_400);
+    // Measured on this fixture: 5,573 bytes before the compaction, 4,318 after
+    // it, and 3,615 once a run without browser access stops being sent the
+    // human hand-off section (-35.1% from the start, short of the 40% target).
+    // What is left is policy — the prohibitions, the approval boundaries, the
+    // tool list — and cutting further means cutting a rule. The larger win is the
+    // case below: 500 unrelated decisions used to add 69,390 bytes, and now add
+    // nothing.
+    expect(briefWith([]).length).toBeLessThanOrEqual(3_700);
   });
 
   it("does not grow as unrelated decisions accumulate", () => {
@@ -801,6 +803,67 @@ describe("the delta brief for a resumed session", () => {
     expect(delta).toContain("Also cover the retry path.");
   });
 
+  it("formats an approval verdict and its note", () => {
+    // An approval carries `approved` and `note`, not `answer`. Reading only
+    // `answer` renders the very decision this run was resumed for as an empty
+    // line, which reads as "no verdict recorded".
+    const base = makeInput();
+    const approval = interactionSchema.parse({
+      id: "i_approval",
+      node_id: "n_01",
+      run_id: 1,
+      type: "approval",
+      status: "approved",
+      request: {
+        title: "Approve the migration",
+        prompt: "Ship it?",
+        options: [],
+        context: {},
+      },
+      response: {
+        answer: null,
+        note: "Ship after the backfill lands.",
+        responded_by: "human",
+        approved: true,
+      },
+      created_at: CREATED_AT,
+      answered_at: ENDED_AT,
+      approver_kind: "human",
+      approver_run_id: null,
+      approver_node_id: null,
+    });
+    const delta = compileWorkflowBriefDelta(
+      makeInput({
+        graph_snapshot: {
+          ...base.graph_snapshot,
+          interactions: [approval, ...base.graph_snapshot.interactions],
+        },
+      }),
+    ).text;
+
+    expect(delta).toContain("Approve the migration");
+    expect(delta).toContain("approved");
+    expect(delta).toContain("Ship after the backfill lands.");
+  });
+
+  it("names the artifacts supplied since the full brief was sent", () => {
+    // A continuation that does not say what arrived since leaves the run working
+    // from the input list it was given at the start. The caller passes the new
+    // ones, because only it knows what the session already saw.
+    const added = {
+      id: "a_added",
+      node_id: ids.nodeId("n_upstream"),
+      run_id: ids.runId(9),
+      available: true,
+    };
+    const delta = compileWorkflowBriefDelta(
+      makeInput({ input_artifacts: [added] }),
+    ).text;
+
+    expect(delta).toContain("## New artifacts");
+    expect(delta).toContain("a_added");
+  });
+
   it("keeps the prohibition and the hand-off marker the engine reads", () => {
     const delta = compileWorkflowBriefDelta(makeInput()).text;
 
@@ -814,8 +877,8 @@ describe("the delta brief for a resumed session", () => {
 });
 
 describe("the human hand-off", () => {
-  it("names the kinds and the marker for every run", () => {
-    const text = compileWorkflowBrief(makeInput()).text;
+  it("names the kinds and the marker when the run can reach a browser", () => {
+    const text = compileWorkflowBrief(makeInput({ browser_access: true })).text;
 
     expect(text).toContain("## Human hand-offs");
     expect(text).toContain(
@@ -827,8 +890,36 @@ describe("the human hand-off", () => {
     // The prohibition is the point: a typed password or a solved challenge would
     // be a credential or a policy breach in a transcript.
     expect(text).toContain("never solve or bypass a CAPTCHA");
-    // A run with no browser is not promised that a page opens for the person.
-    expect(text).not.toContain("opened for them in the browser");
+    // A run with a browser is told the page opens for the person; the case
+    // without one is covered below.
+    expect(text).toContain("opened for them in the browser you used");
+  });
+
+  it("leaves the hand-off section out when the run cannot reach a browser", () => {
+    // Without browser access there is no page to open and no session for the
+    // person to finish the step in, so the section would only teach a marker the
+    // run cannot act on. Every other prohibition still applies: the brief keeps
+    // its `## Prohibited actions` and approval boundaries.
+    const text = compileWorkflowBrief(
+      makeInput({ browser_access: false }),
+    ).text;
+
+    expect(text).not.toContain("## Human hand-offs");
+    expect(text).not.toContain("HUMAN_REQUIRED");
+    expect(text).toContain("## Prohibited actions");
+  });
+
+  it("names the same marker in the continuation whatever the browser access", () => {
+    // The delta is appended to a session that already holds the full brief, so it
+    // keeps saying which marker the engine parses even where the full brief no
+    // longer spells the section out.
+    const delta = compileWorkflowBriefDelta(
+      makeInput({ browser_access: false }),
+    ).text;
+
+    expect(delta).toContain(
+      "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
+    );
   });
 
   it("promises the page opens only for a run that can reach one", () => {

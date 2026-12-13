@@ -652,9 +652,7 @@ export function compileWorkflowBrief(
       : pickupSection(input.pickup),
     `## Available tools\n${list(sortedUnique(input.available_tools))}`,
     `## Prohibited actions\n${list(sortedUnique([...DEFAULT_PROHIBITIONS, ...input.prohibited_actions]))}`,
-    input.browser_access === true
-      ? humanHandoffSection(true)
-      : humanHandoffSection(false),
+    input.browser_access === true ? humanHandoffSection() : "",
     approvalSection(node, column, input.approval_boundaries ?? []),
   ];
 
@@ -703,12 +701,14 @@ export function compileWorkflowBriefDelta(
 ): CompiledWorkflowBrief {
   const { node, column, graph_snapshot: graph } = input;
   const requests = input.requests ?? [];
-  const answered = [...graph.interactions]
+  // A decision is anything already resolved: an answered question or steer, and
+  // an approval, whose resolved status is `approved` or `rejected` rather than
+  // `answered`. Filtering on `answered` alone dropped every approval from the
+  // continuation — the verdict this run was resumed for was the one thing missing.
+  const decisions = [...graph.interactions]
     .filter(
       (interaction) =>
-        interaction.node_id === node.id &&
-        interaction.status === "answered" &&
-        interaction.response !== null,
+        interaction.node_id === node.id && interaction.response !== null,
     )
     .sort((left, right) => compareStrings(left.id, right.id));
 
@@ -717,12 +717,7 @@ export function compileWorkflowBriefDelta(
       "# Workflow brief (continuation)",
       `Node: ${safe(node.id)}; lane: ${safe(column.workflow_state)}; policy version ${column.policy_version}`,
     ].join("\n"),
-    [
-      "This session already holds the full brief for this card. Everything in it",
-      "still applies: its prohibitions, approval boundaries, workspace limits and",
-      "tool restrictions are unchanged, and so is the rule that the guide never",
-      "grants authority. Only what changed since it was sent follows.",
-    ].join("\n"),
+    "The full brief for this card still applies in every part: prohibitions, approval boundaries, workspace limits, tool restrictions, and the rule that the guide never grants authority. Only what changed follows.",
   ];
 
   if (requests.length > 0) {
@@ -737,14 +732,24 @@ export function compileWorkflowBriefDelta(
     );
   }
 
-  if (answered.length > 0) {
+  if (decisions.length > 0) {
+    sections.push(
+      ["## Decisions recorded", ...decisions.map(decisionLine)].join("\n"),
+    );
+  }
+
+  const addedArtifacts = input.input_artifacts ?? [];
+  if (addedArtifacts.length > 0) {
     sections.push(
       [
-        "## Answers recorded",
-        ...answered.map((interaction) => {
-          const answer = interaction.response?.answer ?? "";
-          return `- ${safe(interaction.request.title)}: ${safe(answer)}`;
-        }),
+        "## New artifacts",
+        ...[...addedArtifacts]
+          .sort((left, right) => compareStrings(left.id, right.id))
+          .map((artifact) =>
+            safe(
+              `- ${artifact.id} from ${artifact.node_id} (run ${artifact.run_id}, ${artifact.available ? "available" : "unavailable"})`,
+            ),
+          ),
       ].join("\n"),
     );
   }
@@ -754,12 +759,7 @@ export function compileWorkflowBriefDelta(
       "## Evidence this lane wants",
       `Artifacts: ${inlineList(column.policy.required_artifacts)}; checks: ${inlineList(column.policy.required_checks)}; exit criteria: ${inlineList(column.policy.exit_criteria)}`,
     ].join("\n"),
-    [
-      "Report a human step on the last line of your answer, exactly:",
-      "```",
-      "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
-      "```",
-    ].join("\n"),
+    "Report a human step on the last line of your answer, exactly: `HUMAN_REQUIRED <kind> <url|-> — <what the person must do>`",
   );
 
   const rendered = sections
@@ -792,6 +792,24 @@ export function compileWorkflowBriefDelta(
 }
 
 /**
+ * One decided interaction, in the shortest form that still carries the decision.
+ *
+ * The continuation is appended to a session that already read the full request
+ * text, so the id, type, status and approver are restated facts; what the run
+ * needs is the verdict and the sentence that came with it.
+ */
+function decisionLine(interaction: Interaction): string {
+  const verdict =
+    interaction.status === "approved" || interaction.status === "rejected"
+      ? `${interaction.status} by ${interaction.approver_kind ?? "none"}`
+      : (interaction.response?.answer ?? "");
+  const note = interaction.response?.note ?? null;
+  return safe(
+    `- "${interaction.request.title}": ${verdict}${note === null ? "" : ` — ${note}`}`,
+  );
+}
+
+/**
  * The human hand-off. A run meets steps only a person can take — a sign-in, a
  * one-time code, a CAPTCHA, a payment confirmation, a file picker — and the one
  * thing it must not do is try to be that person: a typed password or a solved
@@ -799,9 +817,11 @@ export function compileWorkflowBriefDelta(
  * whole protocol; the engine reads the last line of the answer and puts the step
  * on the card, where the person takes it and runs again.
  */
-function humanHandoffSection(browserAccess: boolean): string {
+function humanHandoffSection(): string {
   // The rule and the marker are the protocol. Every prohibition the long form
-  // stated is still here; what went is the essay that restated them.
+  // stated is still here; what went is the essay that restated them. Only a run
+  // that can reach a browser is given this section: without one there is no page
+  // to open, so the marker names a step nobody could take.
   return [
     "## Human hand-offs",
     "A sign-in, a one-time code, a CAPTCHA, a consent or permission prompt on",
@@ -815,10 +835,8 @@ function humanHandoffSection(browserAccess: boolean): string {
     "```",
     "kind is login, mfa, captcha, consent, payment, upload, or other; url is - when",
     "there is no page; the sentence after the dash is one line. Use it only for a",
-    "human step — it is not the shape of any other blocker." +
-      (browserAccess
-        ? "\nName the page: it is opened for them in the browser you used, and the next run finds the step done."
-        : ""),
+    "human step — it is not the shape of any other blocker.",
+    "Name the page: it is opened for them in the browser you used, and the next run finds the step done.",
   ].join("\n");
 }
 
