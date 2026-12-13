@@ -1,5 +1,10 @@
 # Work Graph - Vision
 
+> This is the founding statement of intent. It is not a specification: the
+> current contracts are under `docs/`, the current state is `STATUS.md`, and the
+> current program is `docs/plans/v2-hardening/MASTER_PLAN.md`. Read this for why
+> the product exists, not for what it currently does.
+
 ## Elevator pitch
 
 A local-first AI work system where a typed graph captures how work relates, custom columns define how work progresses, and live agent runs can ask, approve, and resume without losing context.

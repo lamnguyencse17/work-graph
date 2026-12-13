@@ -13,3 +13,5 @@ pnpm-lock.yaml
 **/src-tauri/gen/
 **/src-tauri/engine-resources/
 **/src-tauri/web-resources/
+# Archived records are kept exactly as written.
+docs/history/**

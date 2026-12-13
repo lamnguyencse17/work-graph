@@ -1,21 +1,14 @@
 # Work Graph - Agent Entry Point
 
-## What is Work Graph?
+Single-user, local-first AI work system. The canonical model is a typed graph;
+columns define workflow states and executable policy; the Kanban board and the
+graph canvas are two views of the same nodes. Hermes is the first execution
+adapter, Claude Code the second.
 
-Work Graph is a planned single-user, local-first AI work system. The canonical model is a typed graph. Columns define workflow states and executable policy. The Kanban board and graph canvas are two views of the same nodes. Hermes is the first execution adapter; Claude Code is second.
-
-## Current status
-
-Phases 1–9 are implemented and verified on `main` in this checkout: typed contracts, the graph and workflow packages, migration-first SQLite, the Fastify engine with durable SSE, the run supervisor, the Hermes and Claude Code adapters, the Next.js board, graph and inspector, and the Tauri shell. Gates at the newest commit: `pnpm check` 114 files / 2,201 tests, `pnpm e2e` 12 specs, `pnpm perf`, `pnpm live:providers` on both CLIs, and `pnpm walk:ux` 71 pass with 2 `live`. Capability detail and history live in `PROGRESS.md` and `docs/adapters/conformance.md`.
-
-Adapter capability: Hermes reports streaming and interrupt; Claude reports streaming, interrupt, exact resume and `permission_prompts` true on the per-run MCP prompt tool (`--permission-prompt-tool` with `--mcp-config`, `--strict-mcp-config`, `--permission-mode manual`), proven live in three modes by `apps/engine/scripts/live-dialog-gate.ts`. `question_prompts`, `plan_dialogs` and `elicitation` stay false: the host prompt tool raises an `AskUserQuestion` and cannot answer one (five token-proofed shapes, `docs/research/spike-question-shape.md`), and no round trip has been observed for the other two. An adapter argv that carries a secret is refused before a process starts, and a provider ask whose payload carries one is declined with a reason the model can act on instead of failing the run (`apps/engine/test/providers/claude-provider.test.ts`). Signing the desktop bundle is out of scope by operator ruling. The branch is local: `origin` carries `main` only.
-
-## Read first
-
-1. `PROGRESS.md` for current state.
-2. `MASTER_PLAN.md` for architecture and phases.
-3. The contract under `docs/` for the active work.
-4. `SECURITY.md` and `AI_GUARDRAILS.md` before any execution work.
+Live state, gate counts, and open decisions: `STATUS.md`.
+Plan of record: `docs/plans/v2-hardening/MASTER_PLAN.md`.
+History before this program: `docs/history/PROGRESS-ARCHIVE.md`.
+Adapter capability, measured: `docs/adapters/conformance.md`.
 
 ## Non-negotiable rules
 
@@ -29,6 +22,11 @@ Adapter capability: Hermes reports streaming and interrupt; Claude reports strea
 - No raw provider output rendered as trusted HTML.
 - No secret storage in SQLite.
 - No implementation before explicit authorization.
+
+`SECURITY.md` is the security model behind these rules. `AI_GUARDRAILS.md`
+holds the anti-loop, anti-spiral, and decision-priority rules that govern how
+work proceeds. This file is the single source of truth for the session
+checklists; no other document repeats them.
 
 ## Architecture decisions
 
@@ -52,21 +50,26 @@ Adapter capability: Hermes reports streaming and interrupt; Claude reports strea
 
 ## Session start
 
-1. Read `PROGRESS.md`.
-2. Read `docs/product-requirements.md`.
-3. Check `git status --short` and branch.
-4. Name the exact phase, target, and verification.
+1. Read `STATUS.md`.
+2. Read the active phase plan under `docs/plans/`.
+3. Check `git status --short` and the branch.
+4. Name the exact phase, target, and verification command.
 5. Read the owning contract and tests before editing.
 
 ## Session end
 
-1. Run focused tests.
+1. Run the focused tests.
 2. Run typecheck for TypeScript changes.
-3. Re-read the changed artifact.
-4. Update `PROGRESS.md` with verified evidence.
+3. Re-read the changed artifact at its current revision.
+4. Update `STATUS.md` with verified evidence only.
 5. Report unverified surfaces.
 6. Commit only when authorized.
 
-## Current next step
+## Verification commands
 
-Nothing is queued: every backlog item is closed, Phases 1–9 are done in the terms the plans set, and `PROGRESS.md` records the current counts (`pnpm walk:ux` 71 pass with 2 `live`, `pnpm check` 114 files / 2,201 tests). The permission dialog is measured at all three layers, and the question dialog is measured-negative rather than pending. The one open product decision is whether to build the SDK host channel that would make `question_prompts`, `plan_dialogs`, and `elicitation` real; until then those three stay false and an ask is declined on the wire. Workspace retention is the one open question in `docs/open-questions.md`. Pushing is a separate authorization; `origin` carries `main` alone.
+`pnpm check` runs lint, format, typecheck, and the full test suite; `pnpm
+check:fast` is the tight loop while iterating. `pnpm check:desktop` gates the
+Tauri shell (typecheck, rustfmt, clippy with `-D warnings`, `cargo test`). `pnpm
+e2e`, `pnpm perf`, and `pnpm walk:ux` are the browser, performance, and
+acceptance gates. `pnpm live:providers` and `pnpm live:dialog` spend real
+provider turns and run only on explicit authorization.

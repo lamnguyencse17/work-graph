@@ -2,7 +2,9 @@
 
 ## Current status
 
-Phases 1–9 are implemented and verified in this checkout on `main`; provider adapters, SSE serving, and runtime orchestration exist.
+Phases 1–9 are implemented and verified in this checkout; `STATUS.md` carries the
+current gate counts and the branch, and `docs/plans/v2-hardening/MASTER_PLAN.md`
+carries the active program.
 
 Future code changes require explicit authorization. Do not scaffold further application code, install dependencies, create databases, start providers, or mutate real Hermes state unless the user explicitly authorizes the exact implementation phase and action.
 
@@ -21,8 +23,6 @@ L5. Read before write: inspect the owning contract, caller, and test before edit
 L6. Error text is truth: fix the actual failing layer before changing approach.
 
 ## Anti-spiral rules
-
-S1. Keep the first implementation vertical: one graph, one column policy, one adapter, one live card.
 
 S2. Maximum three files between focused test runs.
 
@@ -70,26 +70,10 @@ FM6. Adding collaboration infrastructure to a single-user product.
 
 FM7. Treating Hermes Kanban's database as a supported integration API.
 
-FM8. Building Claude support before the Hermes adapter proves the core contract.
+## Session checklists
 
-## Session start checklist
-
-1. Read `AGENTS.md`.
-2. Read `PROGRESS.md`.
-3. Read the active phase in `MASTER_PLAN.md`.
-4. Read the relevant contract under `docs/`.
-5. Check `git status --short` and current branch.
-6. Restate the exact implementation target and verification command.
-7. Confirm implementation is authorized for this session.
-
-## Session end checklist
-
-1. Run the focused tests.
-2. Run typecheck or compile for changed TypeScript.
-3. Re-read the changed artifact at the current revision.
-4. Update `PROGRESS.md` with verified results only.
-5. Report unverified surfaces explicitly.
-6. Commit only when the user authorizes a commit.
+The session start and end checklists live in `AGENTS.md`. They are not repeated
+here: one copy is the only way they cannot disagree.
 
 ## Emergency brake
 
