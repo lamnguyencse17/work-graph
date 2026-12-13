@@ -1,3 +1,4 @@
+import { isRecord } from "@work-graph/contracts";
 import { ApiError } from "./api";
 
 /**
@@ -8,10 +9,6 @@ import { ApiError } from "./api";
 export interface ErrorReport {
   message: string;
   issues: string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function describeIssue(issue: unknown): string | null {

@@ -11,6 +11,7 @@ import {
   transitionProposalSchema,
   type Event,
   type Run,
+  isRecord,
 } from "@work-graph/contracts";
 import type { TransitionValidationResult } from "@work-graph/workflow";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
@@ -233,10 +234,6 @@ function isTerminalRunStatus(status: Run["status"]): boolean {
   return (
     statusClass === "terminal_success" || statusClass === "terminal_failure"
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseTransitionValidation(
