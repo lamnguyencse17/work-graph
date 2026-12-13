@@ -244,6 +244,50 @@ export class RunSupervisor {
   private readonly commandLeaseMs: number;
   private readonly commandDeliveryTimeoutMs: number;
   private readonly onSettled: ((nodeId: string) => void) | undefined;
+  /**
+   * Events raised inside a transaction, held until it commits.
+   *
+   * A listener that sees `node.transition_accepted` react to a row the
+   * transaction then rolls back is reading a change that never happened — and
+   * the SSE replay has no way to retract it, because the client already has it.
+   * Depth is tracked rather than the events being held per call, because these
+   * transactions nest: `writeTerminal` runs inside the settlement's own.
+   */
+  private transactionDepth = 0;
+  private readonly bufferedEvents: Event[] = [];
+
+  private publish(event: Event): void {
+    if (this.transactionDepth > 0) {
+      this.bufferedEvents.push(event);
+      return;
+    }
+    this.eventBroker.publish(event);
+  }
+
+  /**
+   * Runs `callback` in a transaction, and publishes what it raised only once the
+   * transaction has committed. A throw discards the events with the rows: an
+   * event is a statement about committed state, so a rolled-back one is a lie.
+   */
+  private inTransaction<T>(callback: () => T): T {
+    // The mark is what a rollback rewinds to: a nested transaction that throws
+    // takes back only what it raised, and an outer throw takes back everything.
+    const mark = this.bufferedEvents.length;
+    this.transactionDepth += 1;
+    try {
+      return this.database.transaction<T>(callback);
+    } catch (error) {
+      this.bufferedEvents.length = mark;
+      throw error;
+    } finally {
+      this.transactionDepth -= 1;
+      if (this.transactionDepth === 0) {
+        const flush = this.bufferedEvents.splice(0);
+        for (const event of flush) this.eventBroker.publish(event);
+      }
+    }
+  }
+
   private readonly clock: () => string;
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly onError: (error: SupervisorError) => void;
@@ -412,8 +456,8 @@ export class RunSupervisor {
         payload: {},
       });
       if (write === null) return false;
-      this.eventBroker.publish(write.event);
-      for (const event of write.sideEvents) this.eventBroker.publish(event);
+      this.publish(write.event);
+      for (const event of write.sideEvents) this.publish(event);
       this.signalWork();
       return true;
     }
@@ -516,7 +560,7 @@ export class RunSupervisor {
    */
   private drainReclaimed(sweep: () => RunQueueEntry[]): void {
     for (;;) {
-      const drained = this.database.transaction(() => {
+      const drained = this.inTransaction(() => {
         const entries = sweep();
         const events: Event[] = [];
         const ended: { run: Run; node: WorkNode }[] = [];
@@ -543,7 +587,7 @@ export class RunSupervisor {
         }
         return { entries, events, ended };
       });
-      for (const event of drained.events) this.eventBroker.publish(event);
+      for (const event of drained.events) this.publish(event);
       for (const { run, node } of drained.ended) this.recordRunEnded(run, node);
       if (drained.entries.length < RECOVERY_BATCH_SIZE) break;
     }
@@ -681,7 +725,7 @@ export class RunSupervisor {
     try {
       const now = this.clock();
       const node = this.requireNode(run.node_id);
-      const write = this.database.transaction(() => {
+      const write = this.inTransaction(() => {
         const failed = this.queue.failQueued(run.id, now, {
           endedAt: now,
           exitReason: "invalid_queued_run",
@@ -705,7 +749,7 @@ export class RunSupervisor {
         };
       });
       if (write === null) return false;
-      this.eventBroker.publish(write.event);
+      this.publish(write.event);
       return true;
     } catch (failure) {
       this.reportError("fail_invalid_queued_run", failure, run.id);
@@ -781,7 +825,7 @@ export class RunSupervisor {
       let startedEvent!: Event;
       let activated: Run | null;
       try {
-        activated = this.database.transaction(() => {
+        activated = this.inTransaction(() => {
           if (!this.queue.ownsStarting(run.id, this.owner, this.clock())) {
             return null;
           }
@@ -808,7 +852,7 @@ export class RunSupervisor {
       }
       run = activated;
       item.phase = "executing";
-      this.eventBroker.publish(startedEvent);
+      this.publish(startedEvent);
 
       const aborted = new Promise<void>((resolve) => {
         if (item.controller.signal.aborted) {
@@ -882,7 +926,7 @@ export class RunSupervisor {
           terminal = { summary: update.summary };
           continue;
         }
-        this.eventBroker.publish(update.event);
+        this.publish(update.event);
       }
     } catch (error) {
       failed = true;
@@ -979,7 +1023,7 @@ export class RunSupervisor {
       clearIdentity: () =>
         this.queue.clearProviderIdentityOwned(run.id, this.owner, this.clock()),
       appendEvent: (type, payload) =>
-        this.database.transaction(() => {
+        this.inTransaction(() => {
           if (!this.queue.touchOwnedRunning(run.id, this.owner, this.clock())) {
             return null;
           }
@@ -1054,7 +1098,7 @@ export class RunSupervisor {
     item: ActiveRun,
     run: Run,
   ): CommandApplyResult {
-    return this.database.transaction(() => {
+    return this.inTransaction(() => {
       // Admission is read-only, so refusing here leaves nothing written: no
       // rollback, no exception, no half-applied command.
       if (command.kind === "answer") {
@@ -1250,16 +1294,14 @@ export class RunSupervisor {
       // One transaction: the command, the continuation run, and both events
       // either all commit or none do. Applying first and creating afterwards
       // would leave an `applied` command that produced no work.
-      outcome = this.database.transaction(() =>
-        this.applyContinuation(claimed),
-      );
+      outcome = this.inTransaction(() => this.applyContinuation(claimed));
     } catch (error) {
       this.reportError("late_answer", error, claimed.run_id);
       return;
     }
 
     if (outcome.kind === "applied") {
-      for (const event of outcome.events) this.eventBroker.publish(event);
+      for (const event of outcome.events) this.publish(event);
     } else if (outcome.kind === "refused") {
       this.durableCommands.reject(claimed.id, this.owner, outcome.code);
     }
@@ -1505,7 +1547,7 @@ export class RunSupervisor {
     // the idempotency backstop: a replayed record collides instead of racing a
     // read-then-insert.
     const interactionId = `i_${item.runId}_${request.provider_request_id}`;
-    const event = this.database.transaction(() => {
+    const event = this.inTransaction(() => {
       const current = this.runs.getRun(item.runId);
       if (current === null || !this.holdsLiveLease(current)) return null;
       if (this.workflow.getInteraction(interactionId) !== null) return null;
@@ -1545,7 +1587,7 @@ export class RunSupervisor {
     });
     // Published only once the transaction committed, like every other event
     // this class emits.
-    if (event !== null) this.eventBroker.publish(event);
+    if (event !== null) this.publish(event);
   }
 
   /**
@@ -1565,9 +1607,9 @@ export class RunSupervisor {
    */
   private settleReview(run: Run, node: WorkNode): void {
     try {
-      this.database.transaction(() => {
+      this.inTransaction(() => {
         for (const event of this.planReviewEvents(run, node)) {
-          this.eventBroker.publish(event);
+          this.publish(event);
         }
       });
     } catch (error) {
@@ -1688,7 +1730,7 @@ export class RunSupervisor {
       // to the answer, but only a supervisor still holding the lease may record
       // that answer: moving the card before the fence means a lost lease leaves
       // the card where recovery is about to settle a run from another engine.
-      const settlement = this.database.transaction(() => {
+      const settlement = this.inTransaction(() => {
         // The fence comes first and covers the move. A transition is recorded
         // against a live run, so the move cannot come after the terminal write;
         // checking the lease here is what keeps a supervisor that lost it from
@@ -1712,9 +1754,9 @@ export class RunSupervisor {
       });
       if (settlement !== null) {
         const { write, restored } = settlement;
-        this.eventBroker.publish(write.event);
+        this.publish(write.event);
         for (const event of write.sideEvents) {
-          this.eventBroker.publish(event);
+          this.publish(event);
         }
         // After the completion is durable: nothing about review planning may
         // roll back a run whose work is already finished.
@@ -1756,13 +1798,13 @@ export class RunSupervisor {
       instruction: handoff.instruction,
     };
     try {
-      this.database.transaction(() => {
+      this.inTransaction(() => {
         this.graph.updateWorkNode(node.id, {
           metadata: { ...(node.metadata ?? {}), human_required: note },
           updated_at: this.clock(),
         });
         const event = this.appendEvent(run, node, "node.human_required", note);
-        if (event !== null) this.eventBroker.publish(event);
+        if (event !== null) this.publish(event);
       });
     } catch (error) {
       // Bookkeeping only: the run's answer is already durable, and a card that
@@ -1797,7 +1839,7 @@ export class RunSupervisor {
       if (target === undefined || target.id === current.id) return;
       if (!this.engineMayEnter(target)) return;
 
-      this.database.transaction(() => {
+      this.inTransaction(() => {
         this.runs.recordTransition({
           board_id: node.board_id,
           node_id: node.id,
@@ -1829,7 +1871,7 @@ export class RunSupervisor {
           "node.transition_accepted",
           {},
         );
-        if (event !== null) this.eventBroker.publish(event);
+        if (event !== null) this.publish(event);
       });
     } catch (error) {
       this.reportError("enter_running", error, run.id);
@@ -1866,7 +1908,7 @@ export class RunSupervisor {
         .find((column) => column.workflow_state === run.origin_state);
       if (target === undefined || target.id === current.id) return live;
 
-      this.database.transaction(() => {
+      this.inTransaction(() => {
         this.runs.recordTransition({
           board_id: live.board_id,
           node_id: live.id,
@@ -1901,7 +1943,7 @@ export class RunSupervisor {
           "node.transition_accepted",
           {},
         );
-        if (event !== null) this.eventBroker.publish(event);
+        if (event !== null) this.publish(event);
       });
       return (
         this.graph.getNode(live.id) ?? {
@@ -1987,7 +2029,7 @@ export class RunSupervisor {
       }
 
       const now = this.clock();
-      this.database.transaction(() => {
+      this.inTransaction(() => {
         this.runs.recordTransition({
           board_id: node.board_id,
           node_id: node.id,
@@ -2019,7 +2061,7 @@ export class RunSupervisor {
           "node.transition_accepted",
           {},
         );
-        if (event !== null) this.eventBroker.publish(event);
+        if (event !== null) this.publish(event);
       });
     } catch (error) {
       this.reportError("advance_on_complete", error, run.id);
@@ -2046,7 +2088,7 @@ export class RunSupervisor {
         runId: run.id,
         workflow: this.workflow,
         now: this.clock(),
-        transaction: (write) => this.database.transaction(write),
+        transaction: (write) => this.inTransaction(write),
       });
     } catch (error) {
       this.reportError("artifact_registration", error, item.runId);
@@ -2075,9 +2117,9 @@ export class RunSupervisor {
         payload: {},
       });
       if (write !== null) {
-        this.eventBroker.publish(write.event);
+        this.publish(write.event);
         for (const event of write.sideEvents) {
-          this.eventBroker.publish(event);
+          this.publish(event);
         }
       }
     } finally {
@@ -2184,8 +2226,8 @@ export class RunSupervisor {
         payload: { error: { code: reason, message } },
       });
       if (write === null) return;
-      this.eventBroker.publish(write.event);
-      for (const event of write.sideEvents) this.eventBroker.publish(event);
+      this.publish(write.event);
+      for (const event of write.sideEvents) this.publish(event);
       // A run that failed on its way out may still have written the file it was
       // asked for: run 9 did, and that deliverable sat unregistered.
       await this.recordArtifacts(item, write.run);
@@ -2219,7 +2261,7 @@ export class RunSupervisor {
         policy,
         classification,
       );
-      for (const event of queued.events) this.eventBroker.publish(event);
+      for (const event of queued.events) this.publish(event);
       this.enqueue(queued.run.id);
     } catch (error) {
       // Resolving the replacement's executor is the last thing that can refuse an
@@ -2237,7 +2279,7 @@ export class RunSupervisor {
       try {
         const node = this.graph.getNode(failed.node_id);
         if (node !== null) {
-          this.eventBroker.publish(
+          this.publish(
             this.appendEvent(failed, node, "run.progress", {
               message: `Automatic retry not queued: ${reason}`.slice(
                 0,
@@ -2283,7 +2325,7 @@ export class RunSupervisor {
       error: command.error,
       usage,
     };
-    return this.database.transaction(() => {
+    return this.inTransaction(() => {
       const run = queuedCancellation
         ? this.queue.cancelQueued(current.id, now, update)
         : this.queue.finishOwned(current.id, this.owner, now, update);
