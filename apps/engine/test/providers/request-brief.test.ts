@@ -165,6 +165,37 @@ function briefFor(runId: number): string {
   });
 }
 
+describe("a resumed session", () => {
+  it("is sent only what changed since the brief it already holds", () => {
+    insertRun(11, "completed");
+    // A session id is what makes the next attempt a resume rather than a fresh
+    // conversation, so the brief can leave out everything already in it.
+    database.sqlite
+      .prepare("update runs set provider_session_id = 'sess_1' where id = 11")
+      .run();
+
+    const brief = briefFor(11);
+
+    expect(brief).toContain("# Workflow brief (continuation)");
+    expect(brief).toContain("still applies");
+    // The sections a resumed session already holds are the ones it stops paying
+    // for; the safety sentence above is what replaces them.
+    expect(brief).not.toContain("## Approval boundaries");
+    expect(brief).not.toContain("## Workspace scope");
+    expect(brief).not.toContain("## Column policy");
+  });
+
+  it("gives a fresh run the whole brief, because it holds nothing yet", () => {
+    insertRun(12, "completed");
+
+    const brief = briefFor(12);
+
+    expect(brief).toContain("# Workflow brief\n");
+    expect(brief).toContain("## Approval boundaries");
+    expect(brief).toContain("## Workspace scope");
+  });
+});
+
 describe("the reviewer the brief names", () => {
   it("names the resolved reviewer instead of leaving the worker to guess", async () => {
     // A worker arguing its case to nobody argues badly: it cannot know what the

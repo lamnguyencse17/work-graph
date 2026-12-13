@@ -1,9 +1,11 @@
 import type { ProviderProfile, Run, WorkNode } from "@work-graph/contracts";
 import {
   compileWorkflowBrief,
+  compileWorkflowBriefDelta,
   effectiveAllowDecompose,
   resolveReviewer,
 } from "@work-graph/workflow";
+import type { CompileWorkflowBriefInput } from "@work-graph/workflow";
 import type { CommentRepository } from "../../comments/repository";
 import type { GraphRepository } from "../../graph/repository";
 import { ProviderRunError } from "../../runtime/provider";
@@ -79,7 +81,7 @@ export function compileProviderBrief(input: BriefInput): string {
     input.executorProfile.tool_permissions;
   const requests = input.comments?.pending(input.node.id) ?? [];
 
-  const text = compileWorkflowBrief({
+  const compiled: CompileWorkflowBriefInput = {
     board,
     node: input.node,
     column,
@@ -152,7 +154,15 @@ export function compileProviderBrief(input: BriefInput): string {
       ...(networkAccess ? [] : ["Do not access the network."]),
     ],
     browser_access: input.browserAccess === true,
-  }).text;
+  };
+
+  // A session that has already been sent this card's brief is told only what
+  // changed. The full brief is 4.3 KB on the test fixture and the delta 700 B;
+  // on every resume before this, the session paid for the whole thing again.
+  const text =
+    input.run.provider_session_id === null
+      ? compileWorkflowBrief(compiled).text
+      : compileWorkflowBriefDelta(compiled).text;
 
   // Marked only after the brief exists: the read means "this text carried it",
   // and a compile that threw would have carried nothing.

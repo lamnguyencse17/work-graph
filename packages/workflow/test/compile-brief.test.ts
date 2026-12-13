@@ -16,6 +16,7 @@ import type { GraphArtifact, GraphSnapshot } from "@work-graph/graph";
 import { describe, expect, it } from "vitest";
 import {
   compileWorkflowBrief,
+  compileWorkflowBriefDelta,
   effectiveAllowDecompose,
   type CompileWorkflowBriefInput,
 } from "../src/compile-brief";
@@ -746,6 +747,53 @@ describe("requests written after the card was scoped", () => {
     // A heading that only ever says "None" is noise on every card that has no
     // follow-up, which is most of them.
     expect(text).not.toContain("## Requests from the operator");
+  });
+});
+
+describe("the delta brief for a resumed session", () => {
+  const request = {
+    id: "r_1",
+    author: "human_lam",
+    created_at: CREATED_AT,
+    body: "Also cover the retry path.",
+  };
+
+  it("carries what changed, not the brief the session already holds", () => {
+    // A resumed session holds the full brief in its own context. Re-sending it
+    // pays for the same words twice, every attempt.
+    const full = compileWorkflowBrief(makeInput({ requests: [request] }));
+    const delta = compileWorkflowBriefDelta(makeInput({ requests: [request] }));
+
+    expect(delta.text.length).toBeLessThanOrEqual(full.text.length * 0.2);
+    expect(delta.policy_version).toBe(full.policy_version);
+    expect(delta.node_id).toBe(full.node_id);
+  });
+
+  it("still says which lane this is and what evidence it wants", () => {
+    const delta = compileWorkflowBriefDelta(makeInput()).text;
+
+    expect(delta).toContain("running");
+    expect(delta).toContain("diff_summary, test_result");
+  });
+
+  it("quotes a request written after the brief was sent", () => {
+    const delta = compileWorkflowBriefDelta(
+      makeInput({ requests: [request] }),
+    ).text;
+
+    expect(delta).toContain("## Requests from the operator");
+    expect(delta).toContain("Also cover the retry path.");
+  });
+
+  it("keeps the prohibition and the hand-off marker the engine reads", () => {
+    const delta = compileWorkflowBriefDelta(makeInput()).text;
+
+    // The session holds the long form; it must still be told that form holds,
+    // and the marker is parsed by the engine, so its shape is not optional.
+    expect(delta).toContain("still applies");
+    expect(delta).toContain(
+      "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
+    );
   });
 });
 
