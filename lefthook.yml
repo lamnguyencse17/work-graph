@@ -1,0 +1,21 @@
+# The hooks run only what is fast enough that nobody is tempted to skip them with
+# `--no-verify`. Everything slower — the full suite, the typecheck across the
+# workspace, the invariant script — stays in `pnpm check` and in CI.
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: "*.{ts,tsx,mjs,json,yaml,yml,css}"
+      run: pnpm exec prettier --write {staged_files}
+      stage_fixed: true
+    lint:
+      glob: "*.{ts,tsx}"
+      run: pnpm exec eslint --fix {staged_files}
+      stage_fixed: true
+
+pre-push:
+  commands:
+    types:
+      run: pnpm typecheck
+    invariants:
+      run: pnpm invariants

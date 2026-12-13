@@ -1,0 +1,7 @@
+[toolchain]
+# stable, with the two components CI runs. The MSRV is declared in Cargo.toml
+# (`rust-version = "1.77"`) and is the floor a contributor's toolchain must meet;
+# pinning the channel here keeps a nightly install from silently becoming the one
+# that builds the shell.
+channel = "stable"
+components = ["rustfmt", "clippy"]
