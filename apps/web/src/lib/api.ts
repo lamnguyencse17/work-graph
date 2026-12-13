@@ -21,19 +21,19 @@ import type {
   NodeQuestion,
   QuestionAttachmentInput,
   Run,
+  RunRetryRequest,
   WorkNode,
 } from "@work-graph/contracts";
 
+export type { RunRetryRequest };
+
 /**
- * The three things a reader can change about a run that has settled. A change to
- * any of them starts a new session, because a session belongs to the provider
- * that produced it.
+ * What a reader can change about a run that has settled: the three executor
+ * fields, plus asking for a session of its own. The type is the engine's retry
+ * schema, so `fresh_session` — which the hand-written copy here never carried —
+ * cannot go missing again.
  */
-export interface RunRetryInput {
-  platform?: Run["platform"];
-  executor_profile_id?: string;
-  model?: string;
-}
+export type RunRetryInput = RunRetryRequest;
 
 export interface RunCommandInput {
   kind: "steer" | "interrupt" | "answer";
