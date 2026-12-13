@@ -11,8 +11,8 @@ the canvas are two views of it. Hermes is the first adapter, Claude Code second.
   `docs/plans/v2-hardening/STATUS.md`.
 - Phases 1-9 are built. This program hardens them; it adds no product surface
   that the security model has not already allowed.
-- Phase 2 track 2A is merged, then extended on the branch with response and
-  stream-frame validation (`51b10cd`); branded ids are the one item still open.
+- Phase 2 track 2A is merged and now closed on the branch: request/response
+  schemas, stream-frame validation (`51b10cd`) and branded ids (`9488904`).
   2B, 2C, 2D and 2E are not started.
 - Phase 1 is complete: 1A docs, 1B static gates, 1C runtime and lifecycle
   (including publish-after-commit and draining questions on close), 1D auto-flow
@@ -23,7 +23,7 @@ the canvas are two views of it. Hermes is the first adapter, Claude Code second.
 
 | Gate | Result | When |
 | --- | --- | --- |
-| `pnpm check` | 127 files, 2,329 tests, exit 0 | response validation, this branch |
+| `pnpm check` | 128 files, 2,334 tests, exit 0 | branded ids, this branch |
 | `pnpm check:desktop` | cargo check, fmt, clippy `-D warnings`, 4 tests | checkpoint 1, `cfb732c` |
 | `pnpm e2e` | 13 specs passed, 55.1s | checkpoint 1, `a3e126e` |
 | `pnpm perf` | 4 cases passed (board render at 50/100/200 stages) | checkpoint 1, `a3e126e` |

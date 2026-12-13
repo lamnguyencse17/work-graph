@@ -115,11 +115,9 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `1C` | `feat/v2-1c-runtime-bugs` | Merged (`9d1e2a7`) + `401e9df`, `a3e126e` | removed | Yes: 124 / 2,310 |
 | `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`, `62b2a21`, `982df2f`, `27eb8a6`) | removed | Yes: 123 / 2,307 |
 | `1E` | `feat/v2-1e-css-attention` | Merged (`204383b`) | removed | Yes: 122 / 2,277, e2e 13 |
-**Open inside merged tracks:**
-- `2A`: response and SSE-frame validation in `apps/web/src/lib/api.ts` and
-  `board-stream.ts`; branded ids in `packages/contracts/src/scalars.ts`.
+**Open inside merged tracks:** none.
 
-| `2A` | `feat/v2-2a-shared-contracts` | Merged (`a44d108`, `93368c8`); response validation and brands open | removed | Yes: 126 / 2,324 |
+| `2A` | `feat/v2-2a-shared-contracts` | Merged (`a44d108`, `93368c8`), closed on the branch by `51b10cd` (response + SSE validation) and `9488904` (branded ids) | removed | Yes: 128 / 2,334, e2e 13 |
 | `2B` | `feat/v2-2b-eslint-ci-hooks` | Pending | `../wg-wt-2b` | No |
 | `2C` | `feat/v2-2c-test-depth` | Pending | `../wg-wt-2c` | No |
 | `2D` | `feat/v2-2d-core-ux` | Pending | `../wg-wt-2d` | No |
