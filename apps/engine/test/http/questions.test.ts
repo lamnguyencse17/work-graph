@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   closeDatabase,
@@ -253,6 +253,43 @@ describe("handing a question to a run", () => {
       ),
     ).toBe(true);
     expect(questions.get(questionId)?.escalated_run_id).toBe(body.run.id);
+  });
+
+  it("starts no run when the hand-over cannot be recorded", async () => {
+    // The hand-over is the link between the question and the run that answers it.
+    // Committing the run and then failing to write the link leaves a question
+    // pointing at nothing and a run nobody can tie back to it, so the link is
+    // written inside the same transaction as the run and the comment.
+    const asked_ = await request("POST", `/api/nodes/${nodeId}/questions`, {
+      body: "Which commit introduced the away rule?",
+    });
+    const questionId = (asked_.json() as { question: { id: string } }).question
+      .id;
+    expect((await settled(questionId))?.status).toBe("answered");
+    const runsBefore = new RunRepository(database).listRuns(nodeId).length;
+
+    const link = vi.spyOn(questions, "handedTo").mockImplementation(() => {
+      throw new Error("the link could not be written");
+    });
+    const handed = await request(
+      "POST",
+      `/api/nodes/${nodeId}/questions/${questionId}/escalate`,
+      {},
+    );
+    link.mockRestore();
+
+    expect(handed.status).toBe(500);
+    expect(new RunRepository(database).listRuns(nodeId)).toHaveLength(
+      runsBefore,
+    );
+    const thread = await request("GET", `/api/nodes/${nodeId}/comments`);
+    const comments = (thread.json() as { comments: { body: string }[] })
+      .comments;
+    expect(
+      comments.some((comment) =>
+        comment.body.includes("A question asked beside the card"),
+      ),
+    ).toBe(false);
   });
 
   it("leaves no comment behind when the hand-off cannot start a run", async () => {

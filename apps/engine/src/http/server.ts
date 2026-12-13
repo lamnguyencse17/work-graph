@@ -610,16 +610,21 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     }
     let queued;
     try {
-      // One transaction: the request and the run commit together or not at all.
-      // The comment is written first, so a refused start would otherwise leave a
-      // card holding a request nobody is answering.
+      // One transaction: the comment, the run, and the hand-over that links the
+      // question to it commit together or not at all. The comment is written
+      // first, so a refused start would otherwise leave a card holding a request
+      // nobody is answering; the link is written last, so a link that cannot be
+      // recorded takes the run with it rather than leaving a question pointing at
+      // nothing.
       queued = database.transaction(() => {
         comments.create({
           node_id: id,
           author: "human",
           body: `${question.body}\n\n(A question asked beside the card; this run is started to answer it.)`,
         });
-        return runCommands.startManual(id);
+        const started = runCommands.startManual(id);
+        const handed = questions.handedTo(qid, started.run.id);
+        return { ...started, handed };
       });
     } catch (error) {
       if (!(error instanceof RunCommandError)) throw error;
@@ -632,10 +637,9 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     }
     for (const event of queued.events) eventBroker.publish(event);
     options.enqueueRun?.(queued.run.id);
-    const handed = questions.handedTo(qid, queued.run.id);
     return reply
       .code(201)
-      .send({ run: queued.run, question: handed ?? question });
+      .send({ run: queued.run, question: queued.handed ?? question });
   });
 
   app.post("/api/nodes/:id/runs", async (request, reply) => {

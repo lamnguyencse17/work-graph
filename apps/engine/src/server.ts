@@ -287,21 +287,25 @@ export async function startEngineServer(
   });
   // A row left queued or running by an engine that is gone would block this card's
   // next question through the partial unique index, so boot releases it and says so.
-  for (const questionId of questions.abandonOpen()) {
-    const row = questions.get(questionId);
-    if (row === null) continue;
-    const node = graph.getNode(row.node_id);
-    if (node === null) continue;
-    eventBroker.publish(
-      appendEngineEvent(
-        runs,
-        "question.settled",
-        node.board_id,
-        { question_id: questionId, status: "failed" },
-        node.id,
-      ),
-    );
-  }
+  // Only the engine that owns the install may do this, and which engine that is is
+  // only known once the claim is taken, so the call sites are all after `start()`.
+  const abandonStaleQuestions = (): void => {
+    for (const questionId of questions.abandonOpen()) {
+      const row = questions.get(questionId);
+      if (row === null) continue;
+      const node = graph.getNode(row.node_id);
+      if (node === null) continue;
+      eventBroker.publish(
+        appendEngineEvent(
+          runs,
+          "question.settled",
+          node.board_id,
+          { question_id: questionId, status: "failed" },
+          node.id,
+        ),
+      );
+    }
+  };
   // One instance for both the HTTP command route and the supervisor: a submit
   // wakes the supervisor through it, and two instances would leave the wake
   // firing on an object the route never touches.
@@ -425,6 +429,9 @@ export async function startEngineServer(
     // cards that arrive, so they are asked once, at boot.
     (app as unknown as { dispatchPending?: () => void }).dispatchPending?.();
     await supervisor.start();
+    // After the claim, not before: a launch that lost it must not fail a question
+    // the owning engine is still answering.
+    if (supervisor.ownsDatabase) abandonStaleQuestions();
     return { app, database, address, config, supervisor };
   } catch (error) {
     await supervisor?.stop();

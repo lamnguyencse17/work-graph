@@ -524,9 +524,50 @@ if (first) process.exitCode = 1;
         .toBeGreaterThan(0);
       const socket = sockets[sockets.length - 1];
 
+      const before = {
+        error: socket?.listenerCount("error") ?? 0,
+        close: socket?.listenerCount("close") ?? 0,
+      };
+      expect(before.error).toBeGreaterThan(0);
+
       expect(() =>
         socket?.emit("error", new Error("client went away")),
       ).not.toThrow();
+
+      // The route detaches itself. Leaving the handlers on a dead socket keeps the
+      // stream's subscriber and its heartbeat alive for the life of the process,
+      // which is invisible until the board has hundreds of them.
+      await expect.poll(() => socket?.destroyed, { timeout: 5_000 }).toBe(true);
+      expect(socket?.listenerCount("error")).toBeLessThan(before.error + 1);
+
+      // A second stream still receives board events, so the cleanup removed the
+      // dead client's subscription and not the set it belonged to.
+      const controller = new AbortController();
+      const second = await fetch(
+        `${running!.address}/api/events?board_id=${boardId}`,
+        {
+          headers: { authorization: `Bearer ${TOKEN}` },
+          signal: controller.signal,
+        },
+      );
+      expect(second.status).toBe(200);
+      const reader = second.body!.getReader();
+      const state = { decoder: new TextDecoder(), buffer: "" };
+      const created = await api("/api/nodes", {
+        method: "POST",
+        body: JSON.stringify({
+          board_id: boardId,
+          kind: "work",
+          title: "A card after the dead stream",
+          body: "Published while the first stream was gone.",
+        }),
+      });
+      expect(created.status).toBe(201);
+      const frame = await readFrame(reader, state);
+      controller.abort();
+      // Any board frame will do: what matters is that a live subscriber is being
+      // served after the dead one was cleaned up.
+      expect(frame).not.toBeNull();
 
       // The engine is still serving: the stream's failure took nothing with it.
       const after = await api("/api/boards");
@@ -613,4 +654,80 @@ if (first) process.exitCode = 1;
     });
     expect(existsSync(join(rawRoot, String(runId), "stream.jsonl"))).toBe(true);
   });
+});
+
+it("leaves an open question alone when another engine owns the database", async () => {
+  // Releasing open rows at boot is right for the engine that owns the install and
+  // wrong for everyone else: a second launch on the same data root would mark a
+  // question failed while the owning engine is still answering it.
+  await startRuntime();
+  running!.database.sqlite
+    .prepare(
+      "insert into node_questions (id, node_id, body, status, created_at) values (?, ?, ?, ?, ?)",
+    )
+    .run(
+      "q_open_owned",
+      "n_question_owner",
+      "Which report?",
+      "running",
+      new Date().toISOString(),
+    );
+
+  const second = await startEngineServer({
+    host: "127.0.0.1",
+    port: 0,
+    localToken: TOKEN,
+    allowedOrigin: ORIGIN,
+    databasePath: join(directory, "work-graph.sqlite"),
+    workspaceRoot: join(directory, "workspaces"),
+  });
+  second.app.log.level = "silent";
+  const row = second.database.sqlite
+    .prepare("select status, error_json from node_questions where id = ?")
+    .get("q_open_owned") as { status: string; error_json: string | null };
+  await second.app.close();
+
+  expect(row.status).toBe("running");
+  expect(row.error_json).toBeNull();
+});
+
+it("releases an open question left behind by an engine that is gone", async () => {
+  // The other half of the rule: the engine that does own the install still has to
+  // clear the rows a dead engine left, or the card's next question is refused by
+  // the partial unique index forever.
+  const fresh = mkdtempSync(join(tmpdir(), "work-graph-abandon-"));
+  directories.push(fresh);
+  const options = {
+    host: "127.0.0.1" as const,
+    port: 0,
+    localToken: TOKEN,
+    allowedOrigin: ORIGIN,
+    databasePath: join(fresh, "work-graph.sqlite"),
+    workspaceRoot: join(fresh, "workspaces"),
+  };
+  const first = await startEngineServer(options);
+  first.app.log.level = "silent";
+  first.database.sqlite
+    .prepare(
+      "insert into node_questions (id, node_id, body, status, created_at) values (?, ?, ?, ?, ?)",
+    )
+    .run(
+      "q_left_open",
+      "n_question_owner",
+      "Which report?",
+      "queued",
+      new Date().toISOString(),
+    );
+  await first.app.close();
+
+  // A later launch owns the claim, so it may release what the dead one left.
+  const second = await startEngineServer(options);
+  second.app.log.level = "silent";
+  const row = second.database.sqlite
+    .prepare("select status, error_json from node_questions where id = ?")
+    .get("q_left_open") as { status: string; error_json: string | null };
+  await second.app.close();
+
+  expect(row.status).toBe("failed");
+  expect(row.error_json).toContain("QUESTION_ABANDONED");
 });

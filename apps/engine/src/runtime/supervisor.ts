@@ -396,6 +396,17 @@ export class RunSupervisor {
     this.onError = options.onError ?? (() => {});
   }
 
+  /**
+   * True when this engine holds the claim on the database.
+   *
+   * A launch that lost the claim still runs — it must not reclaim another
+   * engine's leases — but it must not write the boot-time repairs either, and
+   * those repairs are only safe once the answer is known.
+   */
+  get ownsDatabase(): boolean {
+    return this.lockPath === null || this.lock?.held === true;
+  }
+
   async start(): Promise<void> {
     if (this.started && !this.stopping) return;
     this.started = true;
