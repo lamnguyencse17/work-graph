@@ -12,6 +12,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,mjs,json,yaml,yml,css}\"",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm invariants && pnpm test",
     "invariants": "node scripts/check-invariants.mjs",
+    "knip": "knip --include files,dependencies,unlisted,binaries",
     "check:fast": "eslint . && pnpm typecheck && vitest run --changed",
     "check:desktop": "bash scripts/verify-desktop.sh",
     "verify:app": "bash scripts/verify-desktop.sh --build --launch",

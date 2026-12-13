@@ -1,0 +1,30 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["drizzle.config.ts", "scripts/*.mjs", "*.config.mjs"]
+    },
+    "apps/engine": {
+      "entry": ["scripts/*.ts", "test/spikes/**/*.mjs"]
+    },
+    "apps/web": {
+      "entry": [
+        "src/app/**/*.{ts,tsx}",
+        "e2e/**/*.ts",
+        "test/**/*.{ts,tsx}",
+        "*.config.ts"
+      ]
+    },
+    "packages/contracts": {
+      "entry": ["test/**/*.ts"]
+    },
+    "packages/graph": {
+      "entry": ["test/**/*.ts"]
+    },
+    "packages/workflow": {
+      "entry": ["test/**/*.ts"]
+    }
+  },
+  "ignoreDependencies": ["drizzle-kit"],
+  "ignoreBinaries": ["playwright"]
+}
