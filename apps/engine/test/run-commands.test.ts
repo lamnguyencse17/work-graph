@@ -5,10 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseHandle } from "../src/db/client";
 import { closeDatabase, openDatabase } from "../src/db/client";
 import { RunCommandRepository } from "../src/runs/commands-repository";
-import {
-  DurableRunCommandError,
-  DurableRunCommandService,
-} from "../src/runs/commands-service";
+import type { DurableRunCommandError } from "../src/runs/commands-service";
+import { DurableRunCommandService } from "../src/runs/commands-service";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { seedStage } from "./support/stage-fixture";
 import * as ids from "./support/ids";
@@ -259,7 +257,7 @@ describe("DurableRunCommandService", () => {
         idempotency_key: "cmd_steer_02",
         payload: { message: "Different instruction." },
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "IDEMPOTENCY_MISMATCH",
       }),
@@ -310,7 +308,7 @@ describe("DurableRunCommandService", () => {
         idempotency_key: "cmd_shell_01",
         payload: { command: "rm -rf /" },
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_UNSUPPORTED",
       }),
@@ -329,7 +327,7 @@ describe("DurableRunCommandService", () => {
         idempotency_key: "cmd_steer_invalid",
         payload: { message: "   " },
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_INVALID",
       }),
@@ -345,7 +343,7 @@ describe("DurableRunCommandService", () => {
         idempotency_key: "stop_missing_run",
         payload: {},
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_RUN_MISSING",
       }),
@@ -366,7 +364,7 @@ describe("DurableRunCommandService", () => {
         idempotency_key: "stop_terminal_run",
         payload: {},
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_RUN_TERMINAL",
       }),
@@ -463,7 +461,7 @@ describe("DurableRunCommandService", () => {
         idempotency_key: "stop_lost_race",
         payload: { message: "Different instruction." },
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "IDEMPOTENCY_MISMATCH",
       }),
@@ -545,7 +543,7 @@ describe("DurableRunCommandService", () => {
   it("rejects a claim owner that the database would refuse", () => {
     const created = createInterrupt("stop_bad_owner");
 
-    expect(() => service.claim(created.id, "   ")).toThrowError(
+    expect(() => service.claim(created.id, "   ")).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_INVALID",
       }),
@@ -557,7 +555,7 @@ describe("DurableRunCommandService", () => {
     const created = createInterrupt("stop_apply_bad_owner");
     service.claim(created.id, OWNER);
 
-    expect(() => service.apply(created.id, " ".repeat(300))).toThrowError(
+    expect(() => service.apply(created.id, " ".repeat(300))).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_INVALID",
       }),
@@ -571,7 +569,7 @@ describe("DurableRunCommandService", () => {
 
     expect(() =>
       service.reject(created.id, "   ", "PROVIDER_REJECTED"),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_INVALID",
       }),
@@ -694,7 +692,7 @@ describe("DurableRunCommandService", () => {
   });
 
   it("rejects a stale-claim cutoff in the future", () => {
-    expect(() => service.expireStaleClaims(later(CREATED_AT, 60))).toThrowError(
+    expect(() => service.expireStaleClaims(later(CREATED_AT, 60))).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_INVALID",
       }),
@@ -714,7 +712,7 @@ describe("DurableRunCommandService", () => {
 
     expect(() =>
       service.reject(created.id, OWNER, "bad-code" as never),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<DurableRunCommandError>>({
         code: "COMMAND_INVALID",
       }),

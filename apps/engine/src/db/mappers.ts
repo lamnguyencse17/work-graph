@@ -1,3 +1,4 @@
+import { type JsonValue } from "@work-graph/contracts";
 import {
   boardIdSchema,
   columnSchema,
@@ -205,7 +206,7 @@ export function mapRun(row: typeof runs.$inferSelect): Run {
         if (!Array.isArray(value)) {
           throw new Error("retry_actions_json must contain an array");
         }
-        return value;
+        return value as readonly JsonValue[];
       },
     }),
     retry_of_run_id: row.retryOfRunId,

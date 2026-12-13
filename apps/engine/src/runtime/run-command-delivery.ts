@@ -242,7 +242,7 @@ async function deliverOnce(
   provider: RunProvider,
   command: RunCommand,
 ): Promise<DeliveryOutcome> {
-  const sendCommand = provider.sendCommand;
+  const sendCommand = provider.sendCommand?.bind(provider);
   if (sendCommand === undefined) return { kind: "unknown" };
 
   // The call itself can throw synchronously (the seam permits `void`), so the

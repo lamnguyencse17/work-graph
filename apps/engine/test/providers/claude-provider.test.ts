@@ -662,7 +662,7 @@ describe("ClaudeProvider", () => {
           provider_version: "2.1.100",
         }),
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         reason: "provider_session_mismatch",
         retryability: "non_retriable",
@@ -677,17 +677,13 @@ describe("ClaudeProvider", () => {
           provider_name: "claude",
         }),
       ),
-    ).toThrowError(
-      expect.objectContaining({ reason: "provider_session_mismatch" }),
-    );
+    ).toThrow(expect.objectContaining({ reason: "provider_session_mismatch" }));
 
     // A session whose snapshot was never recorded cannot be checked either: an
     // unchecked resume is exactly what this refuses.
     expect(() =>
       setup.provider.validateResume(run({ provider_session_id: SESSION })),
-    ).toThrowError(
-      expect.objectContaining({ reason: "provider_session_mismatch" }),
-    );
+    ).toThrow(expect.objectContaining({ reason: "provider_session_mismatch" }));
   });
 
   it("starts a session-less run without a resume flag", async () => {

@@ -75,7 +75,7 @@ function nonBlankTextSchema(message: string) {
   return z
     .string()
     .min(1)
-    .refine((value) => value.trim().length > 0, { message });
+    .refine((value) => value.trim().length > 0, { error: message });
 }
 
 /** Fields every interaction carries, whatever its status. */

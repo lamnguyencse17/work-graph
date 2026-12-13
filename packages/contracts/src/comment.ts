@@ -22,7 +22,7 @@ const bodySchema = z
   .string()
   .min(1)
   .refine((value) => value.trim().length > 0, {
-    message: "a comment must say something",
+    error: "a comment must say something",
   });
 
 /**

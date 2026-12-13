@@ -374,7 +374,7 @@ describe("asking a question beside a card", () => {
     const blocked = new Promise<string>((resolve) => {
       release = () => resolve("Answered late.");
     });
-    app.close();
+    await app.close();
     const runs = new RunRepository(database);
     app = buildServer({
       database,
@@ -399,9 +399,9 @@ describe("asking a question beside a card", () => {
     expect(response.status).toBe(202);
     expect(questions.list(nodeId)[0]?.status).not.toBe("answered");
     release();
-    void (await settled(
+    await settled(
       (response.json() as { question: { id: string } }).question.id,
-    ));
+    );
   });
 
   it("refuses a second question while one is open", async () => {
@@ -441,7 +441,7 @@ describe("asking a question beside a card", () => {
       "QUESTION_OPEN",
     );
     release();
-    void (await settled(questions.list(nodeId)[0]!.id));
+    await settled(questions.list(nodeId)[0]!.id);
   });
 
   it("refuses an empty question and one carrying a credential", async () => {
@@ -532,7 +532,7 @@ describe("asking a question beside a card", () => {
     // Announcing is bookkeeping. It runs after the row is written, so a failure
     // there must not relabel the answer or announce a second time.
     const reported: unknown[] = [];
-    app.close();
+    await app.close();
     const runs = new RunRepository(database);
     const announced: string[] = [];
     app = buildServer({

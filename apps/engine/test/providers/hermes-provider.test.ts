@@ -500,7 +500,7 @@ describe("HermesProvider", () => {
           rawRoot: "/unused",
           brief: () => "brief",
         }),
-    ).toThrowError("invalid_provider_capabilities");
+    ).toThrow("invalid_provider_capabilities");
   });
 
   it("rejects a run budget that would overflow Node timers", () => {
@@ -515,7 +515,7 @@ describe("HermesProvider", () => {
           rawRoot: "/unused",
           brief: () => "brief",
         }),
-    ).toThrowError("invalid_provider_configuration");
+    ).toThrow("invalid_provider_configuration");
   });
 
   it("rejects resuming a different provider session id", async () => {
@@ -562,7 +562,7 @@ describe("HermesProvider", () => {
       reason: "invalid_provider_stream",
     });
     const pid = Number(readFileSync(setup.pidPath, "utf8"));
-    expect(() => process.kill(pid, 0)).toThrowError();
+    expect(() => process.kill(pid, 0)).toThrow();
   });
 
   it("classifies a nonzero terminal result as provider failure", async () => {

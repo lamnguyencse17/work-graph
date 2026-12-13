@@ -490,7 +490,9 @@ describe("engine proxy body limit", () => {
 
     expect(response.status).toBe(200);
     const [target, init] = fetchMock.mock.calls[0]!;
-    const forwarded = new URL(String(target));
+    const forwarded = new URL(
+      target instanceof Request ? target.url : String(target),
+    );
     expect(forwarded.pathname).toBe("/api/events");
     expect(forwarded.search).toBe("?board_id=b_1&after=7");
     const headers = new Headers(init?.headers);

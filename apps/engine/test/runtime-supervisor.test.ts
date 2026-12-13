@@ -260,8 +260,8 @@ class GatedCompletionProvider implements RunProvider {
     }
   }
 
-  sendCommand(input: ProviderCommandInput): void {
-    void input;
+  sendCommand(_input: ProviderCommandInput): void | Promise<void> {
+    // The fixture answers nothing; the seam only needs the method to exist.
   }
 }
 
@@ -328,7 +328,7 @@ class SteeringProvider implements RunProvider {
     });
   }
 
-  sendCommand(input: ProviderCommandInput): void {
+  sendCommand(input: ProviderCommandInput): void | Promise<void> {
     this.commands.push(input);
   }
 }
@@ -349,7 +349,9 @@ class BlockingSteerProvider extends SteeringProvider {
   readonly released = deferred();
 
   override sendCommand(input: ProviderCommandInput): Promise<void> {
-    super.sendCommand(input);
+    // The base implementation resolves without side effects; the fixture only
+    // needs it invoked so the delivery path runs as it does in production.
+    void super.sendCommand(input);
     this.blocked.resolve();
     return this.released.promise;
   }
@@ -2310,7 +2312,7 @@ describe("answer resolution", () => {
       },
     } as const;
 
-    async *execute(input: ProviderInput): AsyncIterable<RunProviderOutput> {
+    async *execute(_input: ProviderInput): AsyncIterable<RunProviderOutput> {
       yield {
         type: "progress",
         payload: { step: 1, total: 2, message: "Asking." },
@@ -2318,7 +2320,6 @@ describe("answer resolution", () => {
       yield { type: "interaction", payload: this.dialog };
       this.entered.resolve();
       await this.answered.promise;
-      void input;
       yield { type: "completion", payload: { summary: "Answered." } };
     }
 

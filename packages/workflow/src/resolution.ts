@@ -25,7 +25,6 @@ export type ResolutionIssueCode =
   | "reviewer_profile_ambiguous"
   | "reviewer_model_missing"
   | "reviewer_model_not_declared"
-  | "reviewer_not_separate"
   | "reviewer_not_separate";
 
 /**

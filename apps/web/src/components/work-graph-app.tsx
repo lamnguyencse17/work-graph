@@ -263,6 +263,7 @@ function Shell() {
           {selectedNode === null ? null : (
             <div
               className="inspector-backdrop"
+              role="presentation"
               onClick={(event) => {
                 // A click on the backdrop closes; one inside the panel does not.
                 if (event.target === event.currentTarget)

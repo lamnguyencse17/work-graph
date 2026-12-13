@@ -358,7 +358,7 @@ export function BoardView() {
 
   function dragEnd(event: DragEndEvent) {
     setCarried(null);
-    const nodeId = event.active.data.current?.nodeId;
+    const nodeId: unknown = event.active.data.current?.nodeId;
     const target = event.over?.id;
     if (
       typeof nodeId !== "string" ||
@@ -411,7 +411,7 @@ export function BoardView() {
         <DndContext
           sensors={sensors}
           onDragStart={(event) => {
-            const nodeId = event.active.data.current?.nodeId;
+            const nodeId: unknown = event.active.data.current?.nodeId;
             setCarried(
               typeof nodeId === "string"
                 ? (graph.work_nodes.find((item) => item.id === nodeId) ?? null)
