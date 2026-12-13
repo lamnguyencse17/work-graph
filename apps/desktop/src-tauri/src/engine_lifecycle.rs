@@ -365,7 +365,6 @@ impl EngineSupervisor {
     /// Current state. No IPC consumer yet (the webview is a remote origin and
     /// deliberately has no engine-control surface), so this is unused for now.
     #[allow(dead_code)]
-
     pub fn state(&self) -> EngineState {
         lock(&self.state).clone()
     }
@@ -771,10 +770,7 @@ mod tests {
         // The marker is the test's only way to know the trap is installed: SIGTERM
         // sent before `trap` runs takes the default action, which would prove
         // nothing about the grace period.
-        let marker = std::env::temp_dir().join(format!(
-            "wg-sigterm-probe-{}",
-            std::process::id()
-        ));
+        let marker = std::env::temp_dir().join(format!("wg-sigterm-probe-{}", std::process::id()));
         let script = format!(
             "trap 'exit 0' TERM; echo ready > {}; while true; do sleep 0.05; done",
             marker.display()
@@ -795,7 +791,11 @@ mod tests {
         let status = child.wait().expect("reap");
         // Exit code 0 is the trap running: the child chose to stop, which is what
         // gives the engine its window to drain runs and close SQLite cleanly.
-        assert_eq!(status.code(), Some(0), "the child exited through its handler");
+        assert_eq!(
+            status.code(),
+            Some(0),
+            "the child exited through its handler"
+        );
     }
 
     #[test]
