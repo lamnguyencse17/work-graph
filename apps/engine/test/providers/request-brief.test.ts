@@ -165,6 +165,50 @@ function briefFor(runId: number): string {
   });
 }
 
+describe("the reviewer the brief names", () => {
+  it("names the resolved reviewer instead of leaving the worker to guess", async () => {
+    // A worker arguing its case to nobody argues badly: it cannot know what the
+    // reviewer will check. This used to be a hardcoded null.
+    const reviewer = await request("POST", "/api/provider-profiles", {
+      platform: "hermes",
+      name: "Reviewers",
+      models: [{ id: "review-model" }],
+      role_defaults: {
+        worker: null,
+        orchestrator: null,
+        reviewer: "review-model",
+      },
+      tool_permissions: {
+        allowed_tools: ["file"],
+        denied_tools: [],
+        filesystem_scope: "workspace",
+        network_access: false,
+      },
+      effort: "medium",
+    });
+    const reviewerId = (reviewer.json() as { id: string }).id;
+    graph.updateWorkNode(nodeId, {
+      reviewer_profile_id: reviewerId,
+      review_required: true,
+    });
+    insertRun(9, "completed");
+
+    const text = briefFor(9);
+
+    expect(text).toContain(`Profile: ${reviewerId}`);
+    expect(text).toContain("Platform: hermes");
+    expect(text).toContain("Model: review-model");
+  });
+
+  it("says review is not required when the card has no reviewer", () => {
+    insertRun(10, "completed");
+
+    const text = briefFor(10);
+
+    expect(text).toContain("## Reviewer\nStatus: not required");
+  });
+});
+
 describe("a request reaching the run", () => {
   it("quotes the unread request, then never quotes it again", () => {
     const waiting = comments.create({
