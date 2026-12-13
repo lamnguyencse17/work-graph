@@ -131,3 +131,20 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 **Phase 1 is complete.** Every track and every follow-up inside it is merged.
 Checkpoint 1 gates (`pnpm check`, `pnpm check:desktop`, `pnpm e2e`, `pnpm perf`,
 `pnpm walk:ux`) run against `a3e126e`; results are recorded in `STATUS.md`.
+
+**Post-merge hardening on this branch.** Found while auditing the merged Phase 1
+tracks; each fix carries a regression test that was proven failing first.
+`dfb34e3` — answer idempotency, late answers, `stop()` claim ordering, fenced
+settlement moves in all three paths. `25ee691` — a closed ask channel no longer
+ends the run's stdout, and the ask bound counts bytes. `832f574` — boot repairs
+run only under the owner claim, the escalate hand-over is one transaction, and
+the SSE teardown case asserts what it claims. `2485134` — the delta brief carries
+approvals and new artifacts; the hand-off section ships only with browser access.
+Gate at `2485134`: `pnpm check` 128 files / 2,350 tests.
+
+Two items inside the merged `1D` track are still open, recorded here rather than
+left as a silent gap: the bounded auto-retry defaults (`auto_retry`,
+`prefer_checkpoint_resume`) need a decision on where the default lives — the
+schema default applies to every board, the stage default to the shipped one — and
+artifact relative paths plus one-line summaries need `GraphArtifact` to carry
+them, which is a contract change in `2A` or `2C` territory.
