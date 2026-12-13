@@ -297,6 +297,51 @@ pass secret validation before they are stored. A run's own answer is not a
 request: `GET /api/nodes/:id/comments` returns both, and the brief compiler reads
 only the unread requests.
 
+## Skills
+
+GET /api/skills
+
+The engine crawls the skill folders of the adapters this install has
+(`~/.hermes/skills` and `~/.claude/skills`) and answers the names and descriptions
+it found, so the lane form offers a real selection rather than a text box. The
+crawl is read-only, bounded, never follows a symlink, and does not leave the skill
+tree; it is cached for five seconds.
+
+Response:
+
+    {
+      "skills": [
+        {
+          "name": "humanizer",
+          "description": "Rewrite AI-sounding text so it reads naturally.",
+          "source": "hermes"
+        }
+      ]
+    }
+
+## Browser
+
+POST /api/browser/open
+
+Opens a page in the browser the agent itself drives — the CDP endpoint
+(`WORK_GRAPH_BROWSER_CDP_URL`, `http://127.0.0.1:9222` by default) — so a step a
+person takes there (a sign-in, a code, a consent, a payment) is in the profile the
+next run reads. The engine never fetches the page: it asks the browser for a new
+tab, and the URL travels as a query parameter.
+
+Request:
+
+    { "url": "https://app.example.com/signin?next=%2Freports" }
+
+Response:
+
+    { "opened": true, "url": "https://app.example.com/signin?next=%2Freports" }
+
+Refusals: `400 VALIDATION_ERROR` for anything that is not an http(s) address or
+that carries a username and password; `409 BROWSER_UNAVAILABLE` when the engine
+has no endpoint configured or the browser does not answer, and the body names the
+endpoint that was tried.
+
 ## Provider profiles
 
 GET /api/provider-profiles

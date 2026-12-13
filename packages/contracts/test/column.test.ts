@@ -94,6 +94,47 @@ describe("columnSchema", () => {
     expect(column.policy.allow_decompose).toBe(true);
   });
 
+  it("leaves browser and skill access to the executor profile unless the lane decides", () => {
+    const column = columnSchema.parse({ ...validColumn(), policy: {} });
+
+    // Null is "the profile decides", the same word a lane uses for splitting;
+    // an empty skill list means every skill the install has, not none.
+    expect(column.policy.allow_browser).toBeNull();
+    expect(column.policy.allow_skills).toBeNull();
+    expect(column.policy.allowed_skills).toEqual([]);
+  });
+
+  it("carries the browser, skill and skill-selection a lane grants", () => {
+    const column = columnSchema.parse({
+      ...validColumn(),
+      policy: policyWith({
+        allow_browser: true,
+        allow_skills: true,
+        allowed_skills: ["humanizer", "code-review"],
+      }),
+    });
+
+    expect(column.policy.allow_browser).toBe(true);
+    expect(column.policy.allow_skills).toBe(true);
+    expect(column.policy.allowed_skills).toEqual(["humanizer", "code-review"]);
+  });
+
+  it("refuses a skill selection beside a lane that withholds skills", () => {
+    const payload = validColumn();
+    payload.policy = policyWith({
+      allow_skills: false,
+      allowed_skills: ["humanizer"],
+    });
+
+    const result = columnSchema.safeParse(payload);
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const paths = result.error.issues.map((issue) => issue.path);
+      expect(paths).toContainEqual(["policy", "allowed_skills"]);
+    }
+  });
+
   it("applies structured policy defaults", () => {
     const column = columnSchema.parse({ ...validColumn(), policy: {} });
 

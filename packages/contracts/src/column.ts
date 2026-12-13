@@ -82,9 +82,35 @@ export const columnPolicySchema = z
      * grant does not cover.
      */
     allow_decompose: z.boolean().nullable().default(null),
+    /**
+     * Whether a run in this lane may reach the network through a browser.
+     * Null inherits the executor profile's `network_access`; true grants it on
+     * this lane, false withholds it here. The profile's own denials still win:
+     * a lane can widen the profile's default, never its explicit refusals.
+     */
+    allow_browser: z.boolean().nullable().default(null),
+    /**
+     * Whether a run in this lane may use skills. Null inherits the profile's
+     * grant, true grants the skill tools on this lane, false withholds them.
+     */
+    allow_skills: z.boolean().nullable().default(null),
+    /**
+     * The skills this lane offers its runs, by catalog name. Empty means every
+     * skill installed for the adapter. A selection is itself a grant, so it may
+     * not sit beside `allow_skills: false`.
+     */
+    allowed_skills: z.array(z.string().min(1)).default([]),
   })
   .strict()
   .superRefine((policy, ctx) => {
+    if (policy.allow_skills === false && policy.allowed_skills.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["allowed_skills"],
+        message:
+          "allowed_skills cannot name skills while allow_skills is false.",
+      });
+    }
     if (
       policy.advance_on_complete !== null &&
       !policy.allowed_to.includes(policy.advance_on_complete)

@@ -62,6 +62,16 @@ export interface StartRunResult {
   event_id: number;
 }
 
+/**
+ * One skill this install carries. `source` is the adapter whose skill tree it was
+ * read from, so a lane can see which runs would find it.
+ */
+export interface SkillSummary {
+  name: string;
+  description: string;
+  source: "hermes" | "claude";
+}
+
 /** The level the engine's resolution walk stopped at. */
 export type ExecutorResolutionLevel = "node" | "stage" | "board" | "profiles";
 
@@ -161,6 +171,18 @@ export const api = {
     request<BoardGraph>(`/boards/${encodeURIComponent(boardId)}/graph`),
   listProviderProfiles: () =>
     request<{ profiles: ProviderProfileSummary[] }>("/provider-profiles"),
+  /**
+   * The skills installed on this machine, crawled by the engine, so a lane can
+   * offer a selection instead of asking a person to type names.
+   */
+  listSkills: () => request<{ skills: SkillSummary[] }>("/skills"),
+  /**
+   * Opens a page in the browser a run itself drives. A sign-in hand-off needs
+   * the cookie it leaves to be in the profile the next run reads, which is why
+   * the engine opens it rather than the window.
+   */
+  openBrowser: (url: string) =>
+    post<{ opened: boolean; url: string }>("/browser/open", { url }),
   /**
    * What this machine can run. One call answers the platform, its models and
    * the effort levels its CLI advertises, so the profile form can fill itself

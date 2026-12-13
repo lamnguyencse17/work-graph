@@ -7,7 +7,14 @@ import { ProviderRunError, type RunProvider } from "../../runtime/provider";
 import type { CommentRepository } from "../../comments/repository";
 import type { RunRepository } from "../../runs/repository";
 import { compileProviderBrief, resolveBriefProfile } from "../shared/brief";
-import { resolveToolGrant } from "../shared/tools";
+import { resolveToolGrant, type LaneToolSet } from "../shared/tools";
+import {
+  grantedBrowserAccess,
+  laneAllowedSkills,
+  laneSkillsGranted,
+  laneToolAccess,
+  narrowSkillToolSpecs,
+} from "../shared/lane-access";
 import { detectClaudeCapabilities } from "./discovery";
 import { ClaudeProvider } from "./provider";
 
@@ -15,6 +22,16 @@ const execute = promisify(execFile);
 /** A question's own ceiling: it answers once, it does not work the card. */
 const QUESTION_BUDGET_SECONDS = 120;
 const PROBE_TIMEOUT_MS = 15_000;
+
+/**
+ * The tools a lane's browser and skill grants reach on Claude. Browser access is
+ * the two network tools; skill access is the `Skill` tool, which the model calls
+ * with a skill name.
+ */
+export const CLAUDE_LANE_TOOLS: LaneToolSet = {
+  browser: ["WebFetch", "WebSearch"],
+  skills: ["Skill"],
+};
 
 export interface ClaudeRuntimeConfig {
   readonly binary: string;
@@ -115,6 +132,10 @@ export function createClaudeProviderFactory(
 
     const executorProfile = resolveBriefProfile(dependencies.graph, runRecord);
     const permissions = executorProfile.tool_permissions;
+    const column =
+      node.stage_node_id === null
+        ? null
+        : dependencies.graph.getColumn(node.stage_node_id);
     const grant = resolveToolGrant({
       allowedTools: permissions.allowed_tools,
       deniedTools: permissions.denied_tools,
@@ -124,8 +145,15 @@ export function createClaudeProviderFactory(
       // Whether a human can answer an ask is the adapter's fact, not the
       // profile's: the same profile on a dialog-less adapter withholds instead.
       dialogApprovals: capabilities.permission_prompts === true,
+      lane: laneToolAccess(column),
+      laneTools: CLAUDE_LANE_TOOLS,
     });
-    const allowedTools = grant.granted;
+    // A lane that names skills narrows `Skill` to those names. Claude's permission
+    // rules carry the tool's own specifier, so a bare `Skill` would offer every
+    // installed skill on a lane that chose two.
+    const selectedSkills =
+      laneSkillsGranted(column) === true ? laneAllowedSkills(column) : [];
+    const allowedTools = narrowSkillToolSpecs(grant.granted, selectedSkills);
     const deniedTools = grant.denied;
 
     return new ClaudeProvider({
@@ -157,6 +185,7 @@ export function createClaudeProviderFactory(
           approvalTools: grant.ask,
           deniedTools,
           withheld: grant.withheld,
+          browserAccess: grantedBrowserAccess(grant.granted),
         }),
     });
   };

@@ -120,7 +120,7 @@ function fixture(
   mode = "success",
   briefText?: string,
   toolsets: () => string = () => "file",
-  options: { allowNoToolsets?: boolean } = {},
+  options: { allowNoToolsets?: boolean; skills?: () => string } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "work-graph-hermes-"));
   roots.push(root);
@@ -137,8 +137,12 @@ function fixture(
     profile: PROFILE,
     toolsets,
     ...(options.allowNoToolsets === true ? { allowNoToolsets: true } : {}),
+    ...(options.skills === undefined ? {} : { skills: options.skills }),
     maxTurns: 2,
-    runBudgetSeconds: 5,
+    // The budget kills the child, so only the tests that are *about* the budget
+    // pass a tight one. A fixture that grades a healthy run must not fail
+    // because the host was busy starting a process.
+    runBudgetSeconds: 60,
     rawRoot,
     environment: () => environment,
     brief: () => briefText ?? "Read the workspace and summarize it.",
@@ -191,6 +195,24 @@ async function waitForProcessGone(
     }
     if (Date.now() > deadline) {
       throw new Error(`process ${pid} is still alive after ${timeoutMs} ms`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** Reads the pid file once the child has actually written it. */
+async function readPidWhenWritten(
+  path: string,
+  timeoutMs = 30_000,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (existsSync(path)) {
+      const text = readFileSync(path, "utf8").trim();
+      if (text !== "") return text;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`no pid file at ${path} after ${timeoutMs} ms`);
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -317,6 +339,29 @@ describe("HermesProvider", () => {
     const capture = JSON.parse(readFileSync(setup.capturePath, "utf8"));
     const index = capture.args.indexOf("--toolsets");
     expect(capture.args[index + 1]).toBe("terminal");
+  });
+
+  it("preloads the skills a lane names when the run starts its own session", async () => {
+    const setup = fixture("success", undefined, () => "file", {
+      skills: () => "humanizer,code-review",
+    });
+    await collect(setup.provider, undefined, run(), setup.workspace);
+
+    const capture = JSON.parse(readFileSync(setup.capturePath, "utf8"));
+    const index = capture.args.indexOf("--skills");
+    expect(capture.args[index + 1]).toBe("humanizer,code-review");
+  });
+
+  it("leaves a resumed session's preloaded skills alone", async () => {
+    // A resumed session keeps the policy it was launched under, so the preload
+    // list is a launch argument and is not resent.
+    const setup = fixture("success", undefined, () => "file", {
+      skills: () => "humanizer",
+    });
+    await collect(setup.provider, undefined, run("session-1"), setup.workspace);
+
+    const capture = JSON.parse(readFileSync(setup.capturePath, "utf8"));
+    expect(capture.args).not.toContain("--skills");
   });
 
   it("adds the recorded session id for a continuation run", async () => {
@@ -622,7 +667,7 @@ describe("HermesProvider", () => {
       profile: PROFILE,
       toolsets: () => "file",
       maxTurns: 2,
-      runBudgetSeconds: 1,
+      runBudgetSeconds: 3,
       rawRoot: setup.rawRoot,
       environment: () => setup.environment,
       brief: () => "Hang.",
@@ -631,7 +676,7 @@ describe("HermesProvider", () => {
     await expect(collect(setup.provider)).rejects.toMatchObject({
       reason: "provider_timeout",
     });
-    const pid = Number(readFileSync(setup.pidPath, "utf8"));
+    const pid = Number(await readPidWhenWritten(setup.pidPath));
     // The kill is issued before the rejection but the process takes time to disappear,
     // and a loaded machine delays it past any fixed window. Wait for the observable
     // fact — the pid stops existing — instead of asserting on elapsed time.

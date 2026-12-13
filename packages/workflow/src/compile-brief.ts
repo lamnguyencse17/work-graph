@@ -84,6 +84,12 @@ export interface CompileWorkflowBriefInput {
     readonly allowed_to: readonly string[];
   } | null;
   readonly approval_boundaries?: readonly string[];
+  /**
+   * The resolved grant reaches a page on this run. It changes one sentence of the
+   * hand-off — that a named page is opened in the browser the run used — because a
+   * run that cannot open one should not promise that.
+   */
+  readonly browser_access?: boolean;
 }
 
 export interface CompiledWorkflowBrief {
@@ -628,6 +634,9 @@ export function compileWorkflowBrief(
       : pickupSection(input.pickup),
     `## Available tools\n${list(sortedUnique(input.available_tools))}`,
     `## Prohibited actions\n${list(sortedUnique([...DEFAULT_PROHIBITIONS, ...input.prohibited_actions]))}`,
+    input.browser_access === true
+      ? humanHandoffSection(true)
+      : humanHandoffSection(false),
     approvalSection(node, column, input.approval_boundaries ?? []),
   ];
 
@@ -659,6 +668,44 @@ export function compileWorkflowBrief(
     policy_version: column.policy_version,
     node_id: node.id,
   };
+}
+
+/**
+ * The human hand-off. A run meets steps only a person can take — a sign-in, a
+ * one-time code, a CAPTCHA, a payment confirmation, a file picker — and the one
+ * thing it must not do is try to be that person: a typed password or a solved
+ * challenge is a credential or a policy breach in a transcript. The marker is the
+ * whole protocol; the engine reads the last line of the answer and puts the step
+ * on the card, where the person takes it and runs again.
+ */
+function humanHandoffSection(browserAccess: boolean): string {
+  return [
+    "## Human hand-offs",
+    "Some steps only a person can take: signing in, a one-time code, a CAPTCHA or",
+    '"verify you are human", accepting a consent or permission prompt on someone',
+    "else's behalf, a payment or card confirmation, choosing a file in a picker, or",
+    "any other step the page or the command needs a human for. Never take these",
+    "yourself: never type, invent or guess a password, code, card number or",
+    "signature, never solve or bypass a CAPTCHA, and never click through a payment",
+    "or a consent the card did not put in your scope. Stop at once and make the last",
+    "line of your answer exactly:",
+    "```",
+    "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
+    "```",
+    "where kind is one of login, mfa, captcha, consent, payment, upload, other; url",
+    "is the page's address, or - when the step has no page (a CLI sign-in, a code",
+    "read from a phone); and the sentence after the dash says what to do, on one",
+    "line. Then finish.",
+    ...(browserAccess
+      ? [
+          "A page you name is opened for the person in the browser you used, so name",
+          "its address whenever there is one: the browser keeps what they do there,",
+          "and the next run finds the step already done.",
+        ]
+      : []),
+    "Use the marker only for a human step: it is not the shape of any other blocker,",
+    "and a wrong marker sends a person to a page that never asked them for anything.",
+  ].join("\n");
 }
 
 function nodeBody(value: string): string {

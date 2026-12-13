@@ -214,7 +214,7 @@ describe("engine runtime integration", () => {
       profile: "default",
       toolsets: "file",
       maxTurns: 2,
-      runBudgetSeconds: 5,
+      runBudgetSeconds: 60,
       rawRoot: join(directory, "raw"),
       discoverProfile: async () => {
         throw new HermesDiscoveryError(
@@ -274,7 +274,7 @@ if (!fs.existsSync(${JSON.stringify(markerPath)})) {
       profile: "default",
       toolsets: "file",
       maxTurns: 2,
-      runBudgetSeconds: 5,
+      runBudgetSeconds: 60,
       rawRoot,
       discoverProfile: async () => ({
         name: "default",
@@ -364,7 +364,7 @@ if (first) process.exitCode = 1;
       profile: "default",
       toolsets: "file",
       maxTurns: 2,
-      runBudgetSeconds: 5,
+      runBudgetSeconds: 60,
       rawRoot,
       discoverProfile: async () => ({
         name: "default",
@@ -425,7 +425,7 @@ if (first) process.exitCode = 1;
       profile: "default",
       toolsets: "file",
       maxTurns: 2,
-      runBudgetSeconds: 5,
+      runBudgetSeconds: 60,
       rawRoot: join(directory, "raw"),
       discoverProfile: async () => ({
         name: "default",
@@ -472,7 +472,7 @@ if (first) process.exitCode = 1;
       profile: "default",
       toolsets: "file",
       maxTurns: 2,
-      runBudgetSeconds: 5,
+      runBudgetSeconds: 60,
       rawRoot,
       discoverProfile: async () => ({
         name: "default",

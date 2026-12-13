@@ -142,6 +142,32 @@ class FailingProvider implements RunProvider {
 }
 
 /**
+ * A run that met a step only a person can take: it finished its turn by naming
+ * the step, which is the one thing an adapter with no dialog channel can do.
+ */
+class HumanActionProvider implements RunProvider {
+  constructor(private readonly line: string) {}
+
+  execute(): AsyncIterable<RunProviderOutput> {
+    const line = this.line;
+    return {
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: "assistant.message.delta",
+          payload: { text: "The report page asked for a sign-in." },
+        };
+        yield {
+          type: "completion",
+          payload: {
+            summary: `The report page asked for a sign-in.\n${line}`,
+          },
+        };
+      },
+    };
+  }
+}
+
+/**
  * One turn's figures as the adapters actually report them: the same tokens more
  * than once, from overlapping records, and only the last of them complete. A
  * fixture that emitted one record per turn proved the arithmetic was associative
@@ -673,6 +699,46 @@ describe("RunSupervisor", () => {
     expect(answer[0]?.body.length).toBeGreaterThan(0);
     // An answer is not a request: the next brief must not carry it.
     expect(comments.pending(NODE_ID)).toEqual([]);
+  });
+
+  it("hands a human step to the card and keeps the marker out of the thread", async () => {
+    const comments = new CommentRepository(handle);
+    const queued = createRun();
+    const supervisor = makeSupervisor(
+      new HumanActionProvider(
+        "HUMAN_REQUIRED mfa https://app.example.com/signin?next=%2Freports — enter the code from the authenticator app",
+      ),
+      { comments },
+    );
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    // The run finished its turn, so it is completed: a step only a person can take
+    // is not a failure, it is a wall the engine cannot get past by itself.
+    expect(runs.getRun(queued.id)?.status).toBe("completed");
+    expect(runs.completionSummary(queued.id)).toBe(
+      "The report page asked for a sign-in.",
+    );
+    // The card carries the hand-off, and its fields are the ones the route and
+    // the panel read: the run that wrote it, the kind, the page, and the sentence.
+    expect(graph.getNode(NODE_ID)?.metadata).toMatchObject({
+      human_required: {
+        run_id: queued.id,
+        kind: "mfa",
+        url: "https://app.example.com/signin?next=%2Freports",
+        host: "app.example.com",
+        instruction: "enter the code from the authenticator app",
+      },
+    });
+    expect(eventTypes(queued.id)).toContain("node.human_required");
+    // The sentinel is a protocol, not prose: a person reads the card, not the
+    // marker, and the thread quotes the answer without it.
+    expect(
+      comments
+        .list(NODE_ID)
+        .some((comment) => comment.body.includes("HUMAN_REQUIRED")),
+    ).toBe(false);
   });
 
   it("moves a finished card to the state its lane names", async () => {

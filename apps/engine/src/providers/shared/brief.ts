@@ -28,6 +28,11 @@ export interface BriefInput {
    */
   readonly approvalTools?: readonly string[];
   readonly deniedTools: readonly string[];
+  /**
+   * The resolved grant reaches a page: the brief then carries the hand-off's
+   * promise that the page it names is opened for the person.
+   */
+  readonly browserAccess?: boolean;
   /** Granted tools the policy withheld, with the reason the model should see. */
   readonly withheld?: readonly {
     readonly tool: string;
@@ -136,6 +141,7 @@ export function compileProviderBrief(input: BriefInput): string {
       ),
       ...(networkAccess ? [] : ["Do not access the network."]),
     ],
+    browser_access: input.browserAccess === true,
   }).text;
 
   // Marked only after the brief exists: the read means "this text carried it",

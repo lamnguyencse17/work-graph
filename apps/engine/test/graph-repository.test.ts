@@ -349,6 +349,9 @@ describe("GraphRepository column projection", () => {
         wip_limit: 3,
         runtime_controlled: true,
         allow_decompose: false,
+        allow_browser: null,
+        allow_skills: null,
+        allowed_skills: [],
       },
       retry_policy: {
         max_attempts: 1,

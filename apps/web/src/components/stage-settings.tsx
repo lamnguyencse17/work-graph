@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import type { StageNode } from "@work-graph/contracts";
+import { api, type SkillSummary } from "@/lib/api";
 import { useBoard } from "./board-context";
 import { DialogFrame } from "./create-dialogs";
 import type { CreateStageInput, UpdateStageInput } from "@/lib/types";
@@ -24,6 +25,45 @@ function parseStates(value: string): string[] {
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+/** A nullable grant as the form's three-way choice; null is "ask the profile". */
+type AccessChoice = "inherit" | "allow" | "deny";
+
+function accessChoice(value: boolean | null | undefined): AccessChoice {
+  return value === null || value === undefined
+    ? "inherit"
+    : value
+      ? "allow"
+      : "deny";
+}
+
+function accessValue(choice: AccessChoice): boolean | null {
+  return choice === "inherit" ? null : choice === "allow";
+}
+
+/** One row per skill name, with every adapter that carries it. */
+interface SkillRow {
+  name: string;
+  description: string;
+  sources: string[];
+}
+
+function skillRows(catalog: readonly SkillSummary[]): SkillRow[] {
+  const byName = new Map<string, SkillRow>();
+  for (const skill of catalog) {
+    const row = byName.get(skill.name) ?? {
+      name: skill.name,
+      description: "",
+      sources: [],
+    };
+    if (!row.sources.includes(skill.source)) row.sources.push(skill.source);
+    if (row.description === "") row.description = skill.description;
+    byName.set(skill.name, row);
+  }
+  return [...byName.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
 }
 
 function retryPolicy(maxAttempts: number): StageNode["stage"]["retry_policy"] {
@@ -178,7 +218,8 @@ export function StageSettingsForm({
   const [allowDecompose, setAllowDecompose] = useState<
     "inherit" | "allow" | "refuse"
   >(
-    stage.stage.policy.allow_decompose === null
+    stage.stage.policy.allow_decompose === null ||
+      stage.stage.policy.allow_decompose === undefined
       ? "inherit"
       : stage.stage.policy.allow_decompose
         ? "allow"
@@ -189,6 +230,52 @@ export function StageSettingsForm({
       ? ""
       : String(stage.stage.policy.wip_limit),
   );
+  // Browser and skill access follow the same three-way shape as decomposition:
+  // inherit asks the executor profile, and the lane decides otherwise.
+  const [allowBrowser, setAllowBrowser] = useState<AccessChoice>(
+    accessChoice(stage.stage.policy.allow_browser),
+  );
+  const [allowSkills, setAllowSkills] = useState<AccessChoice>(
+    accessChoice(stage.stage.policy.allow_skills),
+  );
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([
+    ...(stage.stage.policy.allowed_skills ?? []),
+  ]);
+  const [catalog, setCatalog] = useState<SkillSummary[]>([]);
+  const [skillFilter, setSkillFilter] = useState("");
+  useEffect(() => {
+    let active = true;
+    // A failed crawl is not a failed form: the lane keeps its selection and the
+    // panel says the machine returned nothing.
+    Promise.resolve()
+      .then(() => api.listSkills())
+      .then((result) => {
+        if (active) setCatalog(result.skills);
+      })
+      .catch(() => {
+        if (active) setCatalog([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const rows = useMemo(() => skillRows(catalog), [catalog]);
+  const filter = skillFilter.trim().toLowerCase();
+  const visibleSkills =
+    filter === ""
+      ? rows
+      : rows.filter(
+          (row) =>
+            row.name.toLowerCase().includes(filter) ||
+            row.description.toLowerCase().includes(filter),
+        );
+  const toggleSkill = (name: string, selected: boolean) => {
+    setSelectedSkills((current) =>
+      selected
+        ? [...new Set([...current, name])]
+        : current.filter((entry) => entry !== name),
+    );
+  };
   const [executorId, setExecutorId] = useState(
     stage.stage.default_executor_profile_id,
   );
@@ -263,6 +350,11 @@ export function StageSettingsForm({
           advanceOnComplete === "" ? null : advanceOnComplete,
         allow_decompose:
           allowDecompose === "inherit" ? null : allowDecompose === "allow",
+        allow_browser: accessValue(allowBrowser),
+        allow_skills: accessValue(allowSkills),
+        // A lane that withholds skills cannot name any: the contract refuses the
+        // pair, so the selection is cleared rather than saved beside a refusal.
+        allowed_skills: allowSkills === "deny" ? [] : selectedSkills,
       },
       default_executor_profile_id: executorId,
       default_reviewer_profile_id: reviewerId,
@@ -456,9 +548,7 @@ export function StageSettingsForm({
           <option value="inherit">
             Inherit from the board ({boardDefault ? "allowed" : "forbidden"})
           </option>
-          <option value="allow">
-            Allowed — a pickup may split its cards
-          </option>
+          <option value="allow">Allowed — a pickup may split its cards</option>
           <option value="refuse">Forbidden — cards stay whole</option>
         </select>
       </label>
@@ -467,6 +557,87 @@ export function StageSettingsForm({
         card&apos;s own answer wins over the lane&apos;s, and the lane wins over
         the board&apos;s.
       </p>
+      <label>
+        Browser access
+        <select
+          value={allowBrowser}
+          onChange={(event) =>
+            setAllowBrowser(event.currentTarget.value as AccessChoice)
+          }
+        >
+          <option value="inherit">Inherit from the executor profile</option>
+          <option value="allow">Allowed — runs may browse</option>
+          <option value="deny">Forbidden — no browser</option>
+        </select>
+      </label>
+      <p className="field-hint">
+        A lane that researches grants the browser itself; a lane that reads and
+        writes code can refuse one a profile would otherwise offer. A tool the
+        profile denies stays denied.
+      </p>
+      <label>
+        Skill access
+        <select
+          value={allowSkills}
+          onChange={(event) =>
+            setAllowSkills(event.currentTarget.value as AccessChoice)
+          }
+        >
+          <option value="inherit">Inherit from the executor profile</option>
+          <option value="allow">Allowed — runs may use skills</option>
+          <option value="deny">Forbidden — no skills</option>
+        </select>
+      </label>
+      {allowSkills === "deny" ? (
+        <p className="field-hint">
+          This lane refuses skills, so it names none.
+        </p>
+      ) : (
+        <fieldset className="stage-skills">
+          <legend>Skills this lane offers</legend>
+          <p className="field-hint">
+            Crawled from this machine&apos;s skill folders. Leave every box
+            clear to offer all of them; ticking a skill narrows the lane to
+            those.
+          </p>
+          <input
+            aria-label="Filter skills"
+            placeholder="Filter by name or description"
+            value={skillFilter}
+            onChange={(event) => setSkillFilter(event.currentTarget.value)}
+          />
+          {visibleSkills.length === 0 ? (
+            <p className="field-hint">
+              {rows.length === 0
+                ? "No skills were found on this machine."
+                : "No skill matches that filter."}
+            </p>
+          ) : (
+            <ul className="stage-skill-list">
+              {visibleSkills.map((row) => (
+                <li key={row.name}>
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={selectedSkills.includes(row.name)}
+                      onChange={(event) =>
+                        toggleSkill(row.name, event.currentTarget.checked)
+                      }
+                    />
+                    <span className="stage-skill-name">{row.name}</span>
+                    <span className="stage-skill-source">
+                      {row.sources.join(" · ")}
+                    </span>
+                  </label>
+                  {row.description === "" ? null : (
+                    <p className="stage-skill-description">{row.description}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+      )}
       <ProfileSelects
         executorId={executorId}
         reviewerId={reviewerId}
@@ -637,6 +808,9 @@ export function CreateStageDialog({
           advance_on_complete: null,
           runtime_controlled: false,
           allow_decompose: false,
+          allow_browser: null,
+          allow_skills: null,
+          allowed_skills: [],
         },
         default_executor_profile_id: executorId,
         default_reviewer_profile_id: reviewerId,

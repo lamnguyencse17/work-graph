@@ -3,6 +3,13 @@ import { resolveBinaryPath } from "../binary-lookup";
 import { compileProviderBrief, resolveBriefProfile } from "../shared/brief";
 import { hermesToolGrant } from "./grant";
 import { expressToolsets, toolsetRefusal } from "./toolsets";
+import {
+  grantedBrowserAccess,
+  laneAllowedSkills,
+  laneSkillsGranted,
+  laneToolAccess,
+} from "../shared/lane-access";
+import type { SkillEntry } from "../../skills/catalog";
 import type { GraphRepository } from "../../graph/repository";
 import { ProviderRunError, type RunProvider } from "../../runtime/provider";
 import type { CommentRepository } from "../../comments/repository";
@@ -38,6 +45,12 @@ interface FactoryDependencies {
   readonly runs: RunRepository;
   /** Optional so a factory built without a thread still compiles briefs. */
   readonly comments?: CommentRepository;
+  /**
+   * The requested names are only sent for a skill this install actually has for
+   * this adapter. Absent means no catalog was wired: the lane's names pass through
+   * and the CLI is left to resolve them.
+   */
+  readonly skills?: () => readonly SkillEntry[];
 }
 
 /** Creates Hermes only for Hermes runs; other platforms keep their provider. */
@@ -79,12 +92,40 @@ export function createHermesProviderFactory(
       .split(",")
       .map((entry) => entry.trim())
       .filter((entry) => entry !== "");
+    // A run sits in a lane, and the lane may grant browser or skill access that
+    // the profile's defaults withheld. Read live, like the profile: a lane edited
+    // before the run executes is the lane the run is given.
+    const laneColumn = () =>
+      node.stage_node_id === null
+        ? null
+        : dependencies.graph.getColumn(node.stage_node_id);
+    // The skills this lane preloads, filtered to what this install has for
+    // Hermes. An empty selection means the `skills` toolset is the grant, not a
+    // named preload, so nothing is passed; a name Hermes does not have is left
+    // out rather than handed to a CLI that would refuse it.
+    const laneSkillNames = (): string[] => {
+      const column = laneColumn();
+      if (laneSkillsGranted(column) !== true) return [];
+      const wanted = laneAllowedSkills(column);
+      if (wanted.length === 0) return [];
+      const catalog = dependencies.skills?.();
+      if (catalog === undefined) return [...wanted];
+      const available = new Set(
+        catalog
+          .filter((entry) => entry.source === "hermes")
+          .map((entry) => entry.name),
+      );
+      return wanted.filter((name) => available.has(name));
+    };
     return new HermesProvider({
       binary: binary(),
       profile: snapshot,
       toolsets: () => {
         const executorProfile = resolveBriefProfile(dependencies.graph, run);
-        const grant = hermesToolGrant(executorProfile.tool_permissions);
+        const grant = hermesToolGrant(
+          executorProfile.tool_permissions,
+          laneToolAccess(laneColumn()),
+        );
         const expression = expressToolsets(grant, ceiling);
         const refusal = toolsetRefusal(expression, executorProfile);
         if (refusal !== null) {
@@ -96,6 +137,9 @@ export function createHermesProviderFactory(
         }
         return expression.toolsets.join(",");
       },
+      // A lane that grants skills preloads the ones it names. The list is read
+      // when argv is built, like everything else.
+      skills: () => laneSkillNames().join(","),
       maxTurns: config.maxTurns,
       runBudgetSeconds: config.runBudgetSeconds,
       rawRoot: config.rawRoot,
@@ -117,7 +161,10 @@ export function createHermesProviderFactory(
         // Hermes toolsets cannot express "read but not write", and the brief is where a
         // narrowed grant is stated.
         const executorProfile = resolveBriefProfile(dependencies.graph, run);
-        const grant = hermesToolGrant(executorProfile.tool_permissions);
+        const grant = hermesToolGrant(
+          executorProfile.tool_permissions,
+          laneToolAccess(laneColumn()),
+        );
         return compileProviderBrief({
           graph: dependencies.graph,
           runs: dependencies.runs,
@@ -128,9 +175,15 @@ export function createHermesProviderFactory(
           node,
           workspacePath,
           executorProfile,
-          availableTools: grant.granted,
+          // The preloaded skills are named in the brief: a model told it may use
+          // skills, and not which are already loaded, goes looking for them.
+          availableTools: [
+            ...grant.granted,
+            ...laneSkillNames().map((name) => `preloaded skill "${name}"`),
+          ],
           deniedTools: grant.denied,
           withheld: grant.withheld,
+          browserAccess: grantedBrowserAccess(grant.granted),
         });
       },
     });

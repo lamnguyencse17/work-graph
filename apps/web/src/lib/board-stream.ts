@@ -62,6 +62,9 @@ const BOARD_STATE_EVENTS: ReadonlySet<Event["type"]> = new Set<Event["type"]>([
   // A card a person deleted for good leaves the board: another window that is
   // showing it has to read the graph again, or it keeps drawing a card that is gone.
   "node.deleted",
+  // A run stopped at a step only a person can take: the card now has a chip and a
+  // hand-off the person has to see, and the board is the surface that shows it.
+  "node.human_required",
   // A run moves the card: into Running when it starts from a lane that allows it,
   // back when it settles. Both are this frame, and without it the board showed the
   // lane the card left until someone refreshed by hand.

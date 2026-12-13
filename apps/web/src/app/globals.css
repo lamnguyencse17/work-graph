@@ -374,6 +374,17 @@ body:has(nextjs-portal) .sidebar-footer {
   font-size: 11px;
 }
 
+/* A run that stopped at a sign-in wall: a person's turn on the card. */
+.card-handoff {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(166 27 27 / 8%);
+  color: #a61b1b;
+  font-size: 11px;
+}
+
 button,
 input,
 select,

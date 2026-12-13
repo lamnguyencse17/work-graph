@@ -21,6 +21,8 @@ import { toolClass, type ToolGrant } from "../shared/tools";
 const TOOLSET_CLASSES: readonly (readonly [string, readonly string[]])[] = [
   ["file", ["read", "write"]],
   ["web", ["network"]],
+  ["browser", ["browser"]],
+  ["skills", ["skill"]],
   ["terminal", ["approval"]],
   ["delegation", ["spawn"]],
   ["todo", ["planning"]],
@@ -48,6 +50,8 @@ const REACHING: ReadonlySet<string> = new Set([
   "read",
   "write",
   "network",
+  "browser",
+  "skill",
   "approval",
   "spawn",
 ]);

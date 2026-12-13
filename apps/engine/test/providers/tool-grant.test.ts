@@ -377,3 +377,109 @@ describe("resolveToolGrant with a dialog-capable adapter", () => {
     expect(result.denied).toContain("Bash");
   });
 });
+
+describe("resolveToolGrant with a lane", () => {
+  const LANE_TOOLS = {
+    browser: ["WebFetch", "WebSearch"],
+    skills: ["Skill"],
+  };
+
+  it("grants browser access a lane allows where the profile withheld the network", () => {
+    const result = grant({
+      allowedTools: ["Read"],
+      networkAccess: false,
+      lane: { browser: true, skills: null },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).toContain("WebFetch");
+    expect(result.withheld).toEqual([]);
+    expect(result.denied).not.toContain("WebFetch");
+  });
+
+  it("withholds browser access a lane refuses where the profile granted the network", () => {
+    const result = grant({
+      allowedTools: ["Read", "WebFetch", "WebSearch"],
+      lane: { browser: false, skills: null },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).toEqual(["Read"]);
+    expect(result.denied).toEqual(
+      expect.arrayContaining(["WebFetch", "WebSearch"]),
+    );
+    expect(result.withheld).toEqual(
+      expect.arrayContaining([
+        { tool: "WebFetch", reason: "the lane withholds browser access" },
+      ]),
+    );
+  });
+
+  it("grants the skill tool a lane allows without an approval path", () => {
+    // `Skill` is spawn-classed because a skill hands control to instructions that
+    // can use the tools the child already has. A lane that grants skills is the
+    // operator's explicit decision, so the approval requirement is satisfied by it.
+    const result = grant({
+      allowedTools: ["Read", "Skill"],
+      unattendedApprovals: false,
+      lane: { browser: null, skills: true },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).toContain("Skill");
+    expect(result.withheld).toEqual([]);
+    expect(result.denied).not.toContain("Skill");
+  });
+
+  it("withholds the skill tool a lane refuses where the profile granted it", () => {
+    const result = grant({
+      allowedTools: ["Read", "Skill"],
+      unattendedApprovals: true,
+      lane: { browser: null, skills: false },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).toEqual(["Read"]);
+    expect(result.withheld).toEqual([
+      { tool: "Skill", reason: "the lane withholds skills" },
+    ]);
+  });
+
+  it("does not buy filesystem scope for a lane-granted skill tool", () => {
+    // A skill reads instruction files on this machine; a profile with no
+    // filesystem access still refuses that, and a lane cannot widen it.
+    const result = grant({
+      allowedTools: ["Read", "Skill"],
+      filesystemScope: "none",
+      lane: { browser: null, skills: true },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).not.toContain("Skill");
+    expect(result.granted).not.toContain("Read");
+  });
+
+  it("does not overrule the profile's own denial of a lane-granted tool", () => {
+    const result = grant({
+      allowedTools: ["Read"],
+      deniedTools: ["WebFetch"],
+      networkAccess: false,
+      lane: { browser: true, skills: null },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).not.toContain("WebFetch");
+    expect(result.denied).toContain("WebFetch");
+  });
+
+  it("keeps the profile's answer when the lane inherits both", () => {
+    const result = grant({
+      allowedTools: ["Read", "WebFetch"],
+      lane: { browser: null, skills: null },
+      laneTools: LANE_TOOLS,
+    });
+
+    expect(result.granted).toEqual(["Read", "WebFetch"]);
+    expect(result.withheld).toEqual([]);
+  });
+});

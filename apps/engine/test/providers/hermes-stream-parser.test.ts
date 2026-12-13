@@ -141,7 +141,7 @@ describe("HermesStreamParser", () => {
   it("carries what the call is doing as one console line", () => {
     const parser = new HermesStreamParser();
     parser.parseLine(init());
-    const long = `cd ~/repos/employment-hero && cat ${"a/very/long/path/".repeat(12)}`;
+    const long = `cd ~/repos/example-project && cat ${"a/very/long/path/".repeat(12)}`;
     const [started] = outputs(
       parser.parseLine(
         line({
@@ -155,7 +155,7 @@ describe("HermesStreamParser", () => {
 
     const detail = (started as unknown as { payload: { detail: string } })
       .payload.detail;
-    expect(detail.startsWith("cd ~/repos/employment-hero && cat a/very")).toBe(
+    expect(detail.startsWith("cd ~/repos/example-project && cat a/very")).toBe(
       true,
     );
     // One console line, so the command is clipped rather than wrapped to a wall.

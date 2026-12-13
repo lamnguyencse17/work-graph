@@ -10,6 +10,7 @@ import {
   Split,
   UserCheck,
 } from "lucide-react";
+import { humanActionLabel, humanActionNote } from "@/lib/human-action";
 
 /**
  * The next lane the engine could not enter on its own, when there is one. Read
@@ -65,6 +66,7 @@ export function NodeCard({
   const active =
     run !== null && !waiting && !failed && run.status !== "completed";
   const advance = advancePending(node, run);
+  const handoff = humanActionNote(node, run);
 
   return (
     <button
@@ -138,6 +140,15 @@ export function NodeCard({
           {run?.status ?? "no run"}
         </span>
       </span>
+      {handoff === null ? null : (
+        <span
+          className="card-handoff"
+          title={`Run ${handoff.run_id} stopped: ${handoff.instruction || "a person is needed"}. Open the task, take the step, then run it again.`}
+        >
+          {humanActionLabel(handoff.kind)}
+          {handoff.host === null ? null : ` · ${handoff.host}`}
+        </span>
+      )}
       {advance === null ? null : (
         <span
           className="card-advance"

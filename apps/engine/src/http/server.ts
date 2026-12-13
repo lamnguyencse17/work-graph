@@ -43,6 +43,12 @@ import { registerChildRoutes } from "./routes/children";
 import { registerNodeRoutes } from "./routes/nodes";
 import { registerTransitionRoutes } from "./routes/transitions";
 import { registerProfileRoutes } from "./routes/profiles";
+import { registerSkillRoutes } from "./routes/skills";
+import {
+  DEFAULT_BROWSER_CDP_URL,
+  registerBrowserRoutes,
+} from "./routes/browser";
+import type { SkillEntry } from "../skills/catalog";
 import { registerArtifactRoutes } from "./routes/artifacts";
 import { registerCommentRoutes } from "./routes/comments";
 import { registerQuestionRoutes } from "./routes/questions";
@@ -83,6 +89,17 @@ export interface BuildServerOptions {
    * provider cannot answer one, and saying so beats a route that always fails.
    */
   readonly questionRunner?: QuestionRunner;
+  /**
+   * The skills installed on this machine, for the lane form to offer. Absent
+   * means the surface reports none, which is honest for a build with no roots.
+   */
+  readonly skills?: () => readonly SkillEntry[];
+  /**
+   * The CDP endpoint of the browser a run drives. A human hand-off opens the
+   * page there, so the session a person creates is the one the next run sees.
+   * `null` disables the hand-off's button rather than pointing it elsewhere.
+   */
+  readonly browserCdpUrl?: string | null;
   readonly logger?: FastifyLoggerOptions | false;
 }
 
@@ -674,6 +691,14 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     graph,
     database,
     platforms: options.platforms,
+  });
+
+  registerSkillRoutes(app, { skills: options.skills ?? (() => []) });
+  registerBrowserRoutes(app, {
+    cdpUrl:
+      options.browserCdpUrl === undefined
+        ? DEFAULT_BROWSER_CDP_URL
+        : options.browserCdpUrl,
   });
 
   app.patch("/api/stages/:id", async (request) => {

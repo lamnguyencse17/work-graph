@@ -62,6 +62,15 @@ function clipSummary(summary: string): string {
   return `${cut}${CLIP_NOTE}`;
 }
 
+/**
+ * `--skills` takes a comma-separated list; an empty string is not "no skills
+ * named", it is an argument the CLI would have to interpret, so nothing is sent.
+ */
+function namedSkillArguments(skills: string): string[] {
+  const value = skills.trim();
+  return value === "" ? [] : ["--skills", value];
+}
+
 export interface HermesProviderOptions {
   readonly binary: string;
   readonly profile: HermesProfileSnapshot;
@@ -77,6 +86,12 @@ export interface HermesProviderOptions {
    * exists because an empty list on a run would be a grant nobody chose.
    */
   readonly allowNoToolsets?: boolean;
+  /**
+   * The skills this lane preloads, comma separated. Read when argv is built like
+   * everything else, so a lane that changed since the run was queued is read at
+   * execution. Empty means the toolset is the grant, not a named preload.
+   */
+  readonly skills?: () => string;
   readonly maxTurns: number;
   readonly runBudgetSeconds: number;
   readonly rawRoot: string;
@@ -125,6 +140,7 @@ export class HermesProvider implements RunProvider {
   private readonly binary: string;
   private readonly profile: HermesProfileSnapshot;
   private readonly toolsets: () => string;
+  private readonly skills: () => string;
   private readonly allowNoToolsets: boolean;
   private readonly maxTurns: number;
   private readonly runBudgetSeconds: number;
@@ -162,6 +178,7 @@ export class HermesProvider implements RunProvider {
     };
     this.profile = options.profile;
     this.toolsets = options.toolsets;
+    this.skills = options.skills ?? (() => "");
     this.allowNoToolsets = options.allowNoToolsets === true;
     this.maxTurns = options.maxTurns;
     this.runBudgetSeconds = options.runBudgetSeconds;
@@ -256,6 +273,13 @@ export class HermesProvider implements RunProvider {
       ...effortArguments("hermes", this.effort()),
       "--toolsets",
       this.resolvedToolsets(),
+      // Named skills are a launch argument: a resumed session keeps the policy it
+      // was launched under, so preloading is only sent when this run starts its
+      // own session. A lane that names skills still gets the `skills` toolset
+      // from the grant, which is what lets it list and read them.
+      ...(run.provider_session_id === null
+        ? namedSkillArguments(this.skills())
+        : []),
       // A resumed session keeps the policy it was launched under and Hermes
       // refuses a launch argument that differs, so the turn budget is only sent
       // when this run starts its own session. The timer below still bounds every

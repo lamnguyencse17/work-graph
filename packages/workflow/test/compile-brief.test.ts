@@ -688,6 +688,31 @@ describe("requests written after the card was scoped", () => {
   });
 });
 
+describe("the human hand-off", () => {
+  it("names the kinds and the marker for every run", () => {
+    const text = compileWorkflowBrief(makeInput()).text;
+
+    expect(text).toContain("## Human hand-offs");
+    expect(text).toContain(
+      "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
+    );
+    expect(text).toContain(
+      "login, mfa, captcha, consent, payment, upload, other",
+    );
+    // The prohibition is the point: a typed password or a solved challenge would
+    // be a credential or a policy breach in a transcript.
+    expect(text).toContain("never solve or bypass a CAPTCHA");
+    // A run with no browser is not promised that a page opens for the person.
+    expect(text).not.toContain("opened for the person in the browser");
+  });
+
+  it("promises the page opens only for a run that can reach one", () => {
+    const text = compileWorkflowBrief(makeInput({ browser_access: true })).text;
+
+    expect(text).toContain("opened for the person in the browser you used");
+  });
+});
+
 describe("the decomposition grant", () => {
   const card = (override: boolean | null) =>
     ({ allow_decompose_override: override }) as Pick<

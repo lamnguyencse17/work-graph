@@ -60,6 +60,7 @@ export const eventTypeSchema = z.enum([
   "node.invalidated",
   "node.reopened",
   "node.deleted",
+  "node.human_required",
   "edge.created",
   "edge.removed",
   "policy.versioned",
@@ -125,6 +126,8 @@ export const EVENT_SCOPE: Record<EventType, EventScope> = {
   "node.invalidated": "node",
   "node.reopened": "node",
   "node.deleted": "node",
+  // The run stopped at a step only a person can take, and the card holds it.
+  "node.human_required": "node",
   "edge.created": "board",
   "edge.removed": "board",
   "policy.versioned": "board",
@@ -262,6 +265,28 @@ export const nodeDeletedEventPayloadSchema = z.object({
   reason: z.string().refine((reason) => reason.trim().length > 0, {
     message: "must not be blank",
   }),
+});
+
+/**
+ * A run stopped at a step only a person can take, and named it. The URL is a
+ * display value: the card renders it as text and the browser route accepts only
+ * http(s), so nothing that reads this payload fetches it. The instruction is the
+ * model's sentence, shown as text and bounded by the parser.
+ */
+export const nodeHumanRequiredEventPayloadSchema = z.object({
+  run_id: z.number().int().positive(),
+  kind: z.enum([
+    "login",
+    "mfa",
+    "captcha",
+    "consent",
+    "payment",
+    "upload",
+    "other",
+  ]),
+  url: z.string().min(1).max(2048).nullable(),
+  host: z.string().min(1).max(255).nullable(),
+  instruction: z.string().max(300),
 });
 
 export const invalidatedEventPayloadSchema = z.object({
@@ -436,6 +461,7 @@ export const EVENT_PAYLOAD_SCHEMA: Record<EventType, z.ZodType | null> = {
   "node.invalidated": invalidatedEventPayloadSchema,
   "node.reopened": null,
   "node.deleted": nodeDeletedEventPayloadSchema,
+  "node.human_required": nodeHumanRequiredEventPayloadSchema,
   "edge.created": edgeEventPayloadSchema,
   "edge.removed": edgeEventPayloadSchema,
   "policy.versioned": null,

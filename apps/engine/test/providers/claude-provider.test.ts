@@ -1008,7 +1008,7 @@ describe("ClaudeProvider", () => {
     // the first run is waiting on.
     const setup = fixture("ask", {
       capabilities: { ...CLAUDE_CAPABILITIES, permission_prompts: true },
-      runBudgetSeconds: 2,
+      runBudgetSeconds: 20,
     });
     const controller = new AbortController();
     const first = setup.provider.execute({

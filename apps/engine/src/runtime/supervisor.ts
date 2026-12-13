@@ -33,6 +33,11 @@ import type { CommentRepository } from "../comments/repository";
 import type { DatabaseHandle } from "../db/client";
 import { EventBroker } from "../events";
 import { registerRunArtifacts } from "./artifacts";
+import {
+  parseHumanAction,
+  stripHumanMarker,
+  type HumanActionRequired,
+} from "./human-action";
 import { foldUsage } from "./usage";
 import { GraphRepository } from "../graph/repository";
 import { RunQueueRepository } from "../runtime/queue";
@@ -1611,6 +1616,15 @@ export class RunSupervisor {
     try {
       const current = this.runs.getRun(item.runId);
       if (current === null) return;
+      // A run that reached a step only a person can take ends its turn with a
+      // marker naming the step. That is not the deliverable, so the marker is
+      // stripped from what the thread quotes, and the card carries the hand-off.
+      const handoff = parseHumanAction(summary);
+      const answer =
+        handoff === null
+          ? (summary ?? "Run completed.")
+          : stripHumanMarker(summary ?? "") ||
+            `Run ${current.id} stopped at a step a person has to take; the card holds the hand-off.`;
       // Before settlement, because a transition is recorded against a live run:
       // the provider has answered, and the card's move belongs to that answer. A
       // follow-up first goes back to the lane it was started from, so the move that
@@ -1623,7 +1637,7 @@ export class RunSupervisor {
         endedAt: this.clock(),
         exitReason: "Completed.",
         error: null,
-        payload: { summary: summary ?? "Run completed." },
+        payload: { summary: answer },
       });
       if (write !== null) {
         this.eventBroker.publish(write.event);
@@ -1632,11 +1646,47 @@ export class RunSupervisor {
         }
         // After the completion is durable: nothing about review planning may
         // roll back a run whose work is already finished.
+        if (handoff !== null)
+          this.noteHumanAction(write.run, restored, handoff);
         await this.recordArtifacts(item, write.run);
         this.settleReview(write.run, restored);
       }
     } finally {
       this.endSettlement(item);
+    }
+  }
+
+  /**
+   * The human hand-off, recorded on the card rather than on the run: it is a
+   * fact about what the person does next, and a new run makes it stale by
+   * naming a different run id. The event is what tells an open board to redraw;
+   * the note is what survives a reload.
+   */
+  private noteHumanAction(
+    run: Run,
+    node: WorkNode,
+    handoff: HumanActionRequired,
+  ): void {
+    const note = {
+      run_id: run.id,
+      kind: handoff.kind,
+      url: handoff.url,
+      host: handoff.host,
+      instruction: handoff.instruction,
+    };
+    try {
+      this.database.transaction(() => {
+        this.graph.updateWorkNode(node.id, {
+          metadata: { ...(node.metadata ?? {}), human_required: note },
+          updated_at: this.clock(),
+        });
+        const event = this.appendEvent(run, node, "node.human_required", note);
+        if (event !== null) this.eventBroker.publish(event);
+      });
+    } catch (error) {
+      // Bookkeeping only: the run's answer is already durable, and a card that
+      // could not be annotated is still a finished run.
+      this.reportError("human_required", error, run.id);
     }
   }
 

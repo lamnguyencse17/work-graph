@@ -13,6 +13,7 @@ import type { StageNode } from "@work-graph/contracts";
 
 const mocks = vi.hoisted(() => ({
   updateStage: vi.fn(),
+  listSkills: vi.fn(),
 }));
 
 vi.mock("../src/components/board-context", () => ({
@@ -20,6 +21,10 @@ vi.mock("../src/components/board-context", () => ({
     profiles: [],
     updateStage: mocks.updateStage,
   }),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: { listSkills: mocks.listSkills },
 }));
 
 import {
@@ -56,6 +61,10 @@ const stage = {
       executor_override: null,
       wip_limit: null,
       runtime_controlled: false,
+      allow_decompose: null,
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,
@@ -78,6 +87,12 @@ const stage = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.updateStage.mockResolvedValue(undefined);
+  mocks.listSkills.mockResolvedValue({
+    skills: [
+      { name: "humanizer", description: "Cut AI tells.", source: "hermes" },
+      { name: "code-review", description: "Review a diff.", source: "claude" },
+    ],
+  });
 });
 
 afterEach(() => {
@@ -144,6 +159,84 @@ describe("StageSettingsDialog", () => {
         stage.id,
         expect.objectContaining({
           policy: expect.objectContaining({ allow_decompose: null }),
+        }),
+      ),
+    );
+  });
+
+  it("crawls the skills into a selection and saves the one ticked", async () => {
+    // The list is the engine's crawl, not a text box: a person picks a skill this
+    // machine actually has.
+    render(<StageSettingsDialog stage={stage} onClose={vi.fn()} />);
+
+    const humanizer = await screen.findByRole("checkbox", {
+      name: /humanizer/,
+    });
+    fireEvent.click(humanizer);
+    fireEvent.change(screen.getByLabelText("Skill access"), {
+      target: { value: "allow" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save stage" }));
+
+    await waitFor(() =>
+      expect(mocks.updateStage).toHaveBeenCalledWith(
+        stage.id,
+        expect.objectContaining({
+          policy: expect.objectContaining({
+            allow_skills: true,
+            allowed_skills: ["humanizer"],
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("grants browser access to a lane", async () => {
+    render(<StageSettingsDialog stage={stage} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Browser access"), {
+      target: { value: "allow" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save stage" }));
+
+    await waitFor(() =>
+      expect(mocks.updateStage).toHaveBeenCalledWith(
+        stage.id,
+        expect.objectContaining({
+          policy: expect.objectContaining({ allow_browser: true }),
+        }),
+      ),
+    );
+  });
+
+  it("names no skill when the lane refuses skills", async () => {
+    const withSkills = {
+      ...stage,
+      stage: {
+        ...stage.stage,
+        policy: {
+          ...stage.stage.policy,
+          allowed_skills: ["humanizer"],
+        },
+      },
+    } as StageNode;
+
+    render(<StageSettingsDialog stage={withSkills} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Skill access"), {
+      target: { value: "deny" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save stage" }));
+
+    // The contract refuses a selection beside `allow_skills: false`; the form
+    // clears it instead of writing a pair the engine would reject.
+    await waitFor(() =>
+      expect(mocks.updateStage).toHaveBeenCalledWith(
+        stage.id,
+        expect.objectContaining({
+          policy: expect.objectContaining({
+            allow_skills: false,
+            allowed_skills: [],
+          }),
         }),
       ),
     );

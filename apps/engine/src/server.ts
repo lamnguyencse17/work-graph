@@ -30,6 +30,8 @@ import {
   createHermesProviderFactory,
   type HermesRuntimeConfig,
 } from "./providers/hermes/factory";
+import { createSkillCatalog, type SkillRoot } from "./skills/catalog";
+import { DEFAULT_BROWSER_CDP_URL } from "./http/routes/browser";
 
 export const DEFAULT_ENGINE_HOST = "127.0.0.1";
 const DEFAULT_ENGINE_PORT = 4317;
@@ -44,6 +46,17 @@ export interface EngineConfig {
   readonly workspaceRoot: string;
   readonly hermes?: HermesRuntimeConfig;
   readonly claude?: ClaudeRuntimeConfig;
+  /**
+   * Where this install keeps its skills, when the defaults are not the answer.
+   * The lane form offers what the crawl finds, so a test can point it at a
+   * temporary tree.
+   */
+  readonly skillRoots?: readonly SkillRoot[];
+  /**
+   * The CDP endpoint of the browser a run drives. A human hand-off opens the
+   * page there, so the session a person creates is the one the next run reads.
+   */
+  readonly browserCdpUrl?: string | null;
 }
 
 export interface RunningEngineServer {
@@ -218,7 +231,8 @@ export function loadEngineConfig(
           hermes: {
             binary: env.WORK_GRAPH_HERMES_BINARY ?? "hermes",
             profile: env.WORK_GRAPH_HERMES_PROFILE ?? "default",
-            toolsets: env.WORK_GRAPH_HERMES_TOOLSETS ?? "file",
+            toolsets:
+              env.WORK_GRAPH_HERMES_TOOLSETS ?? "file,web,browser,skills",
             maxTurns: hermesMaxTurns,
             runBudgetSeconds: hermesRunBudgetSeconds,
             rawRoot: resolve(
@@ -295,6 +309,9 @@ export async function startEngineServer(
     commands: new RunCommandRepository(database),
     runs,
   });
+  // The skills installed on this machine: read from disk for the lane form, and
+  // read again per run so a named skill is only sent when this install has it.
+  const skillCatalog = createSkillCatalog(config.skillRoots);
   let supervisor: RunSupervisor | undefined;
   let app: FastifyInstance | undefined;
 
@@ -323,6 +340,15 @@ export async function startEngineServer(
           ? {}
           : { claudeBinary: config.claude.binary }),
       },
+      // Crawled once per five seconds: the lane form reads it when it opens, and
+      // every run reads it to keep only names this install actually has.
+      skills: skillCatalog,
+      // Where a human hand-off opens the page: the browser a run itself
+      // drives, so the session the person creates is the one the next run reads.
+      browserCdpUrl:
+        config.browserCdpUrl === undefined
+          ? DEFAULT_BROWSER_CDP_URL
+          : config.browserCdpUrl,
     });
     // Composed once: each factory answers only for its own platform and returns
     // null otherwise, so a Claude node never gets a Hermes provider. Building them
@@ -330,7 +356,10 @@ export async function startEngineServer(
     const hermesFactory =
       config.hermes === undefined
         ? null
-        : createHermesProviderFactory({ graph, runs, comments }, config.hermes);
+        : createHermesProviderFactory(
+            { graph, runs, comments, skills: skillCatalog },
+            config.hermes,
+          );
     const claudeFactory =
       config.claude === undefined
         ? null

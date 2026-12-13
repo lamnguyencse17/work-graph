@@ -65,7 +65,7 @@ Hermes execution is disabled unless `WORK_GRAPH_HERMES_ENABLED=1`.
 | -------------------------------------- | --------------------------- | -------------------------------------------------- |
 | `WORK_GRAPH_HERMES_BINARY`             | `hermes`                    | Executable used for discovery and runs             |
 | `WORK_GRAPH_HERMES_PROFILE`            | `default`                   | Hermes profile name                                |
-| `WORK_GRAPH_HERMES_TOOLSETS`           | `file`                      | The ceiling: toolsets the profile may narrow to    |
+| `WORK_GRAPH_HERMES_TOOLSETS`           | `file,web,browser,skills`   | The ceiling: toolsets the profile may narrow to    |
 | `WORK_GRAPH_HERMES_MAX_TURNS`          | `10`                        | Positive per-run turn cap                          |
 | `WORK_GRAPH_HERMES_RUN_BUDGET_SECONDS` | `300`                       | Positive wall-clock cap, at most 2,147,483 seconds |
 | `WORK_GRAPH_HERMES_RAW_ROOT`           | `<data-root>/provider-runs` | Local raw-output root outside run workspaces       |
@@ -74,10 +74,12 @@ Raw files live at `<raw-root>/<run-id>/brief.txt` and `stream.jsonl`, with priva
 
 `--in` scopes Hermes session lookup and working directory; it is not an operating-system sandbox.
 
-`--toolsets` is derived from the run's executor profile inside the operator's ceiling (`WORK_GRAPH_HERMES_TOOLSETS`). Hermes exposes groups rather than per-tool flags, so the derivation takes the narrowest argv that carries the grant: `file` for file tools, `web` for network tools, `terminal` for command tools, `delegation` for spawning tools, `todo` for planning tools. Two consequences are stated rather than hidden:
+`--toolsets` is derived from the run's executor profile inside the operator's ceiling (`WORK_GRAPH_HERMES_TOOLSETS`). Hermes exposes groups rather than per-tool flags, so the derivation takes the narrowest argv that carries the grant: `file` for file tools, `web` for network tools, `browser` for browser automation, `skills` for skill listing and viewing, `terminal` for command tools, `delegation` for spawning tools, `todo` for planning tools. Two consequences are stated rather than hidden:
 
 - a group is wider than a per-tool grant — a profile allowing only `Read` gets `file`, which also carries writes. The profile's denial still reaches the brief, which withholds `Write`; the group is the CLI's granularity, not the profile's.
 - a profile that needs a group the engine was not started with is refused with `invalid_provider_configuration` naming the group, because running with the ceiling alone would leave a granted capability unreachable. A missing `todo` is not a refusal: planning tools reach nothing.
+
+A run's lane adds its own grant. `allow_browser` on the column makes `browser` reachable even where the profile grants no network, and `allow_skills` makes `skills` reachable even where the profile withholds spawn tools; `false` on either withholds the group the profile would have offered, and the profile's own `denied_tools` still wins. `allowed_skills` becomes `--skills <names>` — the CLI's preload list — resolved against the engine's skill crawl so a name this install does not have for Hermes is left out rather than handed to the CLI; the list is only sent when the run starts its own session, because a resumed session keeps the policy it was launched under. The compiled brief names the preloaded skills beside the allowed tools.
 
 The run's executor profile does reach the child in the two places the engine controls. The grant is resolved from that profile's `tool_permissions` — allowed and denied tools, filesystem scope, network access, with a denial of the bare tool covering its parameterised forms — and the compiled brief carries the resulting allow list, the deny list, and each withheld tool with its reason. A profile that allows `Read`, denies `Bash`, or grants no network therefore produces a brief that states exactly that instead of repeating the toolset string. Command tools are judged by scope and network only: Hermes answers approval prompts inside the operator's own profile, and the engine has no approval path of its own to gate on.
 

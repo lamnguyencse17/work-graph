@@ -213,6 +213,11 @@ export function createDefaultColumns(
       // A new board starts with decomposition off on every column: a card earns
       // the right to fan out, and the tick is the grant.
       allow_decompose: spec.allowDecompose ?? null,
+      // Browser and skill access start at the executor profile's own answer; a
+      // lane grants them when its work needs them.
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,

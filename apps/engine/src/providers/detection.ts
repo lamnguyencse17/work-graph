@@ -66,6 +66,12 @@ export interface PlatformDetectionOptions {
   readonly hermesBinary?: string;
   readonly claudeBinary?: string;
   readonly runHermesCommand?: HermesCommandRunner;
+  /**
+   * Bound on one CLI probe. The production default is short by design; a test
+   * on a busy host passes a wider window so a slow spawn is not read as a
+   * missing binary.
+   */
+  readonly commandTimeoutMs?: number;
 }
 
 export interface PlatformsResponse {
@@ -106,12 +112,12 @@ function readJson(path: string): unknown {
  * Runs one probe with a hard five-second bound. A missing, unexecutable, or
  * over-budget binary answers "nothing" rather than failing the whole call.
  */
-function createProbe(binary: string) {
+function createProbe(binary: string, timeoutMs = COMMAND_TIMEOUT_MS) {
   return async (args: string[]): Promise<HermesCommandResult> => {
     try {
       const result = await execFileAsync(binary, args, {
         encoding: "utf8",
-        timeout: COMMAND_TIMEOUT_MS,
+        timeout: timeoutMs,
         maxBuffer: COMMAND_OUTPUT_LIMIT,
         shell: false,
       });
@@ -247,7 +253,9 @@ async function detectHermes(
   options: PlatformDetectionOptions,
 ): Promise<DetectedPlatform> {
   const binary = resolveBinaryPath(binaryName, lookupOptions(home, options));
-  const run = options.runHermesCommand ?? createProbe(binary.path);
+  const run =
+    options.runHermesCommand ??
+    createProbe(binary.path, options.commandTimeoutMs);
   // A binary that was not found is reported as such: spawning a bare name would
   // search this process's PATH for a CLI the person does not have.
   const models =
@@ -284,12 +292,15 @@ function documentedClaudeModels(): DetectedModel[] {
  * be read, or names none of them, the documented list is the answer rather than
  * an empty picker.
  */
-async function claudeModels(binary: {
-  readonly path: string;
-  readonly source: BinarySource;
-}): Promise<DetectedModel[]> {
+async function claudeModels(
+  binary: {
+    readonly path: string;
+    readonly source: BinarySource;
+  },
+  timeoutMs?: number,
+): Promise<DetectedModel[]> {
   if (binary.source === "not_found") return documentedClaudeModels();
-  const help = await createProbe(binary.path)(["--help"]);
+  const help = await createProbe(binary.path, timeoutMs)(["--help"]);
   if (help.exitCode !== 0 || help.stdout.trim() === "") {
     return documentedClaudeModels();
   }
@@ -313,7 +324,7 @@ async function detectClaude(
   return {
     platform: "claude",
     binary: { path: binary.path, source: binary.source },
-    models: collect(await claudeModels(binary)),
+    models: collect(await claudeModels(binary, options.commandTimeoutMs)),
     effort_levels: effortLevelsFor("claude"),
   };
 }

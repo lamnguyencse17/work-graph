@@ -16,6 +16,7 @@ import { NodeArtifactsPanel } from "./node-artifacts-panel";
 import { NodeOutputPanel } from "./node-output-panel";
 import { NodeThreadPanel } from "./node-thread-panel";
 import { ErrorList } from "./error-list";
+import { HumanActionNotice } from "./human-action-notice";
 import { StageOverrideFields } from "./stage-override-fields";
 import type { UpdateNodeInput } from "@/lib/types";
 import { api, type ExecutorResolution } from "@/lib/api";
@@ -400,6 +401,7 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
               {executorChangeNote}
             </p>
           )}
+          <HumanActionNotice node={node} run={shownRun} />
           <section className="run-launch" aria-labelledby={runHeadingId}>
             <div className="inspector-section-title" id={runHeadingId}>
               Run
@@ -531,8 +533,8 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
                   <option value="inherit">
                     Inherit from {stage.title} (
                     {(stage.stage.policy.allow_decompose ??
-                      board.graph?.board?.allow_decompose ??
-                      false)
+                    board.graph?.board?.allow_decompose ??
+                    false)
                       ? "allowed"
                       : "forbidden"}
                     )
