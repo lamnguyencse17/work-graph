@@ -26,6 +26,7 @@ import {
   type ValidateTransitionInput,
 } from "../src/validate-transition";
 import type { WorkflowBoard } from "../src/resolution";
+import * as ids from "./support/ids";
 
 const TIMESTAMP = "2026-11-29T10:00:00.000Z";
 const ENDED_AT = "2026-11-29T10:05:00.000Z";
@@ -351,7 +352,7 @@ describe("validateTransition", () => {
             proposed_state: "review",
             summary: "Missing run id.",
           },
-          node: makeNode({ id: "n_other" }),
+          node: makeNode({ id: ids.nodeId("n_other") }),
         }),
       );
 
@@ -412,7 +413,7 @@ describe("validateTransition", () => {
 
     it("rejects a run owned by another node", () => {
       const result = validateTransition(
-        makeInput({ run: makeRun({ node_id: "n_other" }) }),
+        makeInput({ run: makeRun({ node_id: ids.nodeId("n_other") }) }),
       );
 
       expectOnlyIssue(
@@ -503,7 +504,7 @@ describe("validateTransition", () => {
 
     it("rejects a node outside the board", () => {
       const result = validateTransition(
-        makeInput({ node: makeNode({ board_id: "b_other" }) }),
+        makeInput({ node: makeNode({ board_id: ids.boardId("b_other") }) }),
       );
 
       expectOnlyIssue(
@@ -521,7 +522,7 @@ describe("validateTransition", () => {
             "c_review",
             "review",
             {},
-            { board_id: "b_other" },
+            { board_id: ids.boardId("b_other") },
           ),
         }),
       );
@@ -551,7 +552,7 @@ describe("validateTransition", () => {
 
     it("rejects a stale node column", () => {
       const result = validateTransition(
-        makeInput({ node: makeNode({ stage_node_id: "c_todo" }) }),
+        makeInput({ node: makeNode({ stage_node_id: ids.stageId("c_todo") }) }),
       );
 
       expectOnlyIssue(
@@ -769,14 +770,14 @@ describe("validateTransition", () => {
       const node = makeNode();
       const run = makeRun({ status: "running" });
       const graph = makeGraph(node, currentColumn, targetColumn, run, {
-        nodes: [node, makeNode({ id: "n_parent" })],
+        nodes: [node, makeNode({ id: ids.nodeId("n_parent") })],
         runs: [],
         edges: [
           {
             id: "e_block",
-            board_id: "b_01",
-            source_node_id: "n_parent",
-            target_node_id: "n_01",
+            board_id: ids.boardId("b_01"),
+            source_node_id: ids.nodeId("n_parent"),
+            target_node_id: ids.nodeId("n_01"),
             type: "blocks",
             required: true,
             label: null,
@@ -1320,7 +1321,7 @@ describe("validateTransition", () => {
     it("accepts a reviewer run bound to a different reviewed run", () => {
       const result = validateTransition(
         makeInput({
-          run: makeRun({ role: "reviewer", reviewed_run_id: 41 }),
+          run: makeRun({ role: "reviewer", reviewed_run_id: ids.runId(41) }),
           currentColumn: makeColumn("c_running", "running", {
             allowed_to: ["review"],
             approval_policy: "reviewer_required",
@@ -1482,7 +1483,7 @@ describe("validateTransition", () => {
       const result = validateTransition(
         makeInput({
           proposal: { ...makeProposal(), run_id: "not-a-number" },
-          node: makeNode({ board_id: "b_other" }),
+          node: makeNode({ board_id: ids.boardId("b_other") }),
         }),
       );
 

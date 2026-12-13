@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StageNode, WorkNode } from "@work-graph/contracts";
 import { BoardView, scrollEdges } from "../src/components/board-view";
 import type { BoardGraph } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   selectNode: vi.fn(),
@@ -52,7 +53,7 @@ vi.mock("@dnd-kit/core", () => ({
 }));
 
 const baseWorkNode = {
-  board_id: "board-1",
+  board_id: ids.boardId("board-1"),
   kind: "work" as const,
   type: "task" as const,
   body: "",
@@ -93,9 +94,9 @@ const workNode = (
   stageNodeId: string | null,
 ): WorkNode => ({
   ...baseWorkNode,
-  id,
+  id: ids.nodeId(id),
   title,
-  stage_node_id: stageNodeId,
+  stage_node_id: stageNodeId === null ? null : ids.stageId(stageNodeId),
   workflow_state: stageNodeId === null ? "interstitial" : "todo",
 });
 
@@ -107,7 +108,7 @@ const stageNode = (
 ): StageNode =>
   ({
     id,
-    board_id: "board-1",
+    board_id: ids.boardId("board-1"),
     kind: "stage",
     type: "stage",
     title,
@@ -152,7 +153,7 @@ const stageNode = (
 
 const graph: BoardGraph = {
   board: {
-    id: "board-1",
+    id: ids.boardId("board-1"),
     name: "Test board",
     goal: "",
     default_executor_profile_id: null,

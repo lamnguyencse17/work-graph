@@ -25,6 +25,7 @@ import {
 import { stageNodeFromColumn } from "../src/graph/board-templates";
 import { GraphRepository } from "../src/graph/repository";
 import type { BoardRecord } from "../src/types";
+import * as ids from "./support/ids";
 
 const T0 = "2026-11-29T00:00:00.000Z";
 const T1 = "2026-11-29T01:00:00.000Z";
@@ -53,7 +54,7 @@ function handle(): DatabaseHandle {
 
 function makeBoard(overrides: Partial<BoardRecord> = {}): BoardRecord {
   return {
-    id: "b_01",
+    id: ids.boardId("b_01"),
     name: "Board",
     goal: "Ship the graph core",
     default_executor_profile_id: null,
@@ -272,7 +273,7 @@ describe("GraphRepository boards", () => {
   it("creates, reads, and lists boards in deterministic order", () => {
     const first = makeBoard();
     const second = makeBoard({
-      id: "b_02",
+      id: ids.boardId("b_02"),
       name: "Second",
       created_at: T1,
       updated_at: T1,
@@ -534,7 +535,7 @@ describe("GraphRepository canonical stage nodes", () => {
 
   it("rejects a stage board change without mutating the stage", () => {
     const board = makeBoard();
-    const otherBoard = makeBoard({ id: "b_02" });
+    const otherBoard = makeBoard({ id: ids.boardId("b_02") });
     repository.createBoard(board);
     repository.createBoard(otherBoard);
     const stage = makeStageNode(board.id);
@@ -697,7 +698,7 @@ describe("GraphRepository canonical work nodes", () => {
 
   it("rejects a stage reference from another board", () => {
     const board = makeBoard();
-    const otherBoard = makeBoard({ id: "b_02" });
+    const otherBoard = makeBoard({ id: ids.boardId("b_02") });
     repository.createBoard(board);
     repository.createBoard(otherBoard);
     const otherStage = makeStageNode(otherBoard.id, 0, { id: "s_other" });
@@ -756,7 +757,7 @@ describe("GraphRepository DTO adapters", () => {
     });
 
     const moved = repository.updateWorkNode("n_keep", {
-      stage_node_id: done.id,
+      stage_node_id: ids.stageId(done.id),
       order: 0,
     });
     expect(moved).toMatchObject({ stage_node_id: done.id, order: 0 });
@@ -776,13 +777,18 @@ describe("GraphRepository DTO adapters", () => {
 
     // A stage on another board is a refused write, and the row it targeted must be
     // exactly as it was afterwards.
-    const otherBoard = makeBoard({ id: "b_02", name: "Other board" });
+    const otherBoard = makeBoard({
+      id: ids.boardId("b_02"),
+      name: "Other board",
+    });
     repository.createBoard(otherBoard);
     const foreign = makeStageNode(otherBoard.id, 0, { id: "s_foreign" });
     repository.createStageNode(foreign);
 
     expect(() =>
-      repository.updateWorkNode("n_raw", { stage_node_id: foreign.id }),
+      repository.updateWorkNode("n_raw", {
+        stage_node_id: ids.stageId(foreign.id),
+      }),
     ).toThrow(/board/);
     expect(
       handle()
@@ -843,7 +849,7 @@ describe("GraphRepository DTO adapters", () => {
     expect(repository.getNode(node.id)).toMatchObject({
       stage_node_id: ready.id,
     });
-    repository.updateWorkNode(node.id, { stage_node_id: done.id });
+    repository.updateWorkNode(node.id, { stage_node_id: ids.stageId(done.id) });
     expect(repository.getNode(node.id)).toMatchObject({
       stage_node_id: done.id,
     });
@@ -931,7 +937,7 @@ describe("GraphRepository edges", () => {
     );
     expect(repository.listEdges(board.id)).toEqual([]);
 
-    const otherBoard = makeBoard({ id: "b_02" });
+    const otherBoard = makeBoard({ id: ids.boardId("b_02") });
     repository.createBoard(otherBoard);
     const otherColumn = makeColumn(otherBoard.id);
     createStage(otherColumn);
@@ -1016,7 +1022,7 @@ describe("GraphRepository graph snapshots", () => {
     const edge = makeEdge(board.id, first.id, second.id, "e_01");
     repository.createEdge(edge);
 
-    const otherBoard = makeBoard({ id: "b_02" });
+    const otherBoard = makeBoard({ id: ids.boardId("b_02") });
     repository.createBoard(otherBoard);
     const otherColumn = makeColumn(otherBoard.id);
     createStage(otherColumn);
@@ -1163,7 +1169,7 @@ describe("GraphRepository graph snapshots", () => {
     const { board, column } = createBaseGraph();
     const node = makeNode(board.id, column.id, "n_in_board");
     repository.createWorkNode(node);
-    const otherBoard = makeBoard({ id: "b_02" });
+    const otherBoard = makeBoard({ id: ids.boardId("b_02") });
     repository.createBoard(otherBoard);
     const otherColumn = makeColumn(otherBoard.id);
     createStage(otherColumn);

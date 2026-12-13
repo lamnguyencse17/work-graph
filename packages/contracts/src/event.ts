@@ -6,7 +6,12 @@ import { retryabilitySchema } from "./run";
 import { retryPolicySchema } from "./retry";
 import { runCommandKindSchema, type RunCommand } from "./run-command";
 import {
+  boardIdSchema,
+  eventIdSchema,
   idSchema,
+  interactionIdSchema,
+  nodeIdSchema,
+  runIdSchema,
   intIdSchema,
   platformSchema,
   timestampSchema,
@@ -162,10 +167,10 @@ const SCOPE_REQUIREMENTS: Record<EventScope, readonly ScopedField[]> = {
 
 const eventObjectSchema = z
   .object({
-    id: intIdSchema,
-    board_id: idSchema,
-    node_id: idSchema.nullable().default(null),
-    run_id: intIdSchema.nullable().default(null),
+    id: eventIdSchema,
+    board_id: boardIdSchema,
+    node_id: nodeIdSchema.nullable().default(null),
+    run_id: runIdSchema.nullable().default(null),
     type: eventTypeSchema,
     actor_type: actorTypeSchema,
     /**
@@ -231,7 +236,7 @@ const retryEventPayloadSchema = runEventPayloadSchema.extend({
   attempt: intIdSchema.refine((attempt) => attempt >= 2, {
     message: "must be at least 2",
   }),
-  prior_run_id: intIdSchema,
+  prior_run_id: runIdSchema,
 });
 
 const completedRunEventPayloadSchema = runEventPayloadSchema.extend({
@@ -247,7 +252,7 @@ const failedRunEventPayloadSchema = runEventPayloadSchema.extend({
 
 const reviewerAssignedEventPayloadSchema = z.object({
   reviewer_profile_id: idSchema,
-  reviewed_run_id: intIdSchema,
+  reviewed_run_id: runIdSchema,
 });
 
 /**
@@ -290,26 +295,26 @@ export const nodeHumanRequiredEventPayloadSchema = z.object({
 });
 
 export const invalidatedEventPayloadSchema = z.object({
-  ancestor_node_id: idSchema,
+  ancestor_node_id: nodeIdSchema,
   reason: z.string().refine((reason) => reason.trim().length > 0, {
     message: "must not be blank",
   }),
 });
 
 const interactionEventPayloadSchema = z.object({
-  interaction_id: idSchema,
+  interaction_id: interactionIdSchema,
 });
 
 const edgeEventPayloadSchema = z.object({
   edge_id: idSchema,
-  source_node_id: idSchema,
-  target_node_id: idSchema,
+  source_node_id: nodeIdSchema,
+  target_node_id: nodeIdSchema,
   type: edgeTypeSchema,
 });
 
 const artifactCreatedEventPayloadSchema = z.object({
   artifact_id: idSchema,
-  node_id: idSchema,
+  node_id: nodeIdSchema,
   run_id: intIdSchema,
 });
 

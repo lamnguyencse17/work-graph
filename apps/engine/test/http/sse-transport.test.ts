@@ -5,11 +5,12 @@ import {
   formatHeartbeat,
   SseSubscriberQueue,
 } from "../../src/http/sse-transport";
+import * as ids from "../support/ids";
 
 function makeEvent(id: number): Event {
   return {
-    id,
-    board_id: "b_1",
+    id: ids.eventId(id),
+    board_id: ids.boardId("b_1"),
     node_id: null,
     run_id: null,
     type: "engine.ready",

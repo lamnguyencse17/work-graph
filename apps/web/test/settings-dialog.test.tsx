@@ -16,6 +16,7 @@ import type {
   BoardSummary,
   ProviderProfileSummary,
 } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   updateBoardSettings: vi.fn(),
@@ -43,7 +44,7 @@ import { ApiError } from "../src/lib/api";
 import { SettingsDialog } from "../src/components/settings";
 
 const board: BoardSummary = {
-  id: "board-1",
+  id: ids.boardId("board-1"),
   name: "Release board",
   goal: "Ship the executor configuration.",
   default_executor_profile_id: "pp_hermes",

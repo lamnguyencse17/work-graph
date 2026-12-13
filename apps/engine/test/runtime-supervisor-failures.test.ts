@@ -18,6 +18,7 @@ import type { RunProvider, RunProviderOutput } from "../src/runtime/provider";
 import { RunSupervisor, type SupervisorError } from "../src/runtime/supervisor";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const BOARD_ID = "b_primary";
@@ -146,7 +147,7 @@ function insertNode(id: string, policy: RetryPolicy = DEFAULT_POLICY): void {
 
 function runInput(nodeId = NODE_ID): CreateRunInput {
   return {
-    node_id: nodeId,
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,
@@ -176,7 +177,7 @@ function runInput(nodeId = NODE_ID): CreateRunInput {
 function createRun(nodeId = NODE_ID, policy: RetryPolicy = DEFAULT_POLICY) {
   const run = runs.createRun(runInput(nodeId));
   const event = runs.appendEvent({
-    board_id: BOARD_ID,
+    board_id: ids.boardId(BOARD_ID),
     node_id: run.node_id,
     run_id: run.id,
     type: "run.queued",

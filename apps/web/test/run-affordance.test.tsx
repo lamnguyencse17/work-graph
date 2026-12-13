@@ -21,6 +21,7 @@ import type {
   ProviderProfileSummary,
 } from "../src/lib/types";
 import type { ExecutorResolution } from "../src/lib/api";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   startRun: vi.fn(),
@@ -69,7 +70,7 @@ const retryPolicy: RetryPolicy = {
 };
 
 const board: BoardSummary = {
-  id: "b_1",
+  id: ids.boardId("b_1"),
   name: "Release board",
   goal: "Ship it.",
   default_executor_profile_id: null,
@@ -132,13 +133,13 @@ function stage(
 }
 
 const work: WorkNode = {
-  id: "n_1",
-  board_id: "b_1",
+  id: ids.nodeId("n_1"),
+  board_id: ids.boardId("b_1"),
   kind: "work",
   title: "Review change",
   body: "Verify the change.",
   workflow_state: "running",
-  stage_node_id: "s_1",
+  stage_node_id: ids.stageId("s_1"),
   parent_node_id: null,
   order: 0,
   executor_platform: null,
@@ -493,7 +494,7 @@ describe("the board projection of a started run", () => {
       <NodeCard
         node={{
           ...work,
-          stage_node_id: "s_decision",
+          stage_node_id: ids.stageId("s_decision"),
           metadata: {
             advance_pending: {
               run_id: 42,

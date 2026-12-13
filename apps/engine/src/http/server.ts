@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  boardIdSchema,
   edgeSchema,
   stageNodeSchema,
   type Event,
@@ -418,7 +419,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     const now = new Date().toISOString();
     const board = database.transaction(() => {
       const created = graph.createBoard({
-        id: `b_${randomUUID()}`,
+        id: boardIdSchema.parse(`b_${randomUUID()}`),
         name: input.name,
         goal: input.goal,
         default_executor_profile_id: input.default_executor_profile_id,

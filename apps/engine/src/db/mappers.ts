@@ -1,4 +1,5 @@
 import {
+  boardIdSchema,
   columnSchema,
   edgeSchema,
   eventSchema,
@@ -306,7 +307,7 @@ export function mapProviderProfile(
 
 export function mapBoard(row: typeof boards.$inferSelect): BoardRecord {
   return {
-    id: row.id,
+    id: boardIdSchema.parse(row.id),
     name: row.name,
     goal: row.goal,
     default_executor_profile_id: row.defaultExecutorProfileId,

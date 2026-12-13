@@ -1,6 +1,12 @@
 import { z, type RefinementCtx } from "zod";
 import { jsonRecordSchema } from "./json";
-import { idSchema, intIdSchema, timestampSchema } from "./scalars";
+import {
+  interactionIdSchema,
+  idSchema,
+  intIdSchema,
+  nodeIdSchema,
+  timestampSchema,
+} from "./scalars";
 import { validateNoSecrets } from "./security";
 
 export const interactionTypeSchema = z.enum(["question", "approval", "steer"]);
@@ -74,8 +80,8 @@ function nonBlankTextSchema(message: string) {
 
 /** Fields every interaction carries, whatever its status. */
 const interactionBaseShape = {
-  id: idSchema,
-  node_id: idSchema,
+  id: interactionIdSchema,
+  node_id: nodeIdSchema,
   run_id: intIdSchema,
   request: interactionRequestSchema,
   created_at: timestampSchema,
@@ -178,7 +184,7 @@ function validateStaleReason(
 const approverBindingShape = {
   approver_kind: approverKindSchema,
   approver_run_id: intIdSchema.nullable().default(null),
-  approver_node_id: idSchema.nullable().default(null),
+  approver_node_id: nodeIdSchema.nullable().default(null),
 };
 
 /**

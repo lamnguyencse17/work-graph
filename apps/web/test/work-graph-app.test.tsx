@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StageNode, WorkNode } from "@work-graph/contracts";
 import type { BoardGraph, BoardSummary } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 vi.mock("../src/lib/api", () => ({
   ApiError: class ApiError extends Error {},
@@ -43,7 +44,7 @@ import { api } from "../src/lib/api";
 import { WorkGraphApp } from "../src/components/work-graph-app";
 
 const board: BoardSummary = {
-  id: "board-1",
+  id: ids.boardId("board-1"),
   name: "Test board",
   goal: "",
   default_executor_profile_id: null,
@@ -54,8 +55,8 @@ const board: BoardSummary = {
 };
 
 const interstitial: WorkNode = {
-  id: "n_between",
-  board_id: "board-1",
+  id: ids.nodeId("n_between"),
+  board_id: ids.boardId("board-1"),
   kind: "work",
   title: "Between-stage work",
   body: "Work outside a stage.",

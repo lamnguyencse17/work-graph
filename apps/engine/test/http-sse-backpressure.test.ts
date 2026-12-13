@@ -17,6 +17,7 @@ import { GraphRepository } from "../src/graph/repository";
 import { registerSseRoute } from "../src/http/sse";
 import { formatEventFrame } from "../src/http/sse-transport";
 import { RunRepository } from "../src/runs/repository";
+import * as ids from "./support/ids";
 
 /**
  * Phase 8 backpressure slice for `GET /api/events`.
@@ -151,7 +152,7 @@ type TestPayload = Record<string, string | number | boolean>;
 
 function appendEvent(targetBoardId: string, payload: TestPayload = {}): Event {
   const event = runs.appendEvent({
-    board_id: targetBoardId,
+    board_id: ids.boardId(targetBoardId),
     node_id: null,
     run_id: null,
     type: "engine.ready",
@@ -357,7 +358,7 @@ beforeEach(async () => {
   runs = new RunRepository(database);
   broker = new EventBroker();
   const board = graph.createBoard({
-    id: "b_backpressure",
+    id: ids.boardId("b_backpressure"),
     name: "SSE backpressure",
     goal: "Bound slow consumers.",
     default_executor_profile_id: null,
@@ -464,7 +465,7 @@ describe("SSE slow consumer (B1)", () => {
 
     const frameSize = formatEventFrame(
       runs.appendEvent({
-        board_id: boardId,
+        board_id: ids.boardId(boardId),
         node_id: null,
         run_id: null,
         type: "engine.ready",
@@ -591,7 +592,7 @@ describe("SSE disconnect cleanup (B2)", () => {
     );
 
     const detached = runs.appendEvent({
-      board_id: boardId,
+      board_id: ids.boardId(boardId),
       node_id: null,
       run_id: null,
       type: "engine.ready",
@@ -643,7 +644,7 @@ describe("SSE replay boundaries (B3)", () => {
 
   it("does not replay another board's events when the cursor came from it", async () => {
     const otherBoardId = graph.createBoard({
-      id: "b_other",
+      id: ids.boardId("b_other"),
       name: "Other",
       goal: "Isolate replay.",
       default_executor_profile_id: null,

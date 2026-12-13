@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "@work-graph/contracts";
 import { CONTINUATION_LIMIT, planContinuation } from "../src/runs/continuation";
+import * as ids from "./support/ids";
 
 const CAPABILITIES = {
   transport: "oneshot_stream_json",
@@ -114,13 +115,17 @@ describe("planContinuation", () => {
     // Depth is not the only way to exceed the bound: one expired dialog could
     // otherwise start several runs that each see an empty chain.
     expect(
-      planContinuation({ run: run(), chain: [], children: [run({ id: 2 })] }),
+      planContinuation({
+        run: run(),
+        chain: [],
+        children: [run({ id: ids.runId(2) })],
+      }),
     ).toEqual({ kind: "refused", code: "CONTINUATION_ALREADY_STARTED" });
   });
 
   it("refuses a chain that has reached the continuation bound", () => {
     const chain = Array.from({ length: CONTINUATION_LIMIT }, (_, index) =>
-      run({ id: index + 2 }),
+      run({ id: ids.runId(index + 2) }),
     );
 
     expect(planContinuation({ run: run(), chain })).toEqual({
@@ -133,7 +138,7 @@ describe("planContinuation", () => {
     // The bound limits new sessions, not the ability to continue the one that
     // already exists.
     const chain = Array.from({ length: CONTINUATION_LIMIT }, (_, index) =>
-      run({ id: index + 2 }),
+      run({ id: ids.runId(index + 2) }),
     );
 
     expect(

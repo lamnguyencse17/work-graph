@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkNode } from "@work-graph/contracts";
 import type { BoardGraph, BoardSummary } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 vi.mock("../src/lib/api", () => ({
   ApiError: class ApiError extends Error {},
@@ -29,7 +30,7 @@ import { api } from "../src/lib/api";
 import { BoardProvider, useBoard } from "../src/components/board-context";
 
 const board = (id: string): BoardSummary => ({
-  id,
+  id: ids.boardId(id),
   name: id,
   goal: "",
   default_executor_profile_id: null,

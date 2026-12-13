@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Run, WorkNode } from "@work-graph/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({ nodeOutput: vi.fn() }));
 
@@ -48,7 +49,11 @@ beforeEach(() => {
         },
       },
       {
-        run: run({ id: 9, status: "failed", retry_reason: "provider_failed" }),
+        run: run({
+          id: ids.runId(9),
+          status: "failed",
+          retry_reason: "provider_failed",
+        }),
         stage: { name: "Intake" },
         answer: {
           summary: null,

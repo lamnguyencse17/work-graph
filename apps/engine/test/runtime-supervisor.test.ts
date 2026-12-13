@@ -35,6 +35,7 @@ import { RunCommandRepository } from "../src/runs/commands-repository";
 import { DurableRunCommandService } from "../src/runs/commands-service";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const BOARD_ID = "b_primary";
@@ -435,7 +436,7 @@ function setColumnPolicy(
 
 function runInput(nodeId = NODE_ID): CreateRunInput {
   return {
-    node_id: nodeId,
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,
@@ -517,7 +518,7 @@ function eventTypes(runId: number): string[] {
 function appendQueuedSnapshot(runId: number, policy: RetryPolicy): Event {
   const run = runs.getRun(runId)!;
   const event = runs.appendEvent({
-    board_id: BOARD_ID,
+    board_id: ids.boardId(BOARD_ID),
     node_id: run.node_id,
     run_id: run.id,
     type: "run.queued",
@@ -823,7 +824,7 @@ describe("RunSupervisor", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],
@@ -941,7 +942,7 @@ describe("RunSupervisor", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],
@@ -981,7 +982,7 @@ describe("RunSupervisor", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],
@@ -1032,8 +1033,8 @@ describe("RunSupervisor", () => {
     queue.reclaimExpired(clock.now, 10);
     const reclaimed = runs.getRun(queued.id)!;
     runs.appendEvent({
-      board_id: BOARD_ID,
-      node_id: NODE_ID,
+      board_id: ids.boardId(BOARD_ID),
+      node_id: ids.nodeId(NODE_ID),
       run_id: queued.id,
       type: "run.reclaimed",
       actor_type: "engine",
@@ -1707,7 +1708,7 @@ describe("RunSupervisor", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "running",
-      stage_node_id: "c_running",
+      stage_node_id: ids.stageId("c_running"),
     });
     setColumnPolicy("c_running", {
       allowed_from: ["running"],
@@ -2716,7 +2717,7 @@ describe("review runs", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],

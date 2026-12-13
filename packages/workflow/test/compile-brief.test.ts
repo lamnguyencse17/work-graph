@@ -25,6 +25,7 @@ import type {
   ReviewerResolutionResult,
   WorkflowBoard,
 } from "../src/resolution";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-28T10:00:00.000Z";
 const ENDED_AT = "2026-11-28T11:00:00.000Z";
@@ -228,8 +229,18 @@ function makeGraphSnapshot(
     }),
   ];
   const artifacts: GraphArtifact[] = [
-    { id: "a_upstream", node_id: "n_upstream", run_id: 3, available: true },
-    { id: "a_current", node_id: "n_01", run_id: 6, available: false },
+    {
+      id: "a_upstream",
+      node_id: ids.nodeId("n_upstream"),
+      run_id: ids.runId(3),
+      available: true,
+    },
+    {
+      id: "a_current",
+      node_id: ids.nodeId("n_01"),
+      run_id: ids.runId(6),
+      available: false,
+    },
   ];
   return {
     nodes,
@@ -242,7 +253,7 @@ function makeGraphSnapshot(
     runs: priorRun === null ? [] : [priorRun],
     interactions: [makeInteraction()],
     artifacts,
-    workspaces: [{ id: "w_01", node_id: "n_01", available: true }],
+    workspaces: [{ id: "w_01", node_id: ids.nodeId("n_01"), available: true }],
     executor_resolutions: new Map(),
     reviewer_resolutions: new Map(),
     can_create_workspace: true,
@@ -574,7 +585,12 @@ describe("compileWorkflowBrief", () => {
   it("includes caller-supplied input artifacts, decisions, and approval boundaries", () => {
     const input = makeInput({
       input_artifacts: [
-        { id: "a_extra", node_id: "n_external", run_id: 9, available: true },
+        {
+          id: "a_extra",
+          node_id: ids.nodeId("n_external"),
+          run_id: ids.runId(9),
+          available: true,
+        },
       ],
       prior_decisions: ["Keep the public API backward compatible."],
       approval_boundaries: [
@@ -649,8 +665,8 @@ describe("brief budget", () => {
   function unrelatedDecision(index: number): Interaction {
     return {
       ...makeInteraction(),
-      id: `i_far_${index}`,
-      node_id: "n_far",
+      id: ids.interactionId(`i_far_${index}`),
+      node_id: ids.nodeId("n_far"),
     };
   }
 
@@ -676,8 +692,8 @@ describe("brief budget", () => {
     // otherwise put all of it in front of the model every time.
     const neighborDecision: Interaction = {
       ...makeInteraction(),
-      id: "i_neighbor",
-      node_id: "n_downstream",
+      id: ids.interactionId("i_neighbor"),
+      node_id: ids.nodeId("n_downstream"),
     };
     const text = briefWith([neighborDecision, unrelatedDecision(0)]);
 

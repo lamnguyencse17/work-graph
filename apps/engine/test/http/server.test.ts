@@ -22,6 +22,7 @@ import { DurableRunCommandService } from "../../src/runs/commands-service";
 import { RunRepository } from "../../src/runs/repository";
 import { DEFAULT_ENGINE_HOST, loadEngineConfig } from "../../src/server";
 import { WorkflowMetadataRepository } from "../../src/workflow/repository";
+import * as ids from "../support/ids";
 
 const LOCAL_TOKEN = "local-http-test-token";
 const ALLOWED_ORIGIN = "http://127.0.0.1:4318";
@@ -812,7 +813,7 @@ describe("engine HTTP boards and graph", () => {
     // the answer resolves the dialog, it does not edit a running turn.
     const { node, runId } = await seedRunningNode();
     workflow.createInteraction({
-      id: "i_command_answer_no_midrun",
+      id: ids.interactionId("i_command_answer_no_midrun"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1070,7 +1071,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_answer",
+      id: ids.interactionId("i_command_answer"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1163,7 +1164,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_answered",
+      id: ids.interactionId("i_command_answered"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1208,7 +1209,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_duplicate_answer",
+      id: ids.interactionId("i_command_duplicate_answer"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1253,7 +1254,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_applied_answer",
+      id: ids.interactionId("i_command_applied_answer"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -2367,7 +2368,7 @@ describe("a person moving a card", () => {
     }
     graph.updateWorkNode(node.id, {
       workflow_state: "review",
-      stage_node_id: `c_${node.board_id}_review`,
+      stage_node_id: ids.stageId(`c_${node.board_id}_review`),
       reviewer_profile_id: "pp_claude",
     });
     comments.create({

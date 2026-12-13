@@ -7,6 +7,7 @@ import {
 } from "@work-graph/contracts";
 import { describe, expect, it } from "vitest";
 import { BlockingCycleError, computeCriticalPath } from "../src/critical-path";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-28T10:00:00.000Z";
 
@@ -45,7 +46,7 @@ function makeEdge(
 
 function makeSelfLoop(id: string, nodeId: string): Edge {
   const placeholder = makeEdge(id, nodeId, "n_placeholder");
-  return { ...placeholder, target_node_id: nodeId };
+  return { ...placeholder, target_node_id: ids.nodeId(nodeId) };
 }
 
 function captureBlockingCycleError(run: () => void): BlockingCycleError {

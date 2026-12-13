@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import type { NodeQuestion, WorkNode } from "@work-graph/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   nodeQuestions: vi.fn(),
@@ -46,8 +47,8 @@ vi.mock("../src/components/board-context", () => ({
 import { NodeQuestionPanel } from "../src/components/node-question-panel";
 
 const node: WorkNode = {
-  id: "n_1",
-  board_id: "b_1",
+  id: ids.nodeId("n_1"),
+  board_id: ids.boardId("b_1"),
   kind: "work",
   stage_node_id: null,
   order: 0,

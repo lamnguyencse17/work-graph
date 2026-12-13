@@ -1,4 +1,6 @@
 import {
+  nodeIdSchema,
+  stageNodeIdSchema,
   RUN_STATUS_CLASS,
   type Column,
   type Event,
@@ -391,7 +393,7 @@ export class RunCommandService {
           : null;
 
       const run = this.runs.createRun({
-        node_id: nodeId,
+        node_id: nodeIdSchema.parse(nodeId),
         platform: executor.platform,
         model: executor.model,
         executor_profile_id: executor.profile_id,
@@ -463,7 +465,7 @@ export class RunCommandService {
     });
     this.graph.updateWorkNode(node.id, {
       workflow_state: target.workflow_state,
-      stage_node_id: target.id,
+      stage_node_id: stageNodeIdSchema.parse(target.id),
       updated_at: new Date().toISOString(),
     });
     return this.appendEvent(run, node, "node.transition_accepted", {});

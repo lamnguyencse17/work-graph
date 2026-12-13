@@ -1,3 +1,4 @@
+import { boardIdSchema } from "@work-graph/contracts";
 import type {
   ApprovalPolicy,
   Column,
@@ -198,7 +199,7 @@ export function createDefaultColumns(
 ): Column[] {
   return DEFAULT_COLUMN_SPECS.map((spec, order) => ({
     id: `c_${boardId}_${spec.state}`,
-    board_id: boardId,
+    board_id: boardIdSchema.parse(boardId),
     name: spec.name,
     description: spec.description,
     guide_markdown: spec.guide,

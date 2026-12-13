@@ -3,7 +3,12 @@ import { z } from "zod";
 /** Whether the copy a run left on disk is still there to read. */
 export const artifactStatusSchema = z.enum(["available", "unavailable"]);
 export type ArtifactStatus = z.infer<typeof artifactStatusSchema>;
-import { idSchema, intIdSchema, timestampSchema } from "./scalars";
+import {
+  idSchema,
+  intIdSchema,
+  nodeIdSchema,
+  timestampSchema,
+} from "./scalars";
 
 /**
  * One run's copy of a file. `artifacts` keeps the row a reader opens — the newest
@@ -16,7 +21,7 @@ export const artifactVersionSchema = z
   .object({
     id: idSchema,
     artifact_id: idSchema,
-    node_id: idSchema,
+    node_id: nodeIdSchema,
     run_id: intIdSchema,
     name: z.string().min(1),
     media_type: z.string().min(1),

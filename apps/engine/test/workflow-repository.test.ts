@@ -15,6 +15,7 @@ import type {
   WorkspaceRecord,
 } from "../src/types";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const ANSWERED_AT = "2026-11-29T00:05:00.000Z";
@@ -244,8 +245,8 @@ function seed(handle: DatabaseHandle): void {
 
 function waitingInteraction(): WaitingInteraction {
   return {
-    id: "i_01",
-    node_id: "n_task",
+    id: ids.interactionId("i_01"),
+    node_id: ids.nodeId("n_task"),
     run_id: 1,
     type: "question",
     status: "waiting",
@@ -292,8 +293,8 @@ function answeredInteraction(base: WaitingInteraction): AnsweredInteraction {
 
 function approvedInteraction(): ApprovedInteraction {
   return {
-    id: "i_approved",
-    node_id: "n_task",
+    id: ids.interactionId("i_approved"),
+    node_id: ids.nodeId("n_task"),
     run_id: 1,
     type: "approval",
     status: "approved",
@@ -322,7 +323,7 @@ function approvedInteraction(): ApprovedInteraction {
 function reviewerApprovedInteraction(): ApprovedInteraction {
   return {
     ...approvedInteraction(),
-    id: "i_reviewer_approved",
+    id: ids.interactionId("i_reviewer_approved"),
     request: {
       title: "Approve the reviewed work",
       prompt: "Did the reviewer accept this run?",
@@ -331,7 +332,7 @@ function reviewerApprovedInteraction(): ApprovedInteraction {
     },
     approver_kind: "reviewer_run",
     approver_run_id: 2,
-    approver_node_id: "n_reviewer",
+    approver_node_id: ids.nodeId("n_reviewer"),
   };
 }
 
@@ -505,7 +506,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         ...approvedInteraction(),
         approver_kind: "reviewer_run",
         approver_run_id: 1,
-        approver_node_id: "n_reviewer",
+        approver_node_id: ids.nodeId("n_reviewer"),
       }),
     ).toThrow();
     expect(rowCount("interactions")).toBe(0);
@@ -517,7 +518,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         ...approvedInteraction(),
         approver_kind: "reviewer_run",
         approver_run_id: 2,
-        approver_node_id: "n_other",
+        approver_node_id: ids.nodeId("n_other"),
       }),
     ).toThrow();
     expect(rowCount("interactions")).toBe(0);
@@ -560,7 +561,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         ...approved,
         approver_kind: "reviewer_node",
         approver_run_id: null,
-        approver_node_id: "n_reviewer",
+        approver_node_id: ids.nodeId("n_reviewer"),
       }),
     ).toMatchObject({
       status: "approved",
@@ -581,7 +582,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         repository.createInteraction({
           ...reviewerApprovedInteraction(),
           approver_run_id: approverRunId,
-          approver_node_id: "n_reviewer",
+          approver_node_id: ids.nodeId("n_reviewer"),
         }),
       ).toThrow(/reviewer role/);
       expect(rowCount("interactions")).toBe(0);
@@ -652,7 +653,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         status: "stale",
         approver_kind: "reviewer_run",
         approver_run_id: 2,
-        approver_node_id: "n_reviewer",
+        approver_node_id: ids.nodeId("n_reviewer"),
         stale_at: STALE_AT,
         stale_reason: "A reviewer replaced the original human approval.",
       }),

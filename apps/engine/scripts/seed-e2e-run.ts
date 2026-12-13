@@ -14,6 +14,8 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
+  boardIdSchema,
+  interactionIdSchema,
   providerProfileSchema,
   retryPolicySchema,
   stageNodeSchema,
@@ -70,7 +72,7 @@ try {
   const workflow = new WorkflowMetadataRepository(handle);
 
   const board = graph.createBoard({
-    id: "b_e2e_retry",
+    id: boardIdSchema.parse("b_e2e_retry"),
     name: boardName,
     goal: "Drive the replacement control from the browser.",
     default_executor_profile_id: null,
@@ -230,7 +232,7 @@ try {
   // advertises: permission prompts yes, mid-run input no — the exact shape whose
   // answer the command route used to refuse.
   const dialogBoard = graph.createBoard({
-    id: "b_e2e_dialog",
+    id: boardIdSchema.parse("b_e2e_dialog"),
     name: dialogBoardName,
     goal: "Answer a permission approval from the browser.",
     default_executor_profile_id: CLAUDE_PROFILE,
@@ -361,7 +363,7 @@ try {
   // run that waits on a dialog has already started.
   const blocking: Run = runs.updateRun({ ...running, status: "waiting_input" });
   workflow.createInteraction({
-    id: "i_e2e_approval",
+    id: interactionIdSchema.parse("i_e2e_approval"),
     node_id: dialogNodeId,
     run_id: blocking.id,
     type: "approval",
@@ -425,7 +427,7 @@ try {
       }),
     );
     const liveBoard = graph.createBoard({
-      id: "b_live_dialog",
+      id: boardIdSchema.parse("b_live_dialog"),
       name: liveBoardName,
       goal: "Answer a live CLI approval from the browser.",
       default_executor_profile_id: LIVE_PROFILE,

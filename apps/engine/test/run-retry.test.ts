@@ -19,6 +19,7 @@ import {
   workNodeSchema,
   type Run,
 } from "@work-graph/contracts";
+import * as ids from "./support/ids";
 
 const TOKEN = "retry-token";
 const ORIGIN = "http://127.0.0.1:4318";
@@ -34,8 +35,8 @@ let graph: GraphRepository;
 let runs: RunRepository;
 let commands: RunCommandService;
 let app: FastifyInstance;
-let boardId: string;
-let nodeId: string;
+let boardId: ReturnType<typeof ids.boardId>;
+let nodeId: ReturnType<typeof ids.nodeId>;
 
 function hermesRun(overrides: Partial<CreateRunInput> = {}): CreateRunInput {
   return {
@@ -100,7 +101,7 @@ beforeEach(async () => {
   commands = new RunCommandService({ database: handle, runs, graph });
 
   boardId = graph.createBoard({
-    id: "b_retry",
+    id: ids.boardId("b_retry"),
     name: "Retry",
     goal: "Switch provider on a finished run",
     default_executor_profile_id: null,

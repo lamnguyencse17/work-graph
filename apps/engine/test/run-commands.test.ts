@@ -11,6 +11,7 @@ import {
 } from "../src/runs/commands-service";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { seedStage } from "./support/stage-fixture";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-30T00:00:00.000Z";
 const PROFILE_ID = "profile_primary";
@@ -39,7 +40,7 @@ let now: string;
 
 function runInput(): CreateRunInput {
   return {
-    node_id: NODE_ID,
+    node_id: ids.nodeId(NODE_ID),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  stageNodeIdSchema,
   stageNodeSchema,
   workNodeSchema,
   type Event,
@@ -402,7 +403,7 @@ export function registerNodeRoutes(
         workflow_state: "archived",
         ...(archivedStage === undefined
           ? {}
-          : { stage_node_id: archivedStage.id }),
+          : { stage_node_id: stageNodeIdSchema.parse(archivedStage.id) }),
         updated_at: now,
       });
       deps.persistEvent(

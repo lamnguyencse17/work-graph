@@ -15,6 +15,7 @@ import {
   isWipLimitReached,
   validatePolicyShape,
 } from "../src/column-policy";
+import * as ids from "./support/ids";
 
 const RETRY_POLICY: RetryPolicy = {
   max_attempts: 2,
@@ -29,7 +30,7 @@ const RETRY_POLICY: RetryPolicy = {
 function makeColumn(policy: Partial<ColumnPolicy> = {}): Column {
   return {
     id: "c_ready",
-    board_id: "b_01",
+    board_id: ids.boardId("b_01"),
     name: "Ready",
     description: "",
     guide_markdown: "Wait until the work is ready to start.",

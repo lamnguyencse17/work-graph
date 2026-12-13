@@ -8,6 +8,7 @@ import {
   dialogDetails,
   isLateAnswer,
 } from "../src/lib/dialogs";
+import * as ids from "./support/ids";
 
 function interaction(overrides: Partial<Interaction> = {}): Interaction {
   return {
@@ -48,7 +49,10 @@ function run(overrides: Partial<Run> = {}): Run {
 describe("answerableDialog", () => {
   it("prefers the waiting dialog for this run", () => {
     const waiting = interaction();
-    const expired = interaction({ id: "i_1_req_0", status: "expired" });
+    const expired = interaction({
+      id: ids.interactionId("i_1_req_0"),
+      status: "expired",
+    });
 
     expect(answerableDialog([expired, waiting], run())).toBe(waiting);
   });

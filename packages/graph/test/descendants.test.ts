@@ -15,6 +15,7 @@ import {
   planInvalidation,
 } from "../src/descendants";
 import type { GraphArtifact, GraphSnapshot } from "../src/types";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-28T10:00:00.000Z";
 
@@ -77,7 +78,12 @@ function makeArtifact(
   runId: number,
   available = true,
 ): GraphArtifact {
-  return { id, node_id: nodeId, run_id: runId, available };
+  return {
+    id,
+    node_id: ids.nodeId(nodeId),
+    run_id: ids.runId(runId),
+    available,
+  };
 }
 
 function makeSnapshot(

@@ -1,4 +1,6 @@
 import type {
+  NodeId,
+  RunId,
   Column,
   FilesystemScope,
   Interaction,
@@ -42,8 +44,8 @@ export interface WorkflowBriefRequest {
 
 export interface WorkflowBriefInputArtifact {
   readonly id: string;
-  readonly node_id: string;
-  readonly run_id: number;
+  readonly node_id: NodeId;
+  readonly run_id: RunId;
   readonly available: boolean;
 }
 

@@ -16,6 +16,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  boardIdSchema,
   columnSchema,
   providerProfileSchema,
   workNodeSchema,
@@ -112,7 +113,7 @@ async function main(): Promise<void> {
     // a Claude profile that restricts nothing, and a node that writes a file.
     const graph = new GraphRepository(server.database);
     graph.createBoard({
-      id: "b_engine",
+      id: boardIdSchema.parse("b_engine"),
       name: "Engine dialog gate",
       goal: "Prove an ask crosses SSE and its answer crosses HTTP.",
       default_executor_profile_id: null,

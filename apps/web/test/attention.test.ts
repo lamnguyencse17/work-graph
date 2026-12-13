@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Interaction, Run, WorkNode } from "@work-graph/contracts";
 import { deriveAttention } from "../src/lib/attention";
+import * as ids from "./support/ids";
 
 const NOW = "2026-11-30T12:00:00.000Z";
 const LIVE_LEASE = "2026-11-30T12:05:00.000Z";
@@ -62,8 +63,14 @@ function derive(
 describe("deriveAttention", () => {
   it("reports a waiting question as needs-input", () => {
     const items = derive({
-      runs: [run({ id: 1, node_id: "n_1" })],
-      interactions: [interaction({ id: "i_1", node_id: "n_1", run_id: 1 })],
+      runs: [run({ id: ids.runId(1), node_id: ids.nodeId("n_1") })],
+      interactions: [
+        interaction({
+          id: ids.interactionId("i_1"),
+          node_id: ids.nodeId("n_1"),
+          run_id: 1,
+        }),
+      ],
       nodes: [node("n_1", "Schema")],
     });
 
@@ -84,11 +91,17 @@ describe("deriveAttention", () => {
 
   it("reports a waiting approval as needs-approval", () => {
     const items = derive({
-      runs: [run({ id: 1, node_id: "n_1", status: "waiting_approval" })],
+      runs: [
+        run({
+          id: ids.runId(1),
+          node_id: ids.nodeId("n_1"),
+          status: "waiting_approval",
+        }),
+      ],
       interactions: [
         interaction({
-          id: "i_approval",
-          node_id: "n_1",
+          id: ids.interactionId("i_approval"),
+          node_id: ids.nodeId("n_1"),
           run_id: 1,
           type: "approval",
         }),
@@ -103,8 +116,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 4,
-          node_id: "n_2",
+          id: ids.runId(4),
+          node_id: ids.nodeId("n_2"),
           status: "failed",
           retryability: "retriable",
           retry_reason: "Provider exited before the first result.",
@@ -128,8 +141,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 9,
-          node_id: "n_5",
+          id: ids.runId(9),
+          node_id: ids.nodeId("n_5"),
           status: "reclaimed",
           retryability: "unknown",
           lease_expires_at: null,
@@ -148,8 +161,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 11,
-          node_id: "n_6",
+          id: ids.runId(11),
+          node_id: ids.nodeId("n_6"),
           status: "failed",
           retryability: "unknown",
           lease_expires_at: null,
@@ -168,8 +181,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 7,
-          node_id: "n_3",
+          id: ids.runId(7),
+          node_id: ids.nodeId("n_3"),
           status: "completed",
           attempt: 2,
           lease_expires_at: null,
@@ -188,8 +201,20 @@ describe("deriveAttention", () => {
 
   it("ignores a waiting interaction on a run whose lease expired", () => {
     const items = derive({
-      runs: [run({ id: 1, node_id: "n_1", lease_expires_at: EXPIRED_LEASE })],
-      interactions: [interaction({ id: "i_1", node_id: "n_1", run_id: 1 })],
+      runs: [
+        run({
+          id: ids.runId(1),
+          node_id: ids.nodeId("n_1"),
+          lease_expires_at: EXPIRED_LEASE,
+        }),
+      ],
+      interactions: [
+        interaction({
+          id: ids.interactionId("i_1"),
+          node_id: ids.nodeId("n_1"),
+          run_id: 1,
+        }),
+      ],
       nodes: [node("n_1", "Schema")],
     });
 
@@ -199,10 +224,20 @@ describe("deriveAttention", () => {
   it("ignores an interaction left on an attempt a retry superseded", () => {
     const items = derive({
       runs: [
-        run({ id: 1, node_id: "n_1", status: "waiting_input" }),
-        run({ id: 2, node_id: "n_1", attempt: 2 }),
+        run({
+          id: ids.runId(1),
+          node_id: ids.nodeId("n_1"),
+          status: "waiting_input",
+        }),
+        run({ id: ids.runId(2), node_id: ids.nodeId("n_1"), attempt: 2 }),
       ],
-      interactions: [interaction({ id: "i_1", node_id: "n_1", run_id: 1 })],
+      interactions: [
+        interaction({
+          id: ids.interactionId("i_1"),
+          node_id: ids.nodeId("n_1"),
+          run_id: 1,
+        }),
+      ],
       nodes: [node("n_1", "Schema")],
     });
 
@@ -213,14 +248,14 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 3,
-          node_id: "n_2",
+          id: ids.runId(3),
+          node_id: ids.nodeId("n_2"),
           status: "failed",
           retryability: "retriable",
           lease_expires_at: null,
           ended_at: "2026-11-30T11:40:00.000Z",
         }),
-        run({ id: 4, node_id: "n_2", attempt: 2 }),
+        run({ id: ids.runId(4), node_id: ids.nodeId("n_2"), attempt: 2 }),
       ],
       nodes: [node("n_2", "Parser")],
     });
@@ -232,8 +267,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 7,
-          node_id: "n_3",
+          id: ids.runId(7),
+          node_id: ids.nodeId("n_3"),
           status: "completed",
           lease_expires_at: null,
           ended_at: "2026-11-28T11:59:00.000Z",
@@ -249,8 +284,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 7,
-          node_id: "n_3",
+          id: ids.runId(7),
+          node_id: ids.nodeId("n_3"),
           status: "completed",
           lease_expires_at: null,
           ended_at: "2026-11-30T11:59:00.000Z",
@@ -267,8 +302,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 7,
-          node_id: "n_3",
+          id: ids.runId(7),
+          node_id: ids.nodeId("n_3"),
           status: "completed",
           lease_expires_at: null,
           ended_at: "2026-11-30T11:59:00.000Z",
@@ -285,8 +320,8 @@ describe("deriveAttention", () => {
     const items = derive({
       runs: [
         run({
-          id: 4,
-          node_id: "n_2",
+          id: ids.runId(4),
+          node_id: ids.nodeId("n_2"),
           status: "failed",
           retryability: "non_retriable",
           lease_expires_at: null,
@@ -302,29 +337,37 @@ describe("deriveAttention", () => {
   it("orders approval before input before retry before completion", () => {
     const items = derive({
       runs: [
-        run({ id: 1, node_id: "n_input" }),
-        run({ id: 2, node_id: "n_approval", status: "waiting_approval" }),
+        run({ id: ids.runId(1), node_id: ids.nodeId("n_input") }),
         run({
-          id: 3,
-          node_id: "n_failed",
+          id: ids.runId(2),
+          node_id: ids.nodeId("n_approval"),
+          status: "waiting_approval",
+        }),
+        run({
+          id: ids.runId(3),
+          node_id: ids.nodeId("n_failed"),
           status: "failed",
           retryability: "retriable",
           lease_expires_at: null,
           ended_at: "2026-11-30T11:58:00.000Z",
         }),
         run({
-          id: 4,
-          node_id: "n_done",
+          id: ids.runId(4),
+          node_id: ids.nodeId("n_done"),
           status: "completed",
           lease_expires_at: null,
           ended_at: "2026-11-30T11:59:30.000Z",
         }),
       ],
       interactions: [
-        interaction({ id: "i_input", node_id: "n_input", run_id: 1 }),
         interaction({
-          id: "i_approval",
-          node_id: "n_approval",
+          id: ids.interactionId("i_input"),
+          node_id: ids.nodeId("n_input"),
+          run_id: 1,
+        }),
+        interaction({
+          id: ids.interactionId("i_approval"),
+          node_id: ids.nodeId("n_approval"),
           run_id: 2,
           type: "approval",
         }),

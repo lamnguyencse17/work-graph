@@ -15,6 +15,7 @@ import type {
   ReadinessResult,
   ReviewerResolution,
 } from "../src/types";
+import * as ids from "./support/ids";
 
 const TIMESTAMP = "2026-11-28T10:00:00.000Z";
 const COMPLETED_AT = "2026-11-28T11:00:00.000Z";
@@ -31,14 +32,14 @@ const RETRY_POLICY: RetryPolicy = {
 
 function makeNode(id: string, overrides: Partial<WorkNode> = {}): WorkNode {
   return {
-    id,
-    board_id: "b_01",
+    id: ids.nodeId(id),
+    board_id: ids.boardId("b_01"),
     title: `Node ${id}`,
     body: "",
     workflow_state: "todo",
     kind: "work",
     order: 0,
-    stage_node_id: "c_todo",
+    stage_node_id: ids.stageId("c_todo"),
     executor_platform: null,
     executor_profile_id: null,
     model_override: null,
@@ -92,7 +93,7 @@ function makeColumn(
 ): Column {
   return {
     id,
-    board_id: "b_01",
+    board_id: ids.boardId("b_01"),
     name: id,
     order: 0,
     description: "",
@@ -135,9 +136,9 @@ function makeEdge(
 ): Edge {
   return {
     id,
-    board_id: "b_01",
-    source_node_id: sourceNodeId,
-    target_node_id: targetNodeId,
+    board_id: ids.boardId("b_01"),
+    source_node_id: ids.nodeId(sourceNodeId),
+    target_node_id: ids.nodeId(targetNodeId),
     type,
     required,
     label: null,
@@ -154,8 +155,8 @@ function makeRun(
   const isCompleted = status === "completed";
 
   return {
-    id,
-    node_id: nodeId,
+    id: ids.runId(id),
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "hermes-large",
     executor_profile_id: "pp_worker",
@@ -186,8 +187,8 @@ function makeRun(
 
 function makeWaitingInteraction(id: string, nodeId: string): Interaction {
   return {
-    id,
-    node_id: nodeId,
+    id: ids.interactionId(id),
+    node_id: ids.nodeId(nodeId),
     run_id: 1,
     type: "question",
     status: "waiting",
@@ -210,8 +211,8 @@ function makeWaitingInteraction(id: string, nodeId: string): Interaction {
 
 function makeExpiredInteraction(id: string, nodeId: string): Interaction {
   return {
-    id,
-    node_id: nodeId,
+    id: ids.interactionId(id),
+    node_id: ids.nodeId(nodeId),
     run_id: 1,
     type: "question",
     status: "expired",
@@ -309,7 +310,7 @@ describe("evaluateReadiness", () => {
             },
             completed_at: COMPLETED_AT,
           }),
-          makeWorkNode("n_01", { stage_node_id: "c_todo" }),
+          makeWorkNode("n_01", { stage_node_id: ids.stageId("c_todo") }),
         ],
         edges: [makeEdge("e_block", "n_interstitial", "n_01", "blocks")],
       }),
@@ -479,7 +480,7 @@ describe("evaluateReadiness", () => {
     const source = completedNode("n_02", {
       workflow_state: "shipped",
       kind: "work",
-      stage_node_id: "c_custom",
+      stage_node_id: ids.stageId("c_custom"),
     });
     const result = evaluateReadiness(
       makeSnapshot({
@@ -498,7 +499,9 @@ describe("evaluateReadiness", () => {
   });
 
   it("rejects a default satisfying state excluded by custom column policy", () => {
-    const source = completedNode("n_02", { stage_node_id: "c_custom" });
+    const source = completedNode("n_02", {
+      stage_node_id: ids.stageId("c_custom"),
+    });
     const result = evaluateReadiness(
       makeSnapshot({
         nodes: [makeNode("n_01"), source],
@@ -1020,7 +1023,9 @@ describe("evaluateReadiness", () => {
     const result = evaluateReadiness(
       makeSnapshot({
         nodes: [node],
-        workspaces: [{ id: "w_01", node_id: "n_01", available: false }],
+        workspaces: [
+          { id: "w_01", node_id: ids.nodeId("n_01"), available: false },
+        ],
       }),
       "n_01",
     );
@@ -1036,7 +1041,9 @@ describe("evaluateReadiness", () => {
     const result = evaluateReadiness(
       makeSnapshot({
         nodes: [node],
-        workspaces: [{ id: "w_01", node_id: "n_other", available: true }],
+        workspaces: [
+          { id: "w_01", node_id: ids.nodeId("n_other"), available: true },
+        ],
       }),
       "n_01",
     );
@@ -1052,7 +1059,9 @@ describe("evaluateReadiness", () => {
     const result = evaluateReadiness(
       makeSnapshot({
         nodes: [node],
-        workspaces: [{ id: "w_01", node_id: "n_01", available: true }],
+        workspaces: [
+          { id: "w_01", node_id: ids.nodeId("n_01"), available: true },
+        ],
       }),
       "n_01",
     );

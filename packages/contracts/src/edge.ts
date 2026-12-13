@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { metadataSchema } from "./json";
-import { idSchema, timestampSchema } from "./scalars";
+import {
+  boardIdSchema,
+  idSchema,
+  nodeIdSchema,
+  timestampSchema,
+} from "./scalars";
 
 /**
  * Typed relationships between nodes. `blocks`, `reviews`, and required
@@ -32,9 +37,9 @@ const EDGE_REQUIRED_RULE: Record<EdgeType, EdgeRequiredRule> = {
 export const edgeSchema = z
   .object({
     id: idSchema,
-    board_id: idSchema,
-    source_node_id: idSchema,
-    target_node_id: idSchema,
+    board_id: boardIdSchema,
+    source_node_id: nodeIdSchema,
+    target_node_id: nodeIdSchema,
     type: edgeTypeSchema,
     required: z.boolean(),
     label: z.string().min(1).nullable().default(null),

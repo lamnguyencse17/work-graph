@@ -2,6 +2,8 @@ import { z } from "zod";
 import { jsonRecordSchema } from "./json";
 import {
   idSchema,
+  nodeIdSchema,
+  runIdSchema,
   intIdSchema,
   platformSchema,
   timestampSchema,
@@ -317,8 +319,8 @@ function validateLease(
  */
 export const runSchema = z
   .object({
-    id: intIdSchema,
-    node_id: idSchema,
+    id: runIdSchema,
+    node_id: nodeIdSchema,
     platform: platformSchema,
     model: z.string().min(1),
     executor_profile_id: idSchema,
@@ -334,9 +336,9 @@ export const runSchema = z
     retryability: retryabilitySchema,
     retry_reason: z.string().min(1).nullable().default(null),
     retry_actions: z.array(retryActionSchema).default([]),
-    retry_of_run_id: intIdSchema.nullable().default(null),
-    continuation_of_run_id: intIdSchema.nullable().default(null),
-    reviewed_run_id: intIdSchema.nullable().default(null),
+    retry_of_run_id: runIdSchema.nullable().default(null),
+    continuation_of_run_id: runIdSchema.nullable().default(null),
+    reviewed_run_id: runIdSchema.nullable().default(null),
     // The lane the run was started from, when that is not the running lane: the
     // card is put back there when the run settles.
     origin_state: z.string().min(1).nullable().default(null),

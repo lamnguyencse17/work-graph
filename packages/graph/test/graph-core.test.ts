@@ -18,6 +18,7 @@ import {
   isReadinessGateEdge,
 } from "../src/policy";
 import type { GraphSnapshot } from "../src/types";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-28T10:00:00.000Z";
 
@@ -255,8 +256,8 @@ describe("graph index", () => {
         makeInteraction("i_02", "n_a"),
       ],
       workspaces: [
-        { id: "w_02", node_id: "n_b", available: true },
-        { id: "w_01", node_id: "n_a", available: false },
+        { id: "w_02", node_id: ids.nodeId("n_b"), available: true },
+        { id: "w_01", node_id: ids.nodeId("n_a"), available: false },
       ],
     });
 

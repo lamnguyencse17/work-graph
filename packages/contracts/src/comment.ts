@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { runStatusSchema } from "./run";
-import { idSchema, intIdSchema, timestampSchema } from "./scalars";
+import {
+  idSchema,
+  intIdSchema,
+  nodeIdSchema,
+  timestampSchema,
+} from "./scalars";
 import { validateNoSecrets } from "./security";
 
 /**
@@ -56,7 +61,7 @@ export type CommentCreate = z.infer<typeof commentCreateSchema>;
 export const commentSchema = z
   .object({
     id: idSchema,
-    node_id: idSchema,
+    node_id: nodeIdSchema,
     author: commentAuthorSchema,
     body: bodySchema,
     /**

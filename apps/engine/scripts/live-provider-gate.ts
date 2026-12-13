@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  boardIdSchema,
   columnSchema,
   providerProfileSchema,
   workNodeSchema,
@@ -71,7 +72,7 @@ async function runPlatform(platform: Platform): Promise<void> {
     const runs = new RunRepository(database);
 
     graph.createBoard({
-      id: "b_live",
+      id: boardIdSchema.parse("b_live"),
       name: `Live ${platform} gate`,
       goal: "Prove the installed provider answers one turn.",
       default_executor_profile_id: null,

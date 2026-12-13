@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import type { Event, Run, WorkNode } from "@work-graph/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({ sendRunCommand: vi.fn() }));
 
@@ -92,7 +93,13 @@ describe("RunConsole", () => {
       <RunConsole
         node={node}
         subscribe={stream([
-          [event({ id: 1, type: "run.started", created_at: quiet })],
+          [
+            event({
+              id: ids.eventId(1),
+              type: "run.started",
+              created_at: quiet,
+            }),
+          ],
         ])}
       />,
     );
@@ -110,11 +117,11 @@ describe("RunConsole", () => {
       boardId: "b_1",
       graph: {
         runs: [
-          run({ id: 7, status: "completed" }),
+          run({ id: ids.runId(7), status: "completed" }),
           run({
-            id: 8,
+            id: ids.runId(8),
             role: "reviewer",
-            reviewed_run_id: 7,
+            reviewed_run_id: ids.runId(7),
             status: "running",
           }),
         ],
@@ -125,10 +132,14 @@ describe("RunConsole", () => {
         node={node}
         subscribe={stream([
           [
-            event({ id: 1, run_id: 8, type: "run.started" }),
             event({
-              id: 2,
-              run_id: 8,
+              id: ids.eventId(1),
+              run_id: ids.runId(8),
+              type: "run.started",
+            }),
+            event({
+              id: ids.eventId(2),
+              run_id: ids.runId(8),
               type: "run.progress",
               payload: { message: "Reading the diff" },
             }),
@@ -150,21 +161,21 @@ describe("RunConsole", () => {
         node={node}
         subscribe={stream([
           [
-            event({ id: 1, type: "run.started" }),
+            event({ id: ids.eventId(1), type: "run.started" }),
             event({
-              id: 2,
+              id: ids.eventId(2),
               type: "run.progress",
               payload: { message: "Step 1" },
             }),
           ],
           [
             event({
-              id: 2,
+              id: ids.eventId(2),
               type: "run.progress",
               payload: { message: "Step 1" },
             }),
             event({
-              id: 3,
+              id: ids.eventId(3),
               type: "run.progress",
               payload: { message: "Step 2" },
             }),
@@ -188,17 +199,17 @@ describe("RunConsole", () => {
         subscribe={stream([
           [
             event({
-              id: 11,
+              id: ids.eventId(11),
               type: "assistant.message.delta",
               payload: { text: "Reading the " },
             }),
             event({
-              id: 12,
+              id: ids.eventId(12),
               type: "assistant.message.delta",
               payload: { text: "epic now." },
             }),
             event({
-              id: 13,
+              id: ids.eventId(13),
               type: "tool.started",
               payload: {
                 tool_name: "terminal",
@@ -227,12 +238,12 @@ describe("RunConsole", () => {
         subscribe={stream([
           [
             event({
-              id: 4,
+              id: ids.eventId(4),
               type: "tool.started",
               payload: { tool_name: "read_file", tool_call_id: "call_1" },
             }),
             event({
-              id: 5,
+              id: ids.eventId(5),
               type: "tool.finished",
               payload: { tool_name: "read_file", tool_call_id: "call_1" },
             }),
@@ -325,7 +336,9 @@ describe("RunConsole", () => {
     render(
       <RunConsole
         node={node}
-        subscribe={stream([[event({ id: 9, type: "run.completed" })]])}
+        subscribe={stream([
+          [event({ id: ids.eventId(9), type: "run.completed" })],
+        ])}
       />,
     );
 
@@ -359,7 +372,7 @@ describe("RunConsole", () => {
         runs: [
           run({
             attempt: 2,
-            retry_of_run_id: 5,
+            retry_of_run_id: ids.runId(5),
             retry_reason: "Retry after timeout.",
             usage: { input_tokens: 1200, output_tokens: 340 },
           }),

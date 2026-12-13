@@ -1,4 +1,5 @@
 import {
+  stageNodeIdSchema,
   transitionProposalSchema,
   type Event,
   type JsonRecord,
@@ -279,7 +280,7 @@ export function registerTransitionRoutes(
       });
       const updated = graph.updateWorkNode(node.id, {
         workflow_state: targetColumn.workflow_state,
-        stage_node_id: targetColumn.id,
+        stage_node_id: stageNodeIdSchema.parse(targetColumn.id),
         updated_at: now,
       });
       const event = deps.persistEvent(

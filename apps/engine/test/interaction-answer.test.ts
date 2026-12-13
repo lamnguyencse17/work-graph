@@ -4,14 +4,15 @@ import {
   InteractionAnswerError,
   resolveAnswerInteraction,
 } from "../src/runs/interaction-answer";
+import * as ids from "./support/ids";
 
 const NOW = "2026-11-30T00:00:00.000Z";
 
 function waiting(type: "question" | "approval") {
   return {
-    id: "i_1_req",
-    node_id: "n_1",
-    run_id: 1,
+    id: ids.interactionId("i_1_req"),
+    node_id: ids.nodeId("n_1"),
+    run_id: ids.runId(1),
     type,
     status: "waiting" as const,
     request: {

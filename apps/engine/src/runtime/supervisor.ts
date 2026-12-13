@@ -5,6 +5,9 @@ import type { RunQueueEntry } from "./queue";
 import { acquireOwnerLock, type OwnerLock } from "./owner-lock";
 import { ZodError } from "zod";
 import {
+  nodeIdSchema,
+  runIdSchema,
+  stageNodeIdSchema,
   RUN_PROGRESS_MESSAGE_LIMIT,
   appliedCommandEventPayload,
   interactionSchema,
@@ -1334,7 +1337,7 @@ export class RunSupervisor {
     const node = this.requireNode(plan.snapshot.node_id);
     const snapshot = plan.snapshot;
     const created = this.runs.createRun({
-      node_id: snapshot.node_id,
+      node_id: nodeIdSchema.parse(snapshot.node_id),
       platform: snapshot.platform,
       model: snapshot.model,
       executor_profile_id: snapshot.executor_profile_id,
@@ -1352,7 +1355,10 @@ export class RunSupervisor {
       ...(snapshot.provider_capabilities === undefined
         ? {}
         : { provider_capabilities: snapshot.provider_capabilities }),
-      continuation_of_run_id: plan.continuation_of_run_id,
+      continuation_of_run_id:
+        plan.continuation_of_run_id === null
+          ? null
+          : runIdSchema.parse(plan.continuation_of_run_id),
       role: "worker",
       status: "queued",
       // The contract counts attempts across every new start of the work, so a
@@ -1652,6 +1658,7 @@ export class RunSupervisor {
 
     const review = this.runs.createRun({
       ...plan.input,
+      node_id: nodeIdSchema.parse(plan.input.node_id),
       provider_session_id: null,
       role: "reviewer",
       status: "queued",
@@ -1660,6 +1667,7 @@ export class RunSupervisor {
       retry_reason: null,
       retry_actions: [],
       retry_of_run_id: null,
+      reviewed_run_id: runIdSchema.parse(plan.input.reviewed_run_id),
       continuation_of_run_id: null,
       workspace_id: null,
       lease_owner: null,
@@ -1862,7 +1870,7 @@ export class RunSupervisor {
         });
         this.graph.updateWorkNode(node.id, {
           workflow_state: target.workflow_state,
-          stage_node_id: target.id,
+          stage_node_id: stageNodeIdSchema.parse(target.id),
           updated_at: this.clock(),
         });
         const event = this.appendEvent(
@@ -1934,7 +1942,7 @@ export class RunSupervisor {
         });
         this.graph.updateWorkNode(live.id, {
           workflow_state: target.workflow_state,
-          stage_node_id: target.id,
+          stage_node_id: stageNodeIdSchema.parse(target.id),
           updated_at: this.clock(),
         });
         const event = this.appendEvent(
@@ -1949,7 +1957,7 @@ export class RunSupervisor {
         this.graph.getNode(live.id) ?? {
           ...live,
           workflow_state: target.workflow_state,
-          stage_node_id: target.id,
+          stage_node_id: stageNodeIdSchema.parse(target.id),
         }
       );
     } catch (error) {
@@ -2052,7 +2060,7 @@ export class RunSupervisor {
         });
         this.graph.updateWorkNode(node.id, {
           workflow_state: target.workflow_state,
-          stage_node_id: target.id,
+          stage_node_id: stageNodeIdSchema.parse(target.id),
           updated_at: now,
         });
         const event = this.appendEvent(

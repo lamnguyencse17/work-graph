@@ -5,6 +5,7 @@ import type {
   Edge,
   Event,
   Interaction,
+  NodeId,
   WorkNode,
   Platform,
   ProviderProfile,
@@ -35,7 +36,7 @@ describe("contracts index", () => {
 
   it("exports concrete inferred types for every contract", () => {
     expectTypeOf<Platform>().toEqualTypeOf<"hermes" | "claude">();
-    expectTypeOf<WorkNode["id"]>().toEqualTypeOf<string>();
+    expectTypeOf<WorkNode["id"]>().toEqualTypeOf<NodeId>();
     expectTypeOf<Edge["type"]>().toEqualTypeOf<
       "blocks" | "decomposes" | "informs" | "follows" | "relates"
     >();

@@ -2,7 +2,12 @@ import { z } from "zod";
 import { jsonValueSchema } from "./json";
 import { retryPolicySchema } from "./retry";
 import { addReviewerSeparationIssue } from "./reviewer";
-import { idSchema, intIdSchema, platformSchema } from "./scalars";
+import {
+  boardIdSchema,
+  idSchema,
+  intIdSchema,
+  platformSchema,
+} from "./scalars";
 
 export const approvalPolicySchema = z.enum([
   "none",
@@ -147,7 +152,7 @@ export type ColumnPolicy = z.infer<typeof columnPolicySchema>;
 export const columnSchema = z
   .object({
     id: idSchema,
-    board_id: idSchema,
+    board_id: boardIdSchema,
     name: z.string().min(1),
     description: z.string().default(""),
     guide_markdown: z.string().min(1),

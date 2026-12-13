@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { idSchema, timestampSchema } from "./scalars";
+import { boardIdSchema, idSchema, timestampSchema } from "./scalars";
 
 /**
  * A board is the workspace work runs in: it owns the defaults every stage inherits,
@@ -16,7 +16,7 @@ export type BoardStatus = z.infer<typeof boardStatusSchema>;
 
 export const boardSchema = z
   .object({
-    id: idSchema,
+    id: boardIdSchema,
     name: z.string().min(1),
     goal: z.string(),
     /** The executor a stage inherits when it names none of its own. */

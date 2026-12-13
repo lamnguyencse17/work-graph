@@ -16,6 +16,7 @@ import type {
   StageNode,
   WorkNode,
 } from "@work-graph/contracts";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   updateStage: vi.fn(),
@@ -148,13 +149,13 @@ const stage: StageNode = {
 };
 
 const work: WorkNode = {
-  id: "n_1",
-  board_id: "b_1",
+  id: ids.nodeId("n_1"),
+  board_id: ids.boardId("b_1"),
   kind: "work",
   title: "Review change",
   body: "Verify the change.",
   workflow_state: "review",
-  stage_node_id: "s_1",
+  stage_node_id: ids.stageId("s_1"),
   parent_node_id: null,
   order: 0,
   executor_platform: null,
@@ -217,13 +218,13 @@ function run(overrides: Partial<Run> = {}): Run {
 
 const downstream: WorkNode = {
   ...work,
-  id: "n_2",
+  id: ids.nodeId("n_2"),
   title: "Ship release",
 };
 
 const upstream: WorkNode = {
   ...work,
-  id: "n_3",
+  id: ids.nodeId("n_3"),
   title: "Draft spec",
 };
 
@@ -553,8 +554,16 @@ describe("NodeWorkspace", () => {
   it("labels the tab Dependencies and groups the edges by direction", () => {
     boardValue.graph.work_nodes = [work, downstream, upstream];
     boardValue.graph.edges = [
-      edge({ id: "e_1", source_node_id: "n_1", target_node_id: "n_2" }),
-      edge({ id: "e_2", source_node_id: "n_3", target_node_id: "n_1" }),
+      edge({
+        id: "e_1",
+        source_node_id: ids.nodeId("n_1"),
+        target_node_id: ids.nodeId("n_2"),
+      }),
+      edge({
+        id: "e_2",
+        source_node_id: ids.nodeId("n_3"),
+        target_node_id: ids.nodeId("n_1"),
+      }),
     ];
     render(<NodeWorkspace node={work} />);
 
@@ -580,15 +589,23 @@ describe("NodeWorkspace", () => {
   it("counts outgoing and incoming dependencies on the header", () => {
     boardValue.graph.work_nodes = [work, downstream, upstream];
     boardValue.graph.edges = [
-      edge({ id: "e_1", source_node_id: "n_1", target_node_id: "n_2" }),
+      edge({
+        id: "e_1",
+        source_node_id: ids.nodeId("n_1"),
+        target_node_id: ids.nodeId("n_2"),
+      }),
       edge({
         id: "e_2",
-        source_node_id: "n_1",
-        target_node_id: "n_3",
+        source_node_id: ids.nodeId("n_1"),
+        target_node_id: ids.nodeId("n_3"),
         type: "informs",
         required: false,
       }),
-      edge({ id: "e_3", source_node_id: "n_3", target_node_id: "n_1" }),
+      edge({
+        id: "e_3",
+        source_node_id: ids.nodeId("n_3"),
+        target_node_id: ids.nodeId("n_1"),
+      }),
     ];
     render(<NodeWorkspace node={work} />);
 

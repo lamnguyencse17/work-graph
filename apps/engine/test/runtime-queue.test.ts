@@ -8,6 +8,7 @@ import { closeDatabase, openDatabase } from "../src/db/client";
 import { RunQueueRepository } from "../src/runtime/queue";
 import { seedStage } from "./support/stage-fixture";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const LEASE_EXPIRES_AT = "2026-11-29T00:01:00.000Z";
@@ -82,7 +83,7 @@ function insertNode(id: string): void {
 
 function runInput(nodeId = NODE_ID): CreateRunInput {
   return {
-    node_id: nodeId,
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,

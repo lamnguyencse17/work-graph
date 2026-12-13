@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  boardIdSchema,
   columnSchema,
   providerProfileSchema,
   workNodeSchema,
@@ -82,7 +83,7 @@ async function runMode(mode: Mode): Promise<void> {
     const runs = new RunRepository(database);
 
     graph.createBoard({
-      id: "b_dialog",
+      id: boardIdSchema.parse("b_dialog"),
       name: `Live dialog gate (${mode})`,
       goal: "Prove the installed provider settles one permission ask.",
       default_executor_profile_id: null,

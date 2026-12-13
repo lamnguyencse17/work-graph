@@ -1,4 +1,10 @@
-import type { Event, JsonRecord } from "@work-graph/contracts";
+import {
+  boardIdSchema,
+  nodeIdSchema,
+  runIdSchema,
+  type Event,
+  type JsonRecord,
+} from "@work-graph/contracts";
 import type {
   ExecutorResolution,
   GraphSnapshot,
@@ -19,16 +25,16 @@ import type { GraphRepository, LoadGraphSnapshotOptions } from "./repository";
  * and a second surface (a CLI, a worker) can call them without an HTTP layer.
  */
 
+/** The shape an engine event is appended in: an event before it has an id. */
+export type AppendEventInput = Omit<Event, "id" | "created_at">;
+
 export interface EventAppender {
-  appendEvent(event: {
-    board_id: string;
-    node_id: string | null;
-    run_id: number | null;
-    type: Event["type"];
-    actor_type: "engine";
-    actor_id: string;
-    payload: JsonRecord;
-  }): unknown;
+  /**
+   * Typed from the contract rather than restated here: a second copy of the input
+   * shape drifts the moment the contract brands an id, and the drift showed up as
+   * the appender quietly widening to `unknown`.
+   */
+  appendEvent(event: AppendEventInput): Event;
 }
 
 /** The one shape an engine-authored event is written in. */
@@ -42,9 +48,11 @@ export function appendEngineEvent<A extends EventAppender>(
 ): ReturnType<A["appendEvent"]> {
   return runs.appendEvent({
     // The concrete appender's return type is what the caller gets back.
-    board_id: boardId,
-    node_id: nodeId,
-    run_id: runId,
+    // The brand enters here: this is the one place an audit event is built from
+    // plain ids, so the parse is the boundary rather than a cast at every caller.
+    board_id: boardIdSchema.parse(boardId),
+    node_id: nodeId === null ? null : nodeIdSchema.parse(nodeId),
+    run_id: runId === null ? null : runIdSchema.parse(runId),
     type,
     actor_type: "engine",
     actor_id: "engine",

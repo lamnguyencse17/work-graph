@@ -18,6 +18,7 @@ import {
   CreateBoardDialog,
 } from "../src/components/create-dialogs";
 import { NodeWorkspace } from "../src/components/node-workspace";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   updateNode: vi.fn(),
@@ -63,10 +64,10 @@ vi.mock("@dnd-kit/core", () => ({
 }));
 
 const node: WorkNode = {
-  id: "node-1",
-  board_id: "board-1",
+  id: ids.nodeId("node-1"),
+  board_id: ids.boardId("board-1"),
   kind: "work",
-  stage_node_id: "column-1",
+  stage_node_id: ids.stageId("column-1"),
   order: 0,
   title: "Test node",
   body: "Node body",

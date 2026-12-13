@@ -7,6 +7,7 @@ import {
   createClaudeQuestionProvider,
 } from "../../src/providers/claude/factory";
 import type { RunRepository } from "../../src/runs/repository";
+import * as ids from "../support/ids";
 
 const HELP_TEXT = [
   "-p, --print",
@@ -113,7 +114,7 @@ describe("createClaudeProviderFactory", () => {
     });
 
     await create({ run: claudeRun(), node });
-    await create({ run: claudeRun({ id: 2 }), node });
+    await create({ run: claudeRun({ id: ids.runId(2) }), node });
 
     expect(probes).toBe(1);
   });
