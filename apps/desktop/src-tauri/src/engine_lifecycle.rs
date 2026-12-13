@@ -813,4 +813,196 @@ mod tests {
         );
         assert_eq!(status.code(), None, "killed by a signal");
     }
+
+    /// Answers one request with a canned response, then closes.
+    ///
+    /// `probe_health` reads a real socket, and a canned reply is the only way to
+    /// exercise the branch that decides ready from not-ready without starting an
+    /// engine. The port is ephemeral so parallel cases cannot collide.
+    fn serve_once(response: &'static str) -> (SocketAddr, std::thread::JoinHandle<()>) {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind((DEFAULT_ENGINE_HOST, 0)).expect("bind loopback");
+        let address = listener.local_addr().expect("local_addr");
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0_u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (address, handle)
+    }
+
+    #[test]
+    fn a_marker_bearing_200_is_ready() {
+        let (address, handle) = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n<html><title>Work Graph</title></html>",
+        );
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/",
+            Some("<title>Work Graph</title>"),
+        );
+
+        handle.join().expect("the stub finished");
+        assert!(ready.is_ok(), "a page carrying the marker is our web child");
+    }
+
+    /// The reason `expect_body` exists: any process that bound the port first can
+    /// answer 200, and a bare status check would call that ready and then load a
+    /// stranger's page into the window.
+    #[test]
+    fn a_200_from_a_stranger_is_not_ready() {
+        let (address, handle) =
+            serve_once("HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\nhello there");
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/",
+            Some("<title>Work Graph</title>"),
+        );
+
+        handle.join().expect("the stub finished");
+        assert!(ready.is_err(), "a 200 without the marker is somebody else");
+    }
+
+    #[test]
+    fn a_server_error_is_not_ready() {
+        let (address, handle) =
+            serve_once("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\nnope");
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/health",
+            None,
+        );
+
+        handle.join().expect("the stub finished");
+        let error = ready.expect_err("503 is not ready");
+        assert!(
+            error.contains("503"),
+            "the failure names what answered instead: {error}"
+        );
+    }
+
+    #[test]
+    fn an_unbound_port_reports_the_connect_failure() {
+        // Bound to learn a free port, then released, so nothing is listening.
+        let port = {
+            use std::net::TcpListener;
+            let listener = TcpListener::bind((DEFAULT_ENGINE_HOST, 0)).expect("bind loopback");
+            listener.local_addr().expect("local_addr").port()
+        };
+        let address = format!("{DEFAULT_ENGINE_HOST}:{port}")
+            .parse::<SocketAddr>()
+            .expect("socket address");
+
+        let ready = probe_health(address, DEFAULT_ENGINE_HOST, port, "/health", None);
+
+        let error = ready.expect_err("nothing is listening");
+        assert!(
+            error.starts_with("connect:"),
+            "a refused connection is reported as such: {error}"
+        );
+    }
+
+    /// The web child never holds the engine token: it reaches the engine through
+    /// its own proxy route, and a token in its environment would be a second place
+    /// the credential exists.
+    #[test]
+    fn the_web_child_is_started_without_the_token() {
+        let config =
+            EngineConfig::for_web(Path::new("/opt/node"), Path::new("/opt/web"), 4318, 4317);
+
+        assert!(config.token.is_none(), "the web child holds no token");
+        assert_eq!(config.ready_path, "/", "the web app answers its document");
+        assert_eq!(
+            config.expect_body.as_deref(),
+            Some("<title>Work Graph</title>"),
+            "readiness needs the marker, not just a 200"
+        );
+        assert_eq!(config.args, vec!["/opt/web/server.js".to_string()]);
+        assert_eq!(config.workdir.as_deref(), Some(Path::new("/opt/web")));
+        let env: Vec<(&str, &str)> = config
+            .extra_env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(
+            env,
+            vec![
+                ("PORT", "4318"),
+                ("HOSTNAME", "127.0.0.1"),
+                ("NODE_ENV", "production"),
+                ("WORK_GRAPH_ENGINE_URL", "http://127.0.0.1:4317"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_health_url_is_built_from_the_parts_it_probes() {
+        let mut config = bare_default();
+        config.host = "127.0.0.1".to_string();
+        config = config.with_port(4319);
+        config.ready_path = "/health".to_string();
+
+        assert_eq!(config.health_url(), "http://127.0.0.1:4319/health");
+    }
+
+    /// The tail is what a person reads when the engine dies, so it is bounded and
+    /// labelled: an unbounded copy would grow with a chatty child.
+    #[test]
+    fn the_output_tail_keeps_the_last_lines_and_names_the_stream() {
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let lines = format!("{}\n\n  third  \n", "first\nsecond");
+        drain_output(
+            "stdout",
+            Box::new(std::io::Cursor::new(lines.into_bytes())),
+            Arc::clone(&tail),
+        );
+
+        let captured = lock(&tail);
+        let captured: Vec<&String> = captured.iter().collect();
+        assert_eq!(
+            captured,
+            vec![
+                &"stdout: first".to_string(),
+                &"stdout: second".to_string(),
+                // Leading indent survives on purpose: a stack frame's alignment is
+                // information. Only trailing whitespace is dropped, which is what
+                // `trim_end` says.
+                &"stdout:   third".to_string(),
+            ],
+            "blank lines are dropped and the label names the stream"
+        );
+    }
+
+    #[test]
+    fn the_output_tail_is_bounded() {
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let flood: String = (0..TAIL_LINES + 5)
+            .map(|index| format!("line {index}\n"))
+            .collect();
+        drain_output(
+            "stderr",
+            Box::new(std::io::Cursor::new(flood.into_bytes())),
+            Arc::clone(&tail),
+        );
+
+        let captured = lock(&tail);
+        assert_eq!(captured.len(), TAIL_LINES, "the tail is bounded");
+        assert_eq!(
+            captured.front().map(String::as_str),
+            Some("stderr: line 5"),
+            "the oldest lines are the ones dropped"
+        );
+    }
 }
