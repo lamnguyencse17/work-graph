@@ -109,12 +109,12 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 
 | Track | Branch | Status | Owner / Worktree | Checkpoint verified |
 | :---: | :--- | :---: | :--- | :---: |
-| Pre-flight | `feat/v2-hardening-ux-automation` | Pending | Main checkout | No |
-| `1A` | `feat/v2-1a-docs-tokens` | Pending | `../wg-wt-1a` | No |
-| `1B` | `feat/v2-1b-static-gates` | Pending | `../wg-wt-1b` | No |
-| `1C` | `feat/v2-1c-runtime-bugs` | Pending | `../wg-wt-1c` | No |
-| `1D` | `feat/v2-1d-autoflow-briefs` | Pending | `../wg-wt-1d` | No |
-| `1E` | `feat/v2-1e-css-attention` | Pending | `../wg-wt-1e` | No |
+| Pre-flight | `feat/v2-hardening-ux-automation` | Done (`237d570`) | Main checkout | Yes: 120 files / 2,264 |
+| `1A` | `feat/v2-1a-docs-tokens` | Merged (`9f1d35a`) | removed | Yes: 121 / 2,268 |
+| `1B` | `feat/v2-1b-static-gates` | Merged (`604957d`) | removed | Yes: 120 / 2,264 |
+| `1C` | `feat/v2-1c-runtime-bugs` | Merged (`9d1e2a7`); 2 items open | removed | Yes: 123 / 2,290 |
+| `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`); 3 brief items open | removed | Yes: 123 / 2,296 |
+| `1E` | `feat/v2-1e-css-attention` | Merged (`204383b`) | removed | Yes: 122 / 2,277, e2e 13 |
 | `2A` | `feat/v2-2a-shared-contracts` | Pending | `../wg-wt-2a` | No |
 | `2B` | `feat/v2-2b-eslint-ci-hooks` | Pending | `../wg-wt-2b` | No |
 | `2C` | `feat/v2-2c-test-depth` | Pending | `../wg-wt-2c` | No |
@@ -125,3 +125,13 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `3C` | `feat/v2-3c-provider-diversity` | Pending | `../wg-wt-3c` | No |
 | `3D` | `feat/v2-3d-workbench-ux` | Pending | `../wg-wt-3d` | No |
 | `3E` | `feat/v2-3e-evals-worktrees-sdk` | Pending | `../wg-wt-3e` | No |
+
+**Open inside merged tracks (tracks are removed, the work is not all done):**
+
+- `1C`: buffer events until the transaction commits (bug 2), drain question
+  promises before SQLite closes (item 9d).
+- `1D`: resolved reviewer in the worker brief, compact initial brief, delta
+  `--resume` brief. The auto-flow half is merged and green.
+
+**Checkpoint 1 is not claimed:** a phase checkpoint needs every track in the
+phase complete, and two tracks above are partial.

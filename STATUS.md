@@ -11,19 +11,30 @@ the canvas are two views of it. Hermes is the first adapter, Claude Code second.
   `docs/plans/v2-hardening/STATUS.md`.
 - Phases 1-9 are built. This program hardens them; it adds no product surface
   that the security model has not already allowed.
+- Phase 1 tracks merged: 1B static gates, 1A docs, 1E CSS and attention, 1C
+  runtime and lifecycle, 1D default auto-flow. Open inside Phase 1: 1D's three
+  brief items (reviewer in the worker brief, compact initial brief, delta
+  `--resume` brief) and 1C's two remaining items (publish after commit, drain
+  question promises).
 
 ## Gates (verified)
 
 | Gate | Result | When |
 | --- | --- | --- |
-| `pnpm check` | 120 files, 2,264 tests, exit 0 | this program, track 1B merge |
-| `pnpm check:desktop` | `cargo clippy -D warnings`, `cargo test` 2 cases | track 1B, in the worktree |
-| `pnpm e2e`, `pnpm perf`, `pnpm walk:ux` | 12 specs / green / 71 pass with 2 `live` | recorded before this program; not re-run since |
+| `pnpm check` | 123 files, 2,296 tests, exit 0 | 1D merge, this branch |
+| `pnpm check:desktop` | `cargo clippy -D warnings`, `cargo test` 4 cases | track 1C, in the worktree |
+| `pnpm e2e` | 13 specs, 54.3s, exit 0 | track 1E, in the worktree |
+| `pnpm perf`, `pnpm walk:ux` | 12 specs / green / 71 pass with 2 `live` | recorded before this program; not re-run since |
 | `pnpm live:providers`, `pnpm live:dialog` | measured 2026-12-08 on Claude 2.1.339 | needs authorization to re-run: both cost provider turns |
 
 `pnpm check` typechecks the web tests and e2e specs, formats and lints `.tsx`
 and `.css`, and bounds vitest at half the cores so a loaded host does not fail
 healthy process-spawning tests.
+
+Two environment notes for reproducing these: e2e must run with
+`env -u PLAYWRIGHT_BROWSERS_PATH` (the pinned path lacks the headless build the
+default cache has), and `check:desktop` in a worktree needs the generated
+`engine-resources` and `web-resources` from a built checkout.
 
 ## Open decisions
 
