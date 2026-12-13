@@ -58,21 +58,37 @@ const profiles: ProviderProfileSummary[] = [
     id: "pp_hermes",
     platform: "hermes",
     name: "Local Hermes",
-    models: [{ id: "gpt-5.4-mini" }],
+    models: [{ id: "gpt-5.4-mini", effort: null, provider: null }],
     capabilities: {},
     role_defaults: {
       worker: "gpt-5.4-mini",
       orchestrator: null,
       reviewer: null,
     },
+    role_efforts: { worker: null, orchestrator: null, reviewer: null },
+    effort: null,
+    tool_permissions: {
+      allowed_tools: [],
+      denied_tools: [],
+      filesystem_scope: "workspace",
+      network_access: false,
+    },
   },
   {
     id: "pp_claude",
     platform: "claude",
     name: "Local Claude",
-    models: [{ id: "sonnet-5" }],
+    models: [{ id: "sonnet-5", effort: null, provider: null }],
     capabilities: {},
     role_defaults: { worker: "sonnet-5", orchestrator: null, reviewer: null },
+    role_efforts: { worker: null, orchestrator: null, reviewer: null },
+    effort: null,
+    tool_permissions: {
+      allowed_tools: [],
+      denied_tools: [],
+      filesystem_scope: "workspace",
+      network_access: false,
+    },
   },
 ];
 
@@ -140,7 +156,6 @@ function graphWith(value: BoardSummary): BoardGraph {
     interactions: [],
     readiness: [],
     latest_event_id: 0,
-    readiness_summary: { total: 0, ready: 0, blocked: 0 },
   };
 }
 

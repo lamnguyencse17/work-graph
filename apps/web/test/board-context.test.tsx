@@ -53,7 +53,6 @@ const graph = (
   interactions: [],
   readiness: [],
   latest_event_id: 0,
-  readiness_summary: { total: 0, ready: 0, blocked: 0 },
   ...overrides,
 });
 

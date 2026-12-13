@@ -176,7 +176,6 @@ const graph: BoardGraph = {
   interactions: [],
   readiness: [],
   latest_event_id: 0,
-  readiness_summary: { total: 2, ready: 0, blocked: 2 },
 };
 
 beforeEach(() => {

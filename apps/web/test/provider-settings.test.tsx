@@ -46,6 +46,8 @@ const profile: ProviderProfileSummary = {
     orchestrator: null,
     reviewer: null,
   },
+  role_efforts: { worker: null, orchestrator: null, reviewer: null },
+  effort: null,
   tool_permissions: {
     allowed_tools: ["read"],
     denied_tools: ["delete"],

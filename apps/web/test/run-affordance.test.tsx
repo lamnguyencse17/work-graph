@@ -165,13 +165,15 @@ const profile: ProviderProfileSummary = {
   id: "pp_hermes",
   platform: "hermes",
   name: "Local Hermes",
-  models: [{ id: "gpt-5.4-mini" }],
+  models: [{ id: "gpt-5.4-mini", effort: null, provider: null }],
   capabilities: {},
   role_defaults: {
     worker: "gpt-5.4-mini",
     orchestrator: null,
     reviewer: null,
   },
+  role_efforts: { worker: null, orchestrator: null, reviewer: null },
+  effort: null,
   tool_permissions: {
     allowed_tools: [],
     denied_tools: [],

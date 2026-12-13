@@ -5,8 +5,11 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 export interface PickableModel {
   id: string;
-  label?: string | null;
-  provider?: string | null;
+  // `| undefined` because the contract's model carries the key as optional, and
+  // under exactOptionalPropertyTypes an optional-with-undefined is not the same
+  // shape as a narrower optional.
+  label?: string | null | undefined;
+  provider?: string | null | undefined;
 }
 
 /**

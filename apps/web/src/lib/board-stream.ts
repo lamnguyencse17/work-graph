@@ -1,5 +1,5 @@
 import type { Event } from "@work-graph/contracts";
-import { eventTypeSchema } from "@work-graph/contracts";
+import { eventSchema, eventTypeSchema } from "@work-graph/contracts";
 
 /**
  * Opens the board stream and forwards every event the contract defines. Named
@@ -24,9 +24,15 @@ export function openBoardStream(
   );
   const handler = (message: MessageEvent<string>): void => {
     try {
-      onEvent(JSON.parse(message.data) as Event);
+      // Parsed against the contract, because a frame is untrusted input: the
+      // engine is the only writer, but a version skew or a truncated replay would
+      // otherwise reach the board as an object with the fields it expects
+      // missing. A frame that is not an event is dropped and the next one keeps
+      // the stream going — one bad frame must not tear down a live connection.
+      const parsed = eventSchema.safeParse(JSON.parse(message.data));
+      if (parsed.success) onEvent(parsed.data);
     } catch {
-      // A malformed frame is dropped; the next frame keeps the stream going.
+      // Not JSON at all: same treatment, one frame lost.
     }
   };
   for (const type of eventTypeSchema.options) {

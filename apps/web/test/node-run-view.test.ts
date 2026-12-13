@@ -100,8 +100,21 @@ function profile(
     id,
     platform,
     name: id,
-    models: models.map((model) => ({ id: model })),
+    models: models.map((model) => ({
+      id: model,
+      effort: null,
+      provider: null,
+    })),
     capabilities: {},
+    role_defaults: { worker: null, orchestrator: null, reviewer: null },
+    role_efforts: { worker: null, orchestrator: null, reviewer: null },
+    effort: null,
+    tool_permissions: {
+      allowed_tools: [],
+      denied_tools: [],
+      filesystem_scope: "workspace",
+      network_access: false,
+    },
   };
 }
 

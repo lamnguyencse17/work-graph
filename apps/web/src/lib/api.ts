@@ -1,29 +1,48 @@
 import type {
-  BoardGraph,
-  BoardSummary,
   CreateBoardInput,
   CreateEdgeInput,
   CreateNodeInput,
   CreateProviderProfileInput,
   CreateStageInput,
-  DetectedPlatform,
-  ProviderProfileSummary,
   TransitionInput,
-  TransitionResult,
   UpdateBoardInput,
   UpdateNodeInput,
   UpdateProviderProfileInput,
   UpdateStageInput,
 } from "./types";
-import type {
-  ArtifactVersion,
-  Comment,
-  NodeQuestion,
-  QuestionAttachmentInput,
-  Run,
-  RunRetryRequest,
-  WorkNode,
+import {
+  artifactContentSchema,
+  boardGraphResponseSchema,
+  boardSummarySchema,
+  boardsResponseSchema,
+  browserOpenResponseSchema,
+  commentResponseSchema,
+  commentsResponseSchema,
+  deleteEdgeResponseSchema,
+  deletedSchema,
+  edgeSchema,
+  escalationResponseSchema,
+  nodeOutputSchema,
+  platformsResponseSchema,
+  profilesResponseSchema,
+  providerProfileViewSchema,
+  purgeNodeResponseSchema,
+  questionResponseSchema,
+  questionsResponseSchema,
+  resolutionResponseSchema,
+  runCommandResultSchema,
+  runResponseSchema,
+  skillsResponseSchema,
+  stageNodeSchema,
+  transitionResultSchema,
+  workNodeSchema,
+  type ExecutorResolution as ContractExecutorResolution,
+  type QuestionAttachmentInput,
+  type SkillSummary as ContractSkillSummary,
+  type Run,
+  type RunRetryRequest,
 } from "@work-graph/contracts";
+import { z, type ZodType } from "zod";
 
 export type { RunRetryRequest };
 
@@ -66,39 +85,14 @@ export interface StartRunResult {
  * One skill this install carries. `source` is the adapter whose skill tree it was
  * read from, so a lane can see which runs would find it.
  */
-export interface SkillSummary {
-  name: string;
-  description: string;
-  source: "hermes" | "claude";
-}
 
-/** The level the engine's resolution walk stopped at. */
-export type ExecutorResolutionLevel = "node" | "stage" | "board" | "profiles";
-
-/**
- * One reason the engine's executor resolution is not ok. `reason` is the short,
- * screen-ready phrase; `message` is the engine's full sentence. A screen
- * restates these rather than composing a cause of its own.
- */
-export interface ExecutorResolutionIssue {
-  code: string;
-  level?: ExecutorResolutionLevel;
-  reason?: string;
-  message: string;
-}
-
-/**
- * The engine's verdict on "can this node start". `platform`, `profile_id` and
- * `model` are what it resolved; `issues` names every level that was empty when
- * `ok` is false.
- */
-export interface ExecutorResolution {
-  ok: boolean;
-  platform: ProviderProfileSummary["platform"] | null;
-  profile_id: string | null;
-  model: string | null;
-  issues: ExecutorResolutionIssue[];
-}
+/** The engine's verdict on "can this node start", as the contract defines it. */
+export type ExecutorResolution = ContractExecutorResolution;
+export type ExecutorResolutionIssue = ExecutorResolution["issues"][number];
+export type ExecutorResolutionLevel = NonNullable<
+  ExecutorResolution["issues"][number]["level"]
+>;
+export type SkillSummary = ContractSkillSummary;
 
 export class ApiError extends Error {
   constructor(
@@ -117,7 +111,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<S extends ZodType>(
+  path: string,
+  schema: S,
+  init: RequestInit = {},
+): Promise<z.output<S>> {
   const response = await fetch(`/api/engine${path}`, {
     ...init,
     headers: {
@@ -150,113 +148,120 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     );
   }
 
-  return payload as T;
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) {
+    // The engine answered, but not in the shape this client was built against.
+    // Saying so is the point of the schema: the alternative was rendering
+    // `undefined` into the screen while every check stayed green.
+    throw new ApiError(
+      502,
+      "MALFORMED_RESPONSE",
+      `The engine's answer to ${path} is not the shape this screen reads.`,
+      {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      },
+    );
+  }
+  return parsed.data;
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, { method: "POST", body: JSON.stringify(body) });
+function post<S extends ZodType>(
+  path: string,
+  schema: S,
+  body: unknown,
+): Promise<z.output<S>> {
+  return request(path, schema, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
-function patch<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+function patch<S extends ZodType>(
+  path: string,
+  schema: S,
+  body: unknown,
+): Promise<z.output<S>> {
+  return request(path, schema, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
 }
 
 export const api = {
-  listBoards: () => request<{ boards: BoardSummary[] }>("/boards"),
+  listBoards: () => request("/boards", boardsResponseSchema),
   createBoard: (input: CreateBoardInput) =>
-    post<BoardSummary>("/boards", input),
+    post("/boards", boardSummarySchema, input),
   updateBoard: (id: string, input: UpdateBoardInput) =>
-    patch<BoardSummary>(`/boards/${encodeURIComponent(id)}`, input),
+    patch(`/boards/${encodeURIComponent(id)}`, boardSummarySchema, input),
   getGraph: (boardId: string) =>
-    request<BoardGraph>(`/boards/${encodeURIComponent(boardId)}/graph`),
+    request(
+      `/boards/${encodeURIComponent(boardId)}/graph`,
+      boardGraphResponseSchema,
+    ),
   listProviderProfiles: () =>
-    request<{ profiles: ProviderProfileSummary[] }>("/provider-profiles"),
+    request("/provider-profiles", profilesResponseSchema),
   /**
    * The skills installed on this machine, crawled by the engine, so a lane can
    * offer a selection instead of asking a person to type names.
    */
-  listSkills: () => request<{ skills: SkillSummary[] }>("/skills"),
+  listSkills: () => request("/skills", skillsResponseSchema),
   /**
    * Opens a page in the browser a run itself drives. A sign-in hand-off needs
    * the cookie it leaves to be in the profile the next run reads, which is why
    * the engine opens it rather than the window.
    */
   openBrowser: (url: string) =>
-    post<{ opened: boolean; url: string }>("/browser/open", { url }),
+    post("/browser/open", browserOpenResponseSchema, { url }),
   /**
    * What this machine can run. One call answers the platform, its models and
    * the effort levels its CLI advertises, so the profile form can fill itself
    * rather than asking a person to type model ids.
    */
-  listPlatforms: () => request<{ platforms: DetectedPlatform[] }>("/platforms"),
+  listPlatforms: () => request("/platforms", platformsResponseSchema),
   createProviderProfile: (input: CreateProviderProfileInput) =>
-    post<ProviderProfileSummary>("/provider-profiles", input),
+    post("/provider-profiles", providerProfileViewSchema, input),
   updateProviderProfile: (id: string, input: UpdateProviderProfileInput) =>
-    patch<ProviderProfileSummary>(
+    patch(
       `/provider-profiles/${encodeURIComponent(id)}`,
+      providerProfileViewSchema,
       input,
     ),
   deleteProviderProfile: (id: string) =>
-    request<null>(`/provider-profiles/${encodeURIComponent(id)}`, {
+    request(`/provider-profiles/${encodeURIComponent(id)}`, deletedSchema, {
       method: "DELETE",
     }),
-  createNode: (input: CreateNodeInput) =>
-    post<BoardGraph["nodes"][number] | WorkNode>("/nodes", input),
+  createNode: (input: CreateNodeInput) => post("/nodes", workNodeSchema, input),
   createStage: (input: CreateStageInput) =>
-    post<BoardGraph["stage_nodes"][number]>("/nodes", input),
+    post("/nodes", stageNodeSchema, input),
   /** What a task has produced: each run's answer and the files it left. */
   nodeOutput: (nodeId: string) =>
-    request<{
-      node_id: string;
-      stage: { id: string; name: string } | null;
-      runs: {
-        run: Run;
-        /** The stage this run happened in, not where the card sits now. */
-        stage?: { name: string | null };
-        answer: { summary: string | null; final_text: string | null };
-      }[];
-      artifacts: {
-        id: string;
-        run_id: number | null;
-        name: string;
-        /** Where the copy sits on disk, so a request can quote the path. */
-        path: string;
-        media_type: string;
-        size_bytes: number;
-        status: "available" | "unavailable";
-        /** Every run's copy of this name, oldest first; see contracts/artifact. */
-        versions: ArtifactVersion[];
-      }[];
-    }>(`/nodes/${encodeURIComponent(nodeId)}/output`),
+    request(`/nodes/${encodeURIComponent(nodeId)}/output`, nodeOutputSchema),
   /** The text of one artifact, bounded by the engine's preview limit. */
   artifactContent: (artifactId: string) =>
-    request<{
-      id: string;
-      name: string;
-      media_type: string;
-      size_bytes: number;
-      text: string | null;
-      truncated: boolean;
-    }>(`/artifacts/${encodeURIComponent(artifactId)}/content`),
+    request(
+      `/artifacts/${encodeURIComponent(artifactId)}/content`,
+      artifactContentSchema,
+    ),
   /** One run's copy of an artifact, bounded by the same preview limit. */
   artifactVersionContent: (versionId: string) =>
-    request<{
-      id: string;
-      name: string;
-      media_type: string;
-      size_bytes: number;
-      text: string | null;
-      truncated: boolean;
-    }>(`/artifact-versions/${encodeURIComponent(versionId)}/content`),
+    request(
+      `/artifact-versions/${encodeURIComponent(versionId)}/content`,
+      artifactContentSchema,
+    ),
   /** The card's requests, oldest first, with the run that read each one. */
   nodeComments: (nodeId: string) =>
-    request<{ comments: Comment[] }>(
+    request(
       `/nodes/${encodeURIComponent(nodeId)}/comments`,
+      commentsResponseSchema,
     ),
   /** A request is appended, never edited: it is the record of what was asked. */
   postComment: (nodeId: string, body: string) =>
-    post<{ comment: Comment }>(
+    post(
       `/nodes/${encodeURIComponent(nodeId)}/comments`,
+      commentResponseSchema,
       { body },
     ),
   /**
@@ -264,22 +269,25 @@ export const api = {
    * request: nothing is written to the card, and no run starts.
    */
   nodeQuestions: (nodeId: string) =>
-    request<{ questions: NodeQuestion[] }>(
+    request(
       `/nodes/${encodeURIComponent(nodeId)}/questions`,
+      questionsResponseSchema,
     ),
   askQuestion: (
     nodeId: string,
     body: string,
     attachments: readonly QuestionAttachmentInput[] = [],
   ) =>
-    post<{ question: NodeQuestion }>(
+    post(
       `/nodes/${encodeURIComponent(nodeId)}/questions`,
+      questionResponseSchema,
       { body, ...(attachments.length === 0 ? {} : { attachments }) },
     ),
   /** Stops a question that is being answered, so the card can be asked again. */
   cancelQuestion: (questionId: string) =>
-    post<{ question: NodeQuestion }>(
+    post(
       `/questions/${encodeURIComponent(questionId)}/cancel`,
+      questionResponseSchema,
       {},
     ),
   /**
@@ -287,47 +295,45 @@ export const api = {
    * recorded as a request, the run is started, and the row keeps the pointer.
    */
   escalateQuestion: (nodeId: string, questionId: string) =>
-    post<{ run: Run; question: NodeQuestion }>(
+    post(
       `/nodes/${encodeURIComponent(nodeId)}/questions/${encodeURIComponent(questionId)}/escalate`,
+      escalationResponseSchema,
       {},
     ),
   startRun: (nodeId: string) =>
-    post<StartRunResult>(`/nodes/${encodeURIComponent(nodeId)}/runs`, {}),
+    post(`/nodes/${encodeURIComponent(nodeId)}/runs`, runResponseSchema, {}),
   /**
    * The engine's own answer to "can this node run". The screen renders this
    * verdict instead of re-deriving the resolution walk.
    */
   executorResolution: (nodeId: string) =>
-    request<{ resolution: ExecutorResolution }>(
+    request(
       `/nodes/${encodeURIComponent(nodeId)}/executor-resolution`,
+      resolutionResponseSchema,
     ),
   updateStage: (id: string, input: UpdateStageInput) =>
-    request<BoardGraph["stage_nodes"][number]>(
-      `/stages/${encodeURIComponent(id)}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(input),
-      },
-    ),
-  updateNode: (id: string, input: UpdateNodeInput) =>
-    request<BoardGraph["nodes"][number]>(`/nodes/${encodeURIComponent(id)}`, {
+    request(`/stages/${encodeURIComponent(id)}`, stageNodeSchema, {
       method: "PATCH",
       body: JSON.stringify(input),
     }),
-  createEdge: (input: CreateEdgeInput) =>
-    post<BoardGraph["edges"][number]>("/edges", input),
+  updateNode: (id: string, input: UpdateNodeInput) =>
+    request(`/nodes/${encodeURIComponent(id)}`, workNodeSchema, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  createEdge: (input: CreateEdgeInput) => post("/edges", edgeSchema, input),
   deleteEdge: (id: string) =>
-    request<{ deleted: boolean; readiness_changed: string[] }>(
-      `/edges/${encodeURIComponent(id)}`,
-      { method: "DELETE" },
-    ),
+    request(`/edges/${encodeURIComponent(id)}`, deleteEdgeResponseSchema, {
+      method: "DELETE",
+    }),
   /**
    * Deletes a work node or a stage. A task with run history is archived
    * instead: runs are the audit trail and are never deleted.
    */
   deleteNode: (id: string, options: { archive?: boolean } = {}) =>
-    request<unknown>(
+    request(
       `/nodes/${encodeURIComponent(id)}${options.archive === true ? "?archive=true" : ""}`,
+      z.unknown(),
       { method: "DELETE" },
     ),
   /**
@@ -336,25 +342,23 @@ export const api = {
    * never have existed.
    */
   purgeNode: (id: string) =>
-    post<{
-      purged: boolean;
-      node_id: string;
-      run_count: number;
-      event_id: number;
-    }>(`/nodes/${encodeURIComponent(id)}/purge`, {}),
+    post(`/nodes/${encodeURIComponent(id)}/purge`, purgeNodeResponseSchema, {}),
   transitionNode: (id: string, input: TransitionInput) =>
-    post<TransitionResult>(
+    post(
       `/nodes/${encodeURIComponent(id)}/transitions`,
+      transitionResultSchema,
       input,
     ),
   retryRun: (runId: number, input: RunRetryInput) =>
-    post<{ run: Run; event_id: number }>(
+    post(
       `/runs/${encodeURIComponent(String(runId))}/retry`,
+      runResponseSchema,
       input,
     ),
   sendRunCommand: (runId: number, input: RunCommandInput) =>
-    post<RunCommandAccepted | RunCancelled>(
+    post(
       `/runs/${encodeURIComponent(String(runId))}/commands`,
+      runCommandResultSchema,
       input,
     ),
 };
