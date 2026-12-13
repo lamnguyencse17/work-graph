@@ -196,6 +196,21 @@ class InvalidQueuedRunError extends Error {
 }
 
 /** Owns provider execution while the database remains the durable queue. */
+/**
+ * Thrown inside a command transaction to force a rollback.
+ *
+ * `apply` writes `applied` before the interaction is resolved, so a refusal
+ * discovered afterwards cannot simply be returned: the transaction would commit
+ * a decided command that nothing decided. The throw undoes the write, and the
+ * caller turns it back into the refusal it is.
+ */
+class CommandRollback extends Error {
+  constructor(readonly code: RunCommandFailureCode) {
+    super("The command was refused after its row had been applied.");
+    this.name = "CommandRollback";
+  }
+}
+
 export class RunSupervisor {
   private readonly database: DatabaseHandle;
   private readonly queue: RunQueueRepository;
@@ -824,7 +839,7 @@ export class RunSupervisor {
           sleep: this.sleep,
           admitAnswer: (command) => this.answerRefusal(command),
           applyClaimed: (command) =>
-            this.applyClaimedCommand(command, item, run),
+            this.applyClaimedOrRefuse(command, item, run),
           onError: (operation, error, runId) =>
             this.reportError(operation, error, runId),
         },
@@ -1004,6 +1019,26 @@ export class RunSupervisor {
    * provider never received would leave a decided interaction and a run that
    * cannot be asked again.
    */
+  /**
+   * The delivery seam sees a refusal, not a rollback: a rolled-back transaction
+   * leaves the command claimed, and the claim has to be settled as refused so
+   * the person sees why their answer did not take.
+   */
+  private applyClaimedOrRefuse(
+    command: RunCommand,
+    item: ActiveRun,
+    run: Run,
+  ): CommandApplyResult {
+    try {
+      return this.applyClaimedCommand(command, item, run);
+    } catch (error) {
+      if (error instanceof CommandRollback) {
+        return { kind: "refused", code: error.code };
+      }
+      throw error;
+    }
+  }
+
   private applyClaimedCommand(
     command: RunCommand,
     item: ActiveRun,
@@ -1026,10 +1061,9 @@ export class RunSupervisor {
       if (applied.kind === "answer") {
         const resolved = this.resolveAnswer(applied);
         if (resolved === null) {
-          return {
-            kind: "refused" as const,
-            code: RUN_COMMAND_INTERACTION_MISMATCH_CODE,
-          };
+          // Rolling back is the point: the row is already `applied`, and a
+          // refusal returned from inside the transaction would commit it.
+          throw new CommandRollback(RUN_COMMAND_INTERACTION_MISMATCH_CODE);
         }
         events.push(resolved);
       }
@@ -1335,6 +1369,21 @@ export class RunSupervisor {
    * predicate runs inside the apply transaction, so admission and application
    * cannot disagree on what "still waiting" means.
    */
+  /**
+   * Whether this process may act on the run right now.
+   *
+   * Ownership is not enough: a lease that has run out no longer authorises a
+   * write, because recovery may already have handed the run to another engine.
+   * An expired lease held by the same owner is the shape a stalled event loop or
+   * a sleeping machine leaves behind, and acting on it is how two supervisors
+   * end up answering one dialog.
+   */
+  private holdsLiveLease(run: Run): boolean {
+    if (run.lease_owner !== this.owner) return false;
+    if (run.lease_expires_at === null) return false;
+    return run.lease_expires_at > this.clock();
+  }
+
   private answerRefusal(
     command: Extract<RunCommand, { kind: "answer" }>,
   ): RunCommandFailureCode | "continue" | null {
@@ -1345,7 +1394,7 @@ export class RunSupervisor {
       // place, the answer starts the run that continues the work.
       return this.continuationAdmission(command, run);
     }
-    if (run.lease_owner !== this.owner) {
+    if (!this.holdsLiveLease(run)) {
       return RUN_COMMAND_INTERACTION_MISMATCH_CODE;
     }
     const interaction = this.workflow.getInteraction(
@@ -1392,7 +1441,7 @@ export class RunSupervisor {
     command: Extract<RunCommand, { kind: "answer" }>,
   ): Event | null {
     const run = this.runs.getRun(command.run_id);
-    if (run === null || run.lease_owner !== this.owner) return null;
+    if (run === null || !this.holdsLiveLease(run)) return null;
     // A dialog is only answerable while the run is blocked on it; an answer to
     // a run that already moved must never be recorded as successful.
     if (run.status !== "waiting_input" && run.status !== "waiting_approval") {
@@ -1448,7 +1497,7 @@ export class RunSupervisor {
     const interactionId = `i_${item.runId}_${request.provider_request_id}`;
     const event = this.database.transaction(() => {
       const current = this.runs.getRun(item.runId);
-      if (current === null || current.lease_owner !== this.owner) return null;
+      if (current === null || !this.holdsLiveLease(current)) return null;
       if (this.workflow.getInteraction(interactionId) !== null) return null;
 
       this.workflow.createInteraction(
@@ -1625,21 +1674,34 @@ export class RunSupervisor {
           ? (summary ?? "Run completed.")
           : stripHumanMarker(summary ?? "") ||
             `Run ${current.id} stopped at a step a person has to take; the card holds the hand-off.`;
-      // Before settlement, because a transition is recorded against a live run:
-      // the provider has answered, and the card's move belongs to that answer. A
-      // follow-up first goes back to the lane it was started from, so the move that
-      // follows is that lane's rule and not the Running lane's.
-      const restored = this.returnToOrigin(current, item.node);
-      this.advanceOnComplete(current, restored);
-      const write = this.writeTerminal(current, item.node, {
-        status: "completed",
-        type: "run.completed",
-        endedAt: this.clock(),
-        exitReason: "Completed.",
-        error: null,
-        payload: { summary: answer },
+      // One transaction, with the fenced terminal write first. The move belongs
+      // to the answer, but only a supervisor still holding the lease may record
+      // that answer: moving the card before the fence means a lost lease leaves
+      // the card where recovery is about to settle a run from another engine.
+      const settlement = this.database.transaction(() => {
+        // The fence comes first and covers the move. A transition is recorded
+        // against a live run, so the move cannot come after the terminal write;
+        // checking the lease here is what keeps a supervisor that lost it from
+        // moving a card it may no longer settle.
+        const live = this.runs.getRun(item.runId);
+        if (live === null || !this.holdsLiveLease(live)) return null;
+        // A follow-up first goes back to the lane it was started from, so the
+        // move that follows is that lane's rule and not the Running lane's.
+        const restored = this.returnToOrigin(live, item.node);
+        this.advanceOnComplete(live, restored);
+        const terminal = this.writeTerminal(live, item.node, {
+          status: "completed",
+          type: "run.completed",
+          endedAt: this.clock(),
+          exitReason: "Completed.",
+          error: null,
+          payload: { summary: answer },
+        });
+        if (terminal === null) return null;
+        return { write: terminal, restored };
       });
-      if (write !== null) {
+      if (settlement !== null) {
+        const { write, restored } = settlement;
         this.eventBroker.publish(write.event);
         for (const event of write.sideEvents) {
           this.eventBroker.publish(event);

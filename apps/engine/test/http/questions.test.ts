@@ -255,6 +255,43 @@ describe("handing a question to a run", () => {
     expect(questions.get(questionId)?.escalated_run_id).toBe(body.run.id);
   });
 
+  it("leaves no comment behind when the hand-off cannot start a run", async () => {
+    // The hand-off writes the question into the card's thread and then starts a
+    // run. When the start is refused, the refusal must take the comment with it:
+    // a card left holding a request for a run that does not exist reads as work
+    // in flight that nobody is doing.
+    const asked_ = await request("POST", `/api/nodes/${nodeId}/questions`, {
+      body: "Which commit introduced the away rule?",
+    });
+    const questionId = (asked_.json() as { question: { id: string } }).question
+      .id;
+    expect((await settled(questionId))?.status).toBe("answered");
+
+    // A live run on the node is what makes the second start a refusal.
+    const live = await request("POST", `/api/nodes/${nodeId}/runs`, {});
+    expect(live.status).toBe(201);
+    const before = (
+      (await request("GET", `/api/nodes/${nodeId}/comments`)).json() as {
+        comments: unknown[];
+      }
+    ).comments.length;
+
+    const handed = await request(
+      "POST",
+      `/api/nodes/${nodeId}/questions/${questionId}/escalate`,
+      {},
+    );
+
+    expect(handed.status).toBe(409);
+    const after = (
+      (await request("GET", `/api/nodes/${nodeId}/comments`)).json() as {
+        comments: unknown[];
+      }
+    ).comments.length;
+    expect(after).toBe(before);
+    expect(questions.get(questionId)?.escalated_run_id).toBeNull();
+  });
+
   it("refuses to hand over a question that is still being answered", async () => {
     // A row that is still open is the one state the hand-off must refuse: the
     // runner owns it, and a run started now would race the answer being written.

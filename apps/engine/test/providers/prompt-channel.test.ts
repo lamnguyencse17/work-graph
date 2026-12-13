@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -163,6 +164,61 @@ describe("prompt channel bridge", () => {
       .content;
     expect(JSON.parse(content[0]?.text ?? "null")).toMatchObject({
       behavior: "deny",
+    });
+  });
+});
+
+describe("the ask socket", () => {
+  it("stops reading a line that runs past the ask bound", async () => {
+    // One ask is bounded at 64 KiB. A writer that never sends a newline would
+    // otherwise be buffered whole, so a bug in the bridge — the process on the
+    // other end of this socket — becomes this process's memory.
+    const channel = await startPromptChannel();
+    cleanups.push(() => channel.close());
+    const config = JSON.parse(readFileSync(channel.mcpConfigPath, "utf8")) as {
+      mcpServers: Record<string, { env: Record<string, string> }>;
+    };
+    const socketPath = config.mcpServers["work-graph"]?.env.WG_PROMPT_SOCKET;
+    if (socketPath === undefined)
+      throw new Error("no socket path in the config");
+
+    const socket = connect(socketPath);
+    cleanups.push(() => socket.destroy());
+    // The server hangs up on a writer that runs past the bound, so this side's
+    // pending write fails: EPIPE here is the expected outcome, not a failure.
+    socket.on("error", () => {});
+    await new Promise<void>((resolve) =>
+      socket.once("connect", () => resolve()),
+    );
+    const closed = new Promise<void>((resolve) =>
+      socket.once("close", () => resolve()),
+    );
+
+    socket.write("x".repeat(128 * 1024));
+
+    const outcome = await Promise.race([
+      closed.then(() => "closed" as const),
+      new Promise<"timeout">((resolve) =>
+        setTimeout(() => resolve("timeout"), 2_000),
+      ),
+    ]);
+    expect(outcome).toBe("closed");
+
+    // The channel still works: one bad writer is not the transport. A fresh
+    // connection delivers an ask the way the bridge does.
+    const second = connect(socketPath);
+    cleanups.push(() => second.destroy());
+    second.on("error", () => {});
+    await new Promise<void>((resolve) =>
+      second.once("connect", () => resolve()),
+    );
+    second.write(
+      `${JSON.stringify({ id: "toolu_1", toolName: "Bash", input: { command: "ls" } })}\n`,
+    );
+
+    await expect(channel.nextAsk()).resolves.toMatchObject({
+      id: "toolu_1",
+      toolName: "Bash",
     });
   });
 });

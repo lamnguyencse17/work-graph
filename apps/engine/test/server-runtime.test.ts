@@ -6,6 +6,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { Agent, request as httpRequest, type IncomingMessage } from "node:http";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { providerProfileSchema } from "@work-graph/contracts";
@@ -460,6 +462,49 @@ if (first) process.exitCode = 1;
         throw new Error(`Unexpected provider output: ${output.type}`);
       }
     }).rejects.toMatchObject({ reason: "invalid_provider_configuration" });
+  });
+
+  it("survives an error on an open event stream", async () => {
+    await startRuntime();
+
+    // A client that vanishes mid-write makes the raw socket emit `error`. With no
+    // listener, Node raises ERR_UNHANDLED_ERROR and the engine process goes down
+    // with it, so one dropped browser tab would stop every run in the app.
+    const sockets: Socket[] = [];
+    running!.app.server.on("connection", (socket) => {
+      sockets.push(socket as Socket);
+    });
+    // A pooled connection would already be established, so the server would never
+    // announce it: the stream needs a socket of its own.
+    const agent = new Agent({ keepAlive: false });
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const pending = httpRequest(
+        `${running!.address}/api/events?board_id=${boardId}`,
+        { method: "GET", agent, headers: { authorization: `Bearer ${TOKEN}` } },
+        resolve,
+      );
+      pending.on("error", reject);
+      pending.end();
+    });
+
+    try {
+      expect(response.statusCode).toBe(200);
+      await expect
+        .poll(() => sockets.length, { timeout: 5_000 })
+        .toBeGreaterThan(0);
+      const socket = sockets[sockets.length - 1];
+
+      expect(() =>
+        socket?.emit("error", new Error("client went away")),
+      ).not.toThrow();
+
+      // The engine is still serving: the stream's failure took nothing with it.
+      const after = await api("/api/boards");
+      expect(after.status).toBe(200);
+    } finally {
+      response.destroy();
+      agent.destroy();
+    }
   });
 
   it("runs the Hermes adapter through the real Fastify and SSE path", async () => {

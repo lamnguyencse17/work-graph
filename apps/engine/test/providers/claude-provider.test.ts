@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -455,6 +456,13 @@ async function answerPermissionAsk(
   };
 }
 
+/** The prompt channel's scratch directories, which are removed when it closes. */
+function askScratchDirectories(): string[] {
+  return readdirSync(tmpdir())
+    .filter((name) => name.startsWith("wg-ask-"))
+    .sort();
+}
+
 describe("ClaudeProvider", () => {
   it("refuses an argv that would carry a credential, before any process starts", async () => {
     // Assembled at runtime so this fixture is never itself a secret-shaped
@@ -462,8 +470,15 @@ describe("ClaudeProvider", () => {
     // readable by anything on the machine, so the refusal has to happen first.
     const credential = ["sk", "ant", "AbCdEfGhIjKlMnOpQrStUvWx"].join("-");
     const setup = fixture("ok", { model: credential });
+    // The prompt channel is opened before the argv is checked, because the flag
+    // that carries it is part of the argv. A refused run must close it: an open
+    // channel is an owner-only socket and a scratch directory that outlive the
+    // turn that never happened.
+    const scratchBefore = askScratchDirectories();
 
     const { outputs, error } = await settle(setup);
+
+    expect(askScratchDirectories()).toEqual(scratchBefore);
 
     expect(outputs).toEqual([]);
     expect(error).toMatchObject({

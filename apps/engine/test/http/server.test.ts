@@ -377,6 +377,35 @@ describe("engine HTTP security and health", () => {
     expect(graph.listBoards()).toEqual([]);
   });
 
+  it("rejects a cross-origin mutation even when no token is configured", async () => {
+    // A token is optional for a loopback, single-user engine. The Origin check is
+    // not: without it any page the person has open could POST to this engine, and
+    // the engine would execute it with full authority.
+    const tokenless = buildServer({
+      database,
+      localToken: undefined,
+      allowedOrigin: ALLOWED_ORIGIN,
+      logger: false,
+    });
+    await tokenless.ready();
+    try {
+      const response = await tokenless.inject({
+        method: "POST",
+        url: "/api/boards",
+        headers: { origin: "https://example.invalid" },
+        payload: { name: "Cross-origin", goal: "" },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        error: { code: "ORIGIN_REJECTED" },
+      });
+      expect(graph.listBoards()).toEqual([]);
+    } finally {
+      await tokenless.close();
+    }
+  });
+
   it("defaults engine configuration to loopback", () => {
     expect(
       loadEngineConfig({

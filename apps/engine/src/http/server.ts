@@ -214,8 +214,16 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   );
 
   app.addHook("onRequest", async (request) => {
-    // No token configured means no boundary to enforce; the engine is loopback-only
-    // and single-user. Setting one turns the check back on for every API path.
+    // The Origin check is the cross-site boundary and it does not depend on the
+    // token. A token is optional: this engine is loopback-only and single-user,
+    // so most installs run without one. Leaving the origin check inside that
+    // branch meant a tokenless engine accepted a POST from any page the person
+    // had open, and executed it as itself — which is the whole CSRF surface.
+    if (isApiPath(request.routeOptions.url)) {
+      validateOrigin(request, options.allowedOrigin);
+    }
+
+    // No token configured means no bearer boundary to enforce.
     if (options.localToken === undefined) {
       return;
     }
@@ -595,14 +603,19 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
         { node_id: id, question_id: qid },
       );
     }
-    comments.create({
-      node_id: id,
-      author: "human",
-      body: `${question.body}\n\n(A question asked beside the card; this run is started to answer it.)`,
-    });
     let queued;
     try {
-      queued = runCommands.startManual(id);
+      // One transaction: the request and the run commit together or not at all.
+      // The comment is written first, so a refused start would otherwise leave a
+      // card holding a request nobody is answering.
+      queued = database.transaction(() => {
+        comments.create({
+          node_id: id,
+          author: "human",
+          body: `${question.body}\n\n(A question asked beside the card; this run is started to answer it.)`,
+        });
+        return runCommands.startManual(id);
+      });
     } catch (error) {
       if (!(error instanceof RunCommandError)) throw error;
       throw new HttpError(

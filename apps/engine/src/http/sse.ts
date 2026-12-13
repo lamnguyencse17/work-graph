@@ -116,6 +116,7 @@ export function registerSseRoute(
       queue.close();
       if (heartbeat !== undefined) clearInterval(heartbeat);
       socket.off("close", cleanup);
+      socket.off("error", cleanup);
     };
     const queue = new SseSubscriberQueue({
       capacity: queueCapacityFor(SSE_REPLAY_LIMIT),
@@ -126,6 +127,10 @@ export function registerSseRoute(
     });
     unsubscribe = options.eventBroker.subscribe(parsed.data.board_id, queue);
     socket.on("close", cleanup);
+    // A failed write is a disconnect with no close of its own. Listening for it
+    // is what removes the subscriber and stops the heartbeat, instead of leaving
+    // both alive for the life of the process.
+    socket.on("error", cleanup);
 
     const replay = replayEvents(options.database, parsed.data.board_id, after);
     // The extra row is the truncation probe, not a frame: sending it would replay
