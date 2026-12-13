@@ -9,6 +9,7 @@ import {
   type ProviderRuntimeSnapshot,
   type Run,
   type RunProviderOutput,
+  isRecord,
 } from "@work-graph/contracts";
 import {
   MAX_RUN_BUDGET_SECONDS,
@@ -153,10 +154,6 @@ function optionalToolList(values: readonly string[]): string[] {
     list.push(tool);
   }
   return list;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   JSON_MAX_BYTES,
   JSON_MAX_DEPTH,
   JSON_MAX_OBJECT_KEYS,
+  isRecord,
   jsonRecordSchema,
   jsonValueSchema,
 } from "../src/json";
@@ -240,5 +241,18 @@ describe("jsonRecordSchema", () => {
     cyclic.self = cyclic;
 
     expect(jsonRecordSchema.safeParse(cyclic).success).toBe(false);
+  });
+});
+
+describe("isRecord", () => {
+  it("accepts a plain object and refuses everything else", () => {
+    // Five copies of this existed, and they disagreed: one counted an array as a
+    // record, which let a list payload reach code that indexed it by key.
+    expect(isRecord({ a: 1 })).toBe(true);
+    expect(isRecord([])).toBe(false);
+    expect(isRecord(null)).toBe(false);
+    expect(isRecord("a")).toBe(false);
+    expect(isRecord(0)).toBe(false);
+    expect(isRecord(undefined)).toBe(false);
   });
 });

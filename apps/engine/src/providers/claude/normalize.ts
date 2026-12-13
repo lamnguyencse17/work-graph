@@ -1,3 +1,4 @@
+import { isRecord } from "@work-graph/contracts";
 import type { JsonRecord, RunProviderOutput } from "@work-graph/contracts";
 import {
   interactionRequestSchema,
@@ -67,10 +68,6 @@ const NO_DIALOGS: ClaudeDialogCapabilities = {
 
 /** Correlation tokens and provider ids share one bounded alphabet. */
 const TOKEN = PROVIDER_CORRELATION_TOKEN;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function boundedToken(value: unknown, limit: number): string | null {
   if (typeof value !== "string") return null;

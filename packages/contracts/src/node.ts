@@ -113,6 +113,13 @@ function refineNode(node: RefinableNode, ctx: z.RefinementCtx) {
  * Canonical work-node shape: the node plus where it sits. `stage_node_id: null` is
  * work the board owns but no lane holds yet.
  */
+/**
+ * The two things a node can be: a stage in the flow, or a unit of work in one.
+ * The engine's CHECK constraint is generated from this list.
+ */
+export const nodeKindSchema = z.enum(["stage", "work"]);
+export type NodeKind = z.infer<typeof nodeKindSchema>;
+
 export const workNodeSchema = nodeObjectSchema
   .extend({
     kind: z.literal("work").default("work"),

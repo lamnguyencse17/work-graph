@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { isRecord } from "@work-graph/contracts";
 import type { ProviderEffort } from "@work-graph/contracts";
 import {
   resolveBinaryPath,
@@ -94,10 +95,6 @@ function lookupOptions(
       ? {}
       : { loginShellLookup: options.loginShellLookup }),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readJson(path: string): unknown {

@@ -1,4 +1,8 @@
 import { z } from "zod";
+
+/** Whether the copy a run left on disk is still there to read. */
+export const artifactStatusSchema = z.enum(["available", "unavailable"]);
+export type ArtifactStatus = z.infer<typeof artifactStatusSchema>;
 import { idSchema, intIdSchema, timestampSchema } from "./scalars";
 
 /**

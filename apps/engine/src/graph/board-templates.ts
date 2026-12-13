@@ -1,5 +1,7 @@
 import {
+  boardTemplateSchema,
   stageNodeSchema,
+  type BoardTemplate,
   type Column,
   type StageNode,
 } from "@work-graph/contracts";
@@ -8,8 +10,12 @@ import {
   DEFAULT_BOARD_STATES,
 } from "@work-graph/workflow";
 
-export const BOARD_TEMPLATES = ["default", "scratch"] as const;
-export type BoardTemplate = (typeof BOARD_TEMPLATES)[number];
+/**
+ * The template names live in the HTTP contract now: the web form chooses from
+ * the same list the seeder branches on, and both read it from one place.
+ */
+export const BOARD_TEMPLATES = boardTemplateSchema.options;
+export type { BoardTemplate };
 
 /**
  * The default board is the six stages the board view can actually draw, in
