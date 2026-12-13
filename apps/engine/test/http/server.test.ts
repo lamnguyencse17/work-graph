@@ -849,6 +849,151 @@ describe("engine HTTP boards and graph", () => {
     expect(response.json().command).toMatchObject({ kind: "answer" });
   });
 
+  it("returns the stored answer for an idempotent replay instead of a duplicate refusal", async () => {
+    // A client that retries an answer after a timeout sends the same
+    // `idempotency_key`. The duplicate fence must not read that retry as a second
+    // answer for the same interaction, or the retry is refused with 409 and the
+    // caller cannot tell a lost response from a rejected one.
+    const { node, runId } = await seedRunningNode();
+    workflow.createInteraction({
+      id: ids.interactionId("i_answer_replay_once"),
+      node_id: node.id,
+      run_id: runId,
+      type: "question",
+      status: "waiting",
+      request: {
+        title: "Approve the command",
+        prompt: "Run the pending command?",
+        options: [],
+        context: {},
+      },
+      response: null,
+      answered_at: null,
+      approver_kind: null,
+      approver_run_id: null,
+      approver_node_id: null,
+      stale_at: null,
+      stale_reason: null,
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+    const payload = {
+      kind: "answer",
+      idempotency_key: "answer_replay_once",
+      payload: {
+        interaction_id: "i_answer_replay_once",
+        response: { approved: true, answer: null, note: null },
+      },
+    };
+
+    const first = await request("POST", `/api/runs/${runId}/commands`, {
+      payload,
+    });
+    const replay = await request("POST", `/api/runs/${runId}/commands`, {
+      payload,
+    });
+
+    expect(first.statusCode, first.body).toBe(201);
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect(replay.json().command.id).toBe(first.json().command.id);
+    expect(replay.json().event_id).toBeNull();
+    expect(commandRowCount()).toBe(1);
+  });
+
+  it("accepts an answer for an expired interaction whose run has ended", async () => {
+    // A dialog can expire while its run is still alive, and that answer is a
+    // refusal. When the run has ended the answer is late but not wrong: it is the
+    // input that continues the work, so the supervisor has to see it. Refusing it
+    // here leaves `settleLateAnswers()` with nothing to settle.
+    const { node, runId } = await seedRunningNode();
+    workflow.createInteraction({
+      id: ids.interactionId("i_answer_late_expired"),
+      node_id: node.id,
+      run_id: runId,
+      type: "question",
+      status: "expired",
+      request: {
+        title: "Approve the command",
+        prompt: "Run the pending command?",
+        options: [],
+        context: {},
+      },
+      response: null,
+      answered_at: null,
+      approver_kind: null,
+      approver_run_id: null,
+      approver_node_id: null,
+      stale_at: null,
+      stale_reason: null,
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+    const run = runs.listRuns(node.id)[0]!;
+    runs.updateRun({
+      ...run,
+      status: "completed",
+      ended_at: new Date(
+        new Date(run.started_at ?? run.created_at).getTime() + 60_000,
+      ).toISOString(),
+    });
+
+    const response = await request("POST", `/api/runs/${runId}/commands`, {
+      payload: {
+        kind: "answer",
+        idempotency_key: "answer_late_expired",
+        payload: {
+          interaction_id: "i_answer_late_expired",
+          response: { approved: true, answer: null, note: null },
+        },
+      },
+    });
+
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json().command).toMatchObject({
+      kind: "answer",
+      state: "accepted",
+    });
+  });
+
+  it("still refuses an answer for an expired interaction on a live run", async () => {
+    // The run is alive and its dialog is dead: taking the answer would apply it
+    // to a turn that is no longer waiting on it.
+    const { node, runId } = await seedRunningNode();
+    workflow.createInteraction({
+      id: ids.interactionId("i_answer_expired_live"),
+      node_id: node.id,
+      run_id: runId,
+      type: "question",
+      status: "expired",
+      request: {
+        title: "Approve the command",
+        prompt: "Run the pending command?",
+        options: [],
+        context: {},
+      },
+      response: null,
+      answered_at: null,
+      approver_kind: null,
+      approver_run_id: null,
+      approver_node_id: null,
+      stale_at: null,
+      stale_reason: null,
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+
+    const response = await request("POST", `/api/runs/${runId}/commands`, {
+      payload: {
+        kind: "answer",
+        idempotency_key: "answer_expired_live",
+        payload: {
+          interaction_id: "i_answer_expired_live",
+          response: { approved: true, answer: null, note: null },
+        },
+      },
+    });
+
+    expectError(response, 409, "COMMAND_INTERACTION_MISMATCH");
+    expect(commandRowCount()).toBe(0);
+  });
+
   it("refuses mid-run input when the run does not advertise the capability", async () => {
     const { runId } = await seedRunningNode();
 

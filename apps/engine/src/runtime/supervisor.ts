@@ -222,6 +222,22 @@ class CommandRollback extends Error {
   }
 }
 
+/**
+ * Thrown inside a settlement transaction when the terminal write is refused.
+ *
+ * The lane move and the terminal write are one decision: a run that could not be
+ * settled — its lease moved to another engine, or its status is no longer
+ * settleable — must not leave a card moved into a lane that no recorded run
+ * explains. Returning `null` from the transaction would commit the move, so the
+ * refusal is thrown and the caller reads it back as "nothing settled".
+ */
+class SettlementRollback extends Error {
+  constructor() {
+    super("The terminal write was refused; the settlement rolled back.");
+    this.name = "SettlementRollback";
+  }
+}
+
 export class RunSupervisor {
   private readonly database: DatabaseHandle;
   private readonly queue: RunQueueRepository;
@@ -394,8 +410,6 @@ export class RunSupervisor {
 
   async stop(): Promise<void> {
     this.stopping = true;
-    this.lock?.release();
-    this.lock = null;
     this.signalWork();
     for (const item of [...this.active.values()]) {
       item.cancelReason = "stop";
@@ -411,20 +425,28 @@ export class RunSupervisor {
         promise: this.cancelAndSettle(item, "stop"),
       })),
     ];
-    const results = await Promise.allSettled(
-      pending.map((entry) => entry.promise),
-    );
-    results.forEach((result, index) => {
-      if (result.status !== "rejected") return;
-      const entry = pending[index]!;
-      this.reportError(
-        entry.operation,
-        result.reason,
-        "runId" in entry ? entry.runId : undefined,
+    try {
+      const results = await Promise.allSettled(
+        pending.map((entry) => entry.promise),
       );
-    });
-    this.started = false;
-    this.loopPromise = null;
+      results.forEach((result, index) => {
+        if (result.status !== "rejected") return;
+        const entry = pending[index]!;
+        this.reportError(
+          entry.operation,
+          result.reason,
+          "runId" in entry ? entry.runId : undefined,
+        );
+      });
+    } finally {
+      // The claim is released only once nothing this engine owns is still being
+      // written: another engine taking the database mid-settlement is exactly the
+      // two-writer case the lock exists to prevent.
+      this.lock?.release();
+      this.lock = null;
+      this.started = false;
+      this.loopPromise = null;
+    }
   }
 
   enqueue(runId: number): void {
@@ -1556,6 +1578,11 @@ export class RunSupervisor {
     const event = this.inTransaction(() => {
       const current = this.runs.getRun(item.runId);
       if (current === null || !this.holdsLiveLease(current)) return null;
+      // A dialog belongs to a run that can still be settled. The schema already
+      // refuses a lease on a terminal run, so this is belt-and-braces: it states
+      // the invariant where the dialog is created, and it would catch a future
+      // status that holds a lease without being answerable.
+      if (!SETTLEABLE_RUN_STATUSES.includes(current.status)) return null;
       if (this.workflow.getInteraction(interactionId) !== null) return null;
 
       this.workflow.createInteraction(
@@ -1738,28 +1765,37 @@ export class RunSupervisor {
       // to the answer, but only a supervisor still holding the lease may record
       // that answer: moving the card before the fence means a lost lease leaves
       // the card where recovery is about to settle a run from another engine.
-      const settlement = this.inTransaction(() => {
-        // The fence comes first and covers the move. A transition is recorded
-        // against a live run, so the move cannot come after the terminal write;
-        // checking the lease here is what keeps a supervisor that lost it from
-        // moving a card it may no longer settle.
-        const live = this.runs.getRun(item.runId);
-        if (live === null || !this.holdsLiveLease(live)) return null;
-        // A follow-up first goes back to the lane it was started from, so the
-        // move that follows is that lane's rule and not the Running lane's.
-        const restored = this.returnToOrigin(live, item.node);
-        this.advanceOnComplete(live, restored);
-        const terminal = this.writeTerminal(live, item.node, {
-          status: "completed",
-          type: "run.completed",
-          endedAt: this.clock(),
-          exitReason: "Completed.",
-          error: null,
-          payload: { summary: answer },
+      let settlement: { write: TerminalWrite; restored: WorkNode } | null =
+        null;
+      try {
+        settlement = this.inTransaction(() => {
+          // The fence comes first and covers the move. A transition is recorded
+          // against a live run, so the move cannot come after the terminal write;
+          // checking the lease here is what keeps a supervisor that lost it from
+          // moving a card it may no longer settle.
+          const live = this.runs.getRun(item.runId);
+          if (live === null || !this.holdsLiveLease(live)) return null;
+          // A follow-up first goes back to the lane it was started from, so the
+          // move that follows is that lane's rule and not the Running lane's.
+          const restored = this.returnToOrigin(live, item.node);
+          this.advanceOnComplete(live, restored);
+          const terminal = this.writeTerminal(live, item.node, {
+            status: "completed",
+            type: "run.completed",
+            endedAt: this.clock(),
+            exitReason: "Completed.",
+            error: null,
+            payload: { summary: answer },
+          });
+          // A refused terminal write rolls the moves back rather than committing a
+          // card into a lane with no recorded run behind it.
+          if (terminal === null) throw new SettlementRollback();
+          return { write: terminal, restored };
         });
-        if (terminal === null) return null;
-        return { write: terminal, restored };
-      });
+      } catch (error) {
+        if (!(error instanceof SettlementRollback)) throw error;
+        settlement = null;
+      }
       if (settlement !== null) {
         const { write, restored } = settlement;
         this.publish(write.event);
@@ -2108,22 +2144,34 @@ export class RunSupervisor {
     try {
       const current = this.runs.getRun(item.runId);
       if (current === null) return;
-      // Cancelled is settled too: the card goes back to the lane the follow-up
+      // Canceled is settled too: the card goes back to the lane the follow-up
       // was started from, rather than staying in Running for a run that stopped.
-      const restored = this.returnToOrigin(current, item.node);
-      const write = this.writeTerminal(current, restored, {
-        status: "cancelled",
-        type: "run.cancelled",
-        endedAt: this.clock(),
-        exitReason: "Cancelled.",
-        retryability: "non_retriable",
-        retryReason: "operator_cancelled",
-        retryActions: [
-          { action: "stop", enabled: true, disabled_reason: null },
-        ],
-        error: null,
-        payload: {},
-      });
+      // The move and the terminal write share one transaction, so a settlement
+      // this engine may no longer record leaves the card untouched.
+      let write: TerminalWrite | null = null;
+      try {
+        write = this.inTransaction(() => {
+          const restored = this.returnToOrigin(current, item.node);
+          const terminal = this.writeTerminal(current, restored, {
+            status: "cancelled",
+            type: "run.cancelled",
+            endedAt: this.clock(),
+            exitReason: "Cancelled.",
+            retryability: "non_retriable",
+            retryReason: "operator_cancelled",
+            retryActions: [
+              { action: "stop", enabled: true, disabled_reason: null },
+            ],
+            error: null,
+            payload: {},
+          });
+          if (terminal === null) throw new SettlementRollback();
+          return terminal;
+        });
+      } catch (error) {
+        if (!(error instanceof SettlementRollback)) throw error;
+        write = null;
+      }
       if (write !== null) {
         this.publish(write.event);
         for (const event of write.sideEvents) {
@@ -2221,18 +2269,30 @@ export class RunSupervisor {
       });
       // A failed follow-up settles in the lane it came from, like any other
       // conclusion: a card is not left in Running because a provider fell over.
-      const restored = this.returnToOrigin(current, item.node);
-      const write = this.writeTerminal(current, restored, {
-        status: "failed",
-        type: "run.failed",
-        endedAt: candidate.ended_at ?? this.clock(),
-        exitReason: candidate.exit_reason,
-        error: candidate.error,
-        retryability: classification.retryability,
-        retryReason: classification.reason,
-        retryActions: classification.retry_actions,
-        payload: { error: { code: reason, message } },
-      });
+      // The move and the write share one transaction, so a refused write takes
+      // the move with it.
+      let write: TerminalWrite | null = null;
+      try {
+        write = this.inTransaction(() => {
+          const restored = this.returnToOrigin(current, item.node);
+          const terminal = this.writeTerminal(current, restored, {
+            status: "failed",
+            type: "run.failed",
+            endedAt: candidate.ended_at ?? this.clock(),
+            exitReason: candidate.exit_reason,
+            error: candidate.error,
+            retryability: classification.retryability,
+            retryReason: classification.reason,
+            retryActions: classification.retry_actions,
+            payload: { error: { code: reason, message } },
+          });
+          if (terminal === null) throw new SettlementRollback();
+          return terminal;
+        });
+      } catch (error) {
+        if (!(error instanceof SettlementRollback)) throw error;
+        write = null;
+      }
       if (write === null) return;
       this.publish(write.event);
       for (const event of write.sideEvents) this.publish(event);

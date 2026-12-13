@@ -1821,6 +1821,71 @@ describe("RunSupervisor", () => {
     claim.release();
   });
 
+  it("does not move the card when a cancelled run can no longer be settled", async () => {
+    // The completion path is fenced on the lease, but cancelling moved the card
+    // before the terminal write could refuse it: an engine that lost the lease
+    // mid-flight returned the card to its origin lane for a settlement it is not
+    // allowed to record, and recovery of the real owner then settles a run whose
+    // card has already moved.
+    insertStage("c_review", "review", 1);
+    insertStage("c_running", "running", 2);
+    graph.updateWorkNode(NODE_ID, {
+      workflow_state: "review",
+      stage_node_id: ids.stageId("c_review"),
+    });
+    setColumnPolicy("c_review", {
+      allowed_from: ["review"],
+      allowed_to: ["review", "running", "done"],
+    });
+    setColumnPolicy("c_running", {
+      allowed_from: ["running"],
+      allowed_to: ["running", "review", "done"],
+    });
+    const queued = runs.createRun({ ...runInput(), origin_state: "review" });
+    appendQueuedSnapshot(queued.id, DEFAULT_POLICY);
+    const provider = new GateProvider();
+    const supervisor = makeSupervisor(provider);
+    await supervisor.start();
+    await provider.entered.promise;
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+
+    // Another engine owns the run now: this one may abort it, not settle it.
+    runs.updateRun({
+      ...runs.getRun(queued.id)!,
+      lease_owner: "engine_other",
+    });
+    expect(runs.getRun(queued.id)?.lease_owner).toBe("engine_other");
+
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+    expect(runs.getRun(queued.id)?.status).not.toBe("cancelled");
+  });
+
+  it("holds the owner claim until owned work has settled", async () => {
+    // Releasing the claim before settlement opens the window this lock exists to
+    // close: a second engine takes the database while the first is still writing
+    // terminal state to it. The synchronous prefix of `stop()` is the moment to
+    // check, because a lock released there has already been released by the time
+    // any other engine looks.
+    const lockPath = join(directories[directories.length - 1]!, "engine.owner");
+    createRun();
+    const provider = new GateProvider();
+    const supervisor = makeSupervisor(provider, { lockPath });
+    await supervisor.start();
+    await provider.entered.promise;
+
+    const stopping = supervisor.stop();
+    const rival = acquireOwnerLock(lockPath, "engine_other");
+    expect(rival.held).toBe(false);
+    rival.release();
+
+    await stopping;
+    const after = acquireOwnerLock(lockPath, "engine_other");
+    expect(after.held).toBe(true);
+    after.release();
+  });
+
   it("aborts owned work on stop and never claims queued work afterward", async () => {
     const first = createRun();
     insertNode("n_second");
@@ -2102,6 +2167,45 @@ describe("interaction ingestion", () => {
       },
     };
   }
+
+  it("does not record a question for a run that can no longer be settled", async () => {
+    // A dialog created for a run that has already reached a terminal status is a
+    // question nobody can answer: the run is over, and the card would sit in a
+    // waiting lane behind an interaction that no settlement will ever resolve.
+    const gate = deferred();
+    const entered = deferred();
+    const provider: RunProvider = {
+      async *execute() {
+        yield { type: "progress", payload: { step: 1, total: 2 } };
+        entered.resolve();
+        await gate.promise;
+        yield { type: "interaction", payload: question };
+        throw new ProviderRunError("provider_stream_failed", "non_retriable");
+      },
+    };
+    const queued = createRun();
+    const supervisor = makeSupervisor(provider);
+    await supervisor.start();
+    await entered.promise;
+
+    // The run ends by another route while this engine still holds the lease.
+    const live = runs.getRun(queued.id)!;
+    runs.updateRun({
+      ...live,
+      status: "completed",
+      ended_at: new Date(
+        new Date(live.started_at ?? live.created_at).getTime() + 60_000,
+      ).toISOString(),
+      lease_owner: null,
+      lease_expires_at: null,
+      heartbeat_at: null,
+    });
+    gate.resolve();
+    await waitFor(() => runs.getRun(queued.id)?.status !== "running");
+    await supervisor.stop();
+
+    expect(workflow.listInteractions({ runId: queued.id })).toHaveLength(0);
+  });
 
   it("records a replayed provider question once and waits for an answer", async () => {
     const queued = createRun();
