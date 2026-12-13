@@ -110,34 +110,25 @@ beforeEach(async () => {
 });
 
 /**
- * Waits for a node's runs to settle, then returns them oldest first.
+ * Keeps retries manual on the board's Running stage.
  *
- * With bounded auto-retry on by default, a failed attempt queues the next one
- * itself: a test that posted a second start would race the run the engine is
- * already making.
+ * These cases change the provider between attempts, so the attempt has to wait
+ * for the test to change it. With the default auto-retry the engine may start
+ * the retry before the change lands, and the case would be measuring the race
+ * rather than the session rule.
  */
-async function settledAttempts(
-  nodeId: string,
-  count: number,
-): Promise<ReturnType<RunRepository["listRuns"]>> {
-  let settled: ReturnType<RunRepository["listRuns"]> = [];
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    const all = runs.listRuns(nodeId);
-    const done = all.filter(
-      (run) =>
-        run.status !== "queued" &&
-        run.status !== "running" &&
-        run.status !== "waiting_input" &&
-        run.status !== "waiting_approval",
-    );
-    settled = done;
-    if (done.length >= count) break;
-    await new Promise((resolve) => setTimeout(resolve, 25));
+async function disableAutoRetry(stageNodeId: string): Promise<void> {
+  const stage = graph.getStageNode(stageNodeId);
+  if (stage === null) throw new Error("no such stage");
+  const patched = await api(`/api/stages/${stageNodeId}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      retry_policy: { ...stage.stage.retry_policy, auto_retry: false },
+    }),
+  });
+  if (patched.status !== 200 && patched.status !== 201) {
+    throw new Error(`could not patch the stage: ${patched.status}`);
   }
-  if (settled.length < count) {
-    throw new Error(`Only ${settled.length} of ${count} attempts settled.`);
-  }
-  return settled.sort((left, right) => left.attempt - right.attempt);
 }
 
 async function startRuntime(hermes?: HermesRuntimeConfig): Promise<void> {
@@ -197,6 +188,10 @@ async function startRuntime(hermes?: HermesRuntimeConfig): Promise<void> {
   if (runningStage === undefined) {
     throw new Error("the default board has no running stage");
   }
+  // A run copies its retry policy from the stage when it is created, so retries
+  // are kept manual here: these cases drive every attempt themselves, and an
+  // automatic retry would race the provider change the case is about.
+  await disableAutoRetry(runningStage.id);
   const nodeResponse = await api("/api/nodes", {
     method: "POST",
     body: JSON.stringify({
@@ -332,10 +327,14 @@ if (!fs.existsSync(${JSON.stringify(markerPath)})) {
     });
 
     providerName = "provider-b";
-    // The failure queues the second attempt itself: the policy retries once, and
-    // the second attempt is the one that meets the changed profile.
-    const [, retry] = await settledAttempts(nodeId, 2);
-    const secondId = retry!.id;
+    const secondResponse = await api(`/api/nodes/${nodeId}/runs`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(secondResponse.status).toBe(201);
+    const secondId = ((await secondResponse.json()) as { run: { id: number } })
+      .run.id;
+    await waitForRunStatus(secondId, "failed");
     expect(runs.getRun(secondId)).toMatchObject({
       attempt: 2,
       retry_of_run_id: firstId,
@@ -417,9 +416,12 @@ if (first) process.exitCode = 1;
     await waitForRunStatus(firstId, "failed");
     expect(runs.getRun(firstId)?.provider_session_id).toBe("persisted-session");
 
-    // The retry is the engine's own: one attempt, queued by the failure.
-    const [, retried] = await settledAttempts(nodeId, 2);
-    const secondId = retried!.id;
+    const second = await api(`/api/nodes/${nodeId}/runs`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(second.status).toBe(201);
+    const secondId = ((await second.json()) as { run: { id: number } }).run.id;
     await waitForRunStatus(secondId, "failed");
     expect(runs.getRun(secondId)).toMatchObject({
       attempt: 2,
