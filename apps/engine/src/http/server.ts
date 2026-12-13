@@ -326,6 +326,10 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   // its own: the grant, the bound and the edge wiring are decided in one place.
   // The boot pass reads the same two lanes the hook does; it is exposed rather
   // than run here so tests keep their own starting point.
+  // A settlement asks the dispatcher directly, so a card the flow just moved
+  // into Ready — or a card the finished one was blocking — starts without a
+  // click. Late-bound like the boot pass, for the same reason.
+  app.decorate("dispatchSettled", dispatchSettled);
   app.decorate("dispatchPending", () =>
     dispatchPendingNodes(graph, dispatchSettled, (nodeId) =>
       runs

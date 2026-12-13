@@ -109,6 +109,37 @@ beforeEach(async () => {
   directories.push(directory);
 });
 
+/**
+ * Waits for a node's runs to settle, then returns them oldest first.
+ *
+ * With bounded auto-retry on by default, a failed attempt queues the next one
+ * itself: a test that posted a second start would race the run the engine is
+ * already making.
+ */
+async function settledAttempts(
+  nodeId: string,
+  count: number,
+): Promise<ReturnType<RunRepository["listRuns"]>> {
+  let settled: ReturnType<RunRepository["listRuns"]> = [];
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    const all = runs.listRuns(nodeId);
+    const done = all.filter(
+      (run) =>
+        run.status !== "queued" &&
+        run.status !== "running" &&
+        run.status !== "waiting_input" &&
+        run.status !== "waiting_approval",
+    );
+    settled = done;
+    if (done.length >= count) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  if (settled.length < count) {
+    throw new Error(`Only ${settled.length} of ${count} attempts settled.`);
+  }
+  return settled.sort((left, right) => left.attempt - right.attempt);
+}
+
 async function startRuntime(hermes?: HermesRuntimeConfig): Promise<void> {
   running = await startEngineServer({
     host: "127.0.0.1",
@@ -301,14 +332,10 @@ if (!fs.existsSync(${JSON.stringify(markerPath)})) {
     });
 
     providerName = "provider-b";
-    const secondResponse = await api(`/api/nodes/${nodeId}/runs`, {
-      method: "POST",
-      body: "{}",
-    });
-    expect(secondResponse.status).toBe(201);
-    const secondId = ((await secondResponse.json()) as { run: { id: number } })
-      .run.id;
-    await waitForRunStatus(secondId, "failed");
+    // The failure queues the second attempt itself: the policy retries once, and
+    // the second attempt is the one that meets the changed profile.
+    const [, retry] = await settledAttempts(nodeId, 2);
+    const secondId = retry!.id;
     expect(runs.getRun(secondId)).toMatchObject({
       attempt: 2,
       retry_of_run_id: firstId,
@@ -386,12 +413,9 @@ if (first) process.exitCode = 1;
     await waitForRunStatus(firstId, "failed");
     expect(runs.getRun(firstId)?.provider_session_id).toBe("persisted-session");
 
-    const second = await api(`/api/nodes/${nodeId}/runs`, {
-      method: "POST",
-      body: "{}",
-    });
-    expect(second.status).toBe(201);
-    const secondId = ((await second.json()) as { run: { id: number } }).run.id;
+    // The retry is the engine's own: one attempt, queued by the failure.
+    const [, retried] = await settledAttempts(nodeId, 2);
+    const secondId = retried!.id;
     await waitForRunStatus(secondId, "failed");
     expect(runs.getRun(secondId)).toMatchObject({
       attempt: 2,

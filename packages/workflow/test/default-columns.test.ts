@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { columnSchema, type Column } from "@work-graph/contracts";
 import { isTransitionAllowed, validatePolicyShape } from "../src/column-policy";
-import { createDefaultColumns } from "../src/default-columns";
+import {
+  createDefaultColumns,
+  DEFAULT_BOARD_STATES,
+} from "../src/default-columns";
 
 const DEFAULT_NAMES = [
   "Triage",
@@ -134,7 +137,10 @@ describe("createDefaultColumns", () => {
   });
 
   it.each([
-    ["triage", "todo"],
+    // Triage hands clear work to Ready: the default board draws six stages and
+    // Todo is not one of them, so a move into Todo had no lane to land in.
+    ["triage", "ready"],
+    ["triage", "archived"],
     ["todo", "ready"],
     ["ready", "running"],
     ["running", "waiting_on_input"],
@@ -169,13 +175,59 @@ describe("createDefaultColumns", () => {
     expect(done.policy.approval_policy).toBe("human_required");
   });
 
-  it("uses bounded visible retry defaults without automatic retries", () => {
+  it("uses bounded, visible retry defaults", () => {
     for (const column of createDefaultColumns("b_01")) {
       expect(column.retry_policy.max_attempts).toBe(2);
-      expect(column.retry_policy.auto_retry).toBe(false);
+      // Bounded, not silent: a second attempt is queued for a retriable failure,
+      // resumes the checkpoint when the provider supports it, and stops at the
+      // cap. Both attempts stay visible on the run and on the board.
+      expect(column.retry_policy.auto_retry).toBe(true);
+      expect(column.retry_policy.prefer_checkpoint_resume).toBe(true);
       expect(column.retry_policy.allowed_platforms).toEqual([]);
       expect(column.retry_policy.allowed_models).toEqual([]);
       expect(column.retry_policy.non_retriable_reasons).toEqual([]);
+    }
+  });
+
+  it("lets clear work leave Triage for a stage the default board draws", () => {
+    // The default board ships six stages. Triage used to name `todo` and
+    // `blocked` as destinations, and the board draws neither: clear work had no
+    // legal move, so the first step of the default flow could not be taken.
+    const triage = findColumn(createDefaultColumns("b_01"), "triage");
+    const shipped = new Set<string>(DEFAULT_BOARD_STATES);
+
+    expect(
+      triage.policy.allowed_to.filter((state) => !shipped.has(state)),
+    ).toEqual([]);
+    expect(triage.policy.allowed_to).toContain("ready");
+    expect(triage.policy.allowed_to).toContain("archived");
+  });
+
+  it("names the lane a finished run moves the card to", () => {
+    const columns = createDefaultColumns("b_01");
+
+    // Running is a step, not a destination: a finished run lands in Review.
+    expect(findColumn(columns, "running").policy.advance_on_complete).toBe(
+      "review",
+    );
+    // Triage is the planning step, so a completed triage run hands the card to
+    // the readiness queue rather than leaving it where it started.
+    expect(findColumn(columns, "triage").policy.advance_on_complete).toBe(
+      "ready",
+    );
+    // A lane that is already a destination invents no move.
+    expect(findColumn(columns, "review").policy.advance_on_complete).toBeNull();
+    expect(findColumn(columns, "done").policy.advance_on_complete).toBeNull();
+  });
+
+  it("names only states the board draws as advance targets", () => {
+    const columns = createDefaultColumns("b_01");
+    const shipped = new Set<string>(DEFAULT_BOARD_STATES);
+
+    for (const column of columns) {
+      const target = column.policy.advance_on_complete;
+      if (target === null) continue;
+      expect(shipped.has(target)).toBe(true);
     }
   });
 });

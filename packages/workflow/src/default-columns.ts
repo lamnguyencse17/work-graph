@@ -52,11 +52,15 @@ const DEFAULT_COLUMN_SPECS: readonly DefaultColumnSpec[] = [
     state: "triage",
     description: "Clarify new work and decide whether it should be planned.",
     guide:
-      "Capture the desired outcome, scope, and constraints. Move clear work to Todo, route blocked work to Blocked, or archive work that will not be done.",
+      "Capture the desired outcome, scope, and constraints. Move clear work to Ready, or archive work that will not be done.",
     color: "slate",
     icon: "inbox",
     allowedFrom: ["triage"],
-    allowedTo: ["todo", "blocked", "archived"],
+    // Only states this board draws. The template ships six stages, so a move to
+    // `todo` or `blocked` had no lane to land in and the first step of the
+    // default flow could not be taken at all.
+    allowedTo: ["ready", "archived"],
+    advanceOnComplete: "ready",
   },
   {
     name: "Todo",
@@ -100,6 +104,9 @@ const DEFAULT_COLUMN_SPECS: readonly DefaultColumnSpec[] = [
     ],
     wipLimit: 3,
     runtimeControlled: true,
+    // Running is a step, not a destination: a finished run hands the card to
+    // independent verification instead of leaving it in the lane it executed in.
+    advanceOnComplete: "review",
   },
   {
     name: "Waiting on Input",
@@ -171,9 +178,12 @@ const DEFAULT_COLUMN_SPECS: readonly DefaultColumnSpec[] = [
 
 function createRetryPolicy(): RetryPolicy {
   return {
+    // Two attempts, both visible on the run: the first retry is queued for a
+    // retriable transport or rate-limit failure and resumes the provider's
+    // checkpoint when it has one. The cap is the boundary, not a hidden loop.
     max_attempts: 2,
-    auto_retry: false,
-    prefer_checkpoint_resume: false,
+    auto_retry: true,
+    prefer_checkpoint_resume: true,
     requires_human_approval: false,
     allowed_platforms: [],
     allowed_models: [],

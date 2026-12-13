@@ -401,6 +401,15 @@ export async function startEngineServer(
       onError: (error) => {
         app?.log.error({ supervisor: error }, "Work graph supervisor error");
       },
+      // Late-bound: the dispatcher is decorated on the app inside buildServer,
+      // which has already run, but the cast keeps the wiring in one place rather
+      // than threading a callback back out of the Fastify instance.
+      onSettled: (nodeId) => {
+        (
+          app as unknown as
+            { dispatchSettled?: (id: string) => void } | undefined
+        )?.dispatchSettled?.(nodeId);
+      },
     });
     app.addHook("onClose", async () => {
       await supervisor?.stop();

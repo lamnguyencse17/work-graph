@@ -105,6 +105,14 @@ export interface RunSupervisorOptions {
   clock?: () => string;
   sleep?: (milliseconds: number) => Promise<void>;
   onError?: (error: SupervisorError) => void;
+  /**
+   * Called after a settlement commits, with the card that settled.
+   *
+   * A finished run is what moves a card and what unblocks the cards behind it,
+   * so the dispatcher has to hear about it: without this, a default board waits
+   * for a click between every step the flow was supposed to take itself.
+   */
+  onSettled?: (nodeId: string) => void;
 }
 
 interface ActiveRun {
@@ -235,6 +243,7 @@ export class RunSupervisor {
   private readonly commandPollMs: number;
   private readonly commandLeaseMs: number;
   private readonly commandDeliveryTimeoutMs: number;
+  private readonly onSettled: ((nodeId: string) => void) | undefined;
   private readonly clock: () => string;
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly onError: (error: SupervisorError) => void;
@@ -318,6 +327,7 @@ export class RunSupervisor {
         "commandDeliveryTimeoutMs must be less than commandLeaseMs.",
       );
     }
+    this.onSettled = options.onSettled;
     this.clock = options.clock ?? (() => new Date().toISOString());
     this.sleep = options.sleep ?? defaultSleep;
     this.onError = options.onError ?? (() => {});
@@ -1712,6 +1722,15 @@ export class RunSupervisor {
           this.noteHumanAction(write.run, restored, handoff);
         await this.recordArtifacts(item, write.run);
         this.settleReview(write.run, restored);
+        // After the commit, so the dispatcher reads the card as it now stands,
+        // and only for the two lanes that mean "someone should act": a card the
+        // flow handed to Ready, or one that finished and unblocked what it held.
+        // A card parked in Review is waiting on a person, and dispatching it
+        // would start work nobody asked for.
+        const landed = this.graph.getNode(item.node.id)?.workflow_state;
+        if (landed === "ready" || landed === "done") {
+          this.onSettled?.(item.node.id);
+        }
       }
     } finally {
       this.endSettlement(item);
