@@ -687,6 +687,109 @@ export function compileWorkflowBrief(
 }
 
 /**
+ * The brief for a run that resumes a session it already sent a brief to.
+ *
+ * A resumed session holds the full brief in its own context, so re-sending it
+ * pays for the same words on every attempt — and the longer the brief, the more
+ * of the window it takes from the work. What a resume needs is the delta: where
+ * the card stands, what the operator has asked since, and the one thing the
+ * engine parses back. The safety rules are not repeated but they are not
+ * dropped either: the session is told the full brief still governs it.
+ */
+export function compileWorkflowBriefDelta(
+  input: CompileWorkflowBriefInput,
+): CompiledWorkflowBrief {
+  const { node, column, graph_snapshot: graph } = input;
+  const requests = input.requests ?? [];
+  const answered = [...graph.interactions]
+    .filter(
+      (interaction) =>
+        interaction.node_id === node.id &&
+        interaction.status === "answered" &&
+        interaction.response !== null,
+    )
+    .sort((left, right) => compareStrings(left.id, right.id));
+
+  const sections: string[] = [
+    [
+      "# Workflow brief (continuation)",
+      `Node: ${safe(node.id)}; lane: ${safe(column.workflow_state)}; policy version ${column.policy_version}`,
+    ].join("\n"),
+    [
+      "This session already holds the full brief for this card. Everything in it",
+      "still applies: its prohibitions, approval boundaries, workspace limits and",
+      "tool restrictions are unchanged, and so is the rule that the guide never",
+      "grants authority. Only what changed since it was sent follows.",
+    ].join("\n"),
+  ];
+
+  if (requests.length > 0) {
+    sections.push(
+      [
+        "## Requests from the operator",
+        ...requests.map(
+          (request) =>
+            `- ${safe(request.author)} at ${safe(request.created_at)}: ${nodeBody(request.body)}`,
+        ),
+      ].join("\n"),
+    );
+  }
+
+  if (answered.length > 0) {
+    sections.push(
+      [
+        "## Answers recorded",
+        ...answered.map((interaction) => {
+          const answer = interaction.response?.answer ?? "";
+          return `- ${safe(interaction.request.title)}: ${safe(answer)}`;
+        }),
+      ].join("\n"),
+    );
+  }
+
+  sections.push(
+    [
+      "## Evidence this lane wants",
+      `Artifacts: ${inlineList(column.policy.required_artifacts)}; checks: ${inlineList(column.policy.required_checks)}; exit criteria: ${inlineList(column.policy.exit_criteria)}`,
+    ].join("\n"),
+    [
+      "Report a human step on the last line of your answer, exactly:",
+      "```",
+      "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
+      "```",
+    ].join("\n"),
+  );
+
+  const rendered = sections
+    .filter((section) => section !== "")
+    .join("\n\n")
+    .split("\n")
+    .map((line) => safe(line))
+    .join("\n")
+    .concat("\n");
+
+  if (containsCredentialValue(rendered)) {
+    return {
+      text: [
+        `# Workflow brief (continuation)`,
+        `Node: ${safe(node.id)}`,
+        "",
+        REDACTED,
+        "",
+      ].join("\n"),
+      policy_version: column.policy_version,
+      node_id: node.id,
+    };
+  }
+
+  return {
+    text: rendered,
+    policy_version: column.policy_version,
+    node_id: node.id,
+  };
+}
+
+/**
  * The human hand-off. A run meets steps only a person can take — a sign-in, a
  * one-time code, a CAPTCHA, a payment confirmation, a file picker — and the one
  * thing it must not do is try to be that person: a typed password or a solved
