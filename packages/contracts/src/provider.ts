@@ -248,7 +248,7 @@ const providerToolPayloadSchema = z
   .strict();
 const providerUsagePayloadSchema = z
   .object({
-    usage: z.record(z.string().min(1), z.number().finite()),
+    usage: z.record(z.string().min(1), z.number()),
     /**
      * The turn these tokens belong to, when the provider has more than one. A
      * provider may report a turn's usage from several overlapping records, so the

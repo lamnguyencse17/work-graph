@@ -263,7 +263,7 @@ describe("HermesProvider effort", () => {
           workspacePath: workspace,
           signal: new AbortController().signal,
         })) {
-          void output;
+          output;
         }
       })(),
     ).rejects.toMatchObject({

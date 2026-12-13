@@ -6,7 +6,7 @@ import {
   useId,
   useRef,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
 } from "react";
 import type { Edge, Run, WorkNode } from "@work-graph/contracts";
 import { Play, Save, X } from "lucide-react";
@@ -268,7 +268,7 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
     }
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     try {

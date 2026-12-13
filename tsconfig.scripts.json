@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": [
+    "eslint.config.mjs",
+    "scripts/**/*.mjs",
+    "apps/engine/scripts/**/*.mjs",
+    "apps/engine/test/spikes/**/*.mjs",
+    "apps/web/e2e/**/*.mjs"
+  ]
+}

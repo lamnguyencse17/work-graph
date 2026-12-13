@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect, useId, useRef, useState,
+  type SyntheticEvent,
+} from "react";
 import {
   providerEffortSchema,
   type FilesystemScope,
@@ -242,7 +245,7 @@ export function ProviderProfileForm({
     }));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !canSubmit) return;
     setPending(true);

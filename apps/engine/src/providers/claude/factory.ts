@@ -144,7 +144,7 @@ export function createClaudeProviderFactory(
       unattendedApprovals: config.unattendedApprovals,
       // Whether a human can answer an ask is the adapter's fact, not the
       // profile's: the same profile on a dialog-less adapter withholds instead.
-      dialogApprovals: capabilities.permission_prompts === true,
+      dialogApprovals: capabilities.permission_prompts,
       lane: laneToolAccess(column),
       laneTools: CLAUDE_LANE_TOOLS,
     });

@@ -131,7 +131,7 @@ function inlineList(values: readonly string[]): string {
 function sanitizeJson(
   value: unknown,
   depth = 0,
-  ancestors = new WeakSet<object>(),
+  ancestors = new WeakSet(),
 ): unknown {
   if (depth > MAX_JSON_DEPTH) {
     return "[OMITTED]";

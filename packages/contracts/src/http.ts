@@ -70,7 +70,7 @@ export const boardCreateSchema = z
   .refine(
     (value) => value.stages === undefined || value.template === "scratch",
     {
-      message: "stages is only allowed when template is scratch.",
+      error: "stages is only allowed when template is scratch.",
       path: ["stages"],
     },
   );
@@ -85,7 +85,7 @@ export const boardPatchSchema = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one mutable field is required.",
+    error: "At least one mutable field is required.",
     path: [],
   });
 
@@ -128,7 +128,7 @@ export const providerProfilePatchSchema = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one mutable field is required.",
+    error: "At least one mutable field is required.",
     path: [],
   });
 
@@ -193,7 +193,7 @@ export const stagePatchSchema = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one mutable field is required.",
+    error: "At least one mutable field is required.",
     path: [],
   });
 
@@ -214,7 +214,7 @@ export const nodePatchSchema = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one mutable field is required.",
+    error: "At least one mutable field is required.",
     path: [],
   });
 

@@ -123,7 +123,7 @@ describe("parseSnapshotCapabilities", () => {
   it("rejects a snapshot whose steering alias disagrees with the manifest", () => {
     expect(() =>
       parseSnapshotCapabilities({ ...MANIFEST, mid_run_input: true }),
-    ).toThrowError("invalid_provider_capabilities");
+    ).toThrow("invalid_provider_capabilities");
   });
 
   it("rejects a legacy tier that is not a string", () => {
@@ -133,6 +133,6 @@ describe("parseSnapshotCapabilities", () => {
         tier: 42,
         mid_run_input: false,
       }),
-    ).toThrowError("invalid_provider_capabilities");
+    ).toThrow("invalid_provider_capabilities");
   });
 });

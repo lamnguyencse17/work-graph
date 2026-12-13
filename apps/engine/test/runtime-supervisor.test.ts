@@ -261,7 +261,7 @@ class GatedCompletionProvider implements RunProvider {
   }
 
   sendCommand(input: ProviderCommandInput): void {
-    void input;
+    input;
   }
 }
 
@@ -2214,7 +2214,7 @@ describe("answer resolution", () => {
       yield { type: "interaction", payload: this.dialog };
       this.entered.resolve();
       await this.answered.promise;
-      void input;
+      input;
       yield { type: "completion", payload: { summary: "Answered." } };
     }
 

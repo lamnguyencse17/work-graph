@@ -5,7 +5,7 @@ import {
   useId,
   useRef,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
   type ReactNode,
 } from "react";
 import { X } from "lucide-react";
@@ -135,7 +135,7 @@ export function CreateBoardDialog({
   const [template, setTemplate] = useState<BoardTemplate>("default");
   const [pending, setPending] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     try {
@@ -261,7 +261,7 @@ export function InsertNodeDialog({
   const [error, setError] = useState<string | null>(null);
   const canSubmit = title.trim().length > 0;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     setPending(true);
@@ -349,7 +349,7 @@ export function AddTaskDialog({
   const stage = stages.find((candidate) => candidate.id === stageId) ?? null;
   const canSubmit = title.trim().length > 0 && stage !== null;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit || stage === null) return;
     setPending(true);

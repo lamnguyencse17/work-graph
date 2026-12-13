@@ -258,7 +258,7 @@ describe("HermesStreamParser", () => {
           tokens: {},
         }),
       ),
-    ).toThrowError("invalid_provider_stream");
+    ).toThrow("invalid_provider_stream");
   });
 
   it("rejects conflicting init and result session ids", () => {
@@ -275,14 +275,14 @@ describe("HermesStreamParser", () => {
           tokens: {},
         }),
       ),
-    ).toThrowError("invalid_provider_stream");
+    ).toThrow("invalid_provider_stream");
   });
 
   it("rejects duplicate init metadata", () => {
     const parser = new HermesStreamParser();
     parser.parseLine(init());
 
-    expect(() => parser.parseLine(init())).toThrowError(
+    expect(() => parser.parseLine(init())).toThrow(
       "invalid_provider_stream",
     );
   });
@@ -290,7 +290,7 @@ describe("HermesStreamParser", () => {
   it("rejects malformed JSONL", () => {
     const parser = new HermesStreamParser();
 
-    expect(() => parser.parseLine("{not-json")).toThrowError(
+    expect(() => parser.parseLine("{not-json")).toThrow(
       "invalid_provider_stream",
     );
   });
@@ -300,13 +300,13 @@ describe("HermesStreamParser", () => {
     parser.parseLine(init());
     parser.parseLine(line({ type: "text", text: "partial" }));
 
-    expect(() => parser.finish()).toThrowError("invalid_provider_stream");
+    expect(() => parser.finish()).toThrow("invalid_provider_stream");
   });
 
   it("rejects a line above the bounded protocol limit", () => {
     const parser = new HermesStreamParser();
 
-    expect(() => parser.parseLine("x".repeat(65_537))).toThrowError(
+    expect(() => parser.parseLine("x".repeat(65_537))).toThrow(
       "invalid_provider_stream",
     );
   });

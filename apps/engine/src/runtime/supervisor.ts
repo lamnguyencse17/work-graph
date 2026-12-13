@@ -2362,7 +2362,7 @@ export class RunSupervisor {
           : {}),
       })),
     );
-    return folded === null ? null : (folded as Run["usage"]);
+    return folded === null ? null : (folded);
   }
 
   private beginSettlement(item: ActiveRun): boolean {

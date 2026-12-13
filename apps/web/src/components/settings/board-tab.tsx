@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useState,
+  type SyntheticEvent,
+} from "react";
 import { useBoard } from "../board-context";
 import { ErrorList } from "../error-list";
 import { describeError, type ErrorReport } from "@/lib/errors";
@@ -47,7 +50,7 @@ export function BoardTab({ onClose }: { onClose: () => void }) {
     attempts === null || (Number.isInteger(attempts) && attempts >= 0);
   const canSubmit = name.trim().length > 0 && attemptsValid && !pending;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     setPending(true);

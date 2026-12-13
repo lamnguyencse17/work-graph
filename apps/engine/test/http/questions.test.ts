@@ -362,7 +362,7 @@ describe("asking a question beside a card", () => {
     expect(response.status).toBe(202);
     expect(questions.list(nodeId)[0]?.status).not.toBe("answered");
     release();
-    void (await settled(
+    (await settled(
       (response.json() as { question: { id: string } }).question.id,
     ));
   });
@@ -404,7 +404,7 @@ describe("asking a question beside a card", () => {
       "QUESTION_OPEN",
     );
     release();
-    void (await settled(questions.list(nodeId)[0]!.id));
+    (await settled(questions.list(nodeId)[0]!.id));
   });
 
   it("refuses an empty question and one carrying a credential", async () => {

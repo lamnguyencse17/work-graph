@@ -234,7 +234,7 @@ const retryEventPayloadSchema = runEventPayloadSchema.extend({
   retryability: retryabilitySchema,
   strategy: z.string().min(1),
   attempt: intIdSchema.refine((attempt) => attempt >= 2, {
-    message: "must be at least 2",
+    error: "must be at least 2",
   }),
   prior_run_id: runIdSchema,
 });
@@ -268,7 +268,7 @@ const reviewerAssignedEventPayloadSchema = z.object({
 export const nodeDeletedEventPayloadSchema = z.object({
   run_count: z.number().int().nonnegative(),
   reason: z.string().refine((reason) => reason.trim().length > 0, {
-    message: "must not be blank",
+    error: "must not be blank",
   }),
 });
 
@@ -297,7 +297,7 @@ export const nodeHumanRequiredEventPayloadSchema = z.object({
 export const invalidatedEventPayloadSchema = z.object({
   ancestor_node_id: nodeIdSchema,
   reason: z.string().refine((reason) => reason.trim().length > 0, {
-    message: "must not be blank",
+    error: "must not be blank",
   }),
 });
 
@@ -339,7 +339,7 @@ const fileChangedEventPayloadSchema = z.object({
   run_id: intIdSchema,
 });
 
-const usageRecordSchema = z.record(z.string().min(1), z.number().finite());
+const usageRecordSchema = z.record(z.string().min(1), z.number());
 
 const usageRecordedEventPayloadSchema = z.object({
   usage: usageRecordSchema,

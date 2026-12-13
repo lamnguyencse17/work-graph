@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useState,
+  type SyntheticEvent,
+} from "react";
 import type { Edge, WorkNode } from "@work-graph/contracts";
 import { Link2, Plus, Trash2 } from "lucide-react";
 import { useBoard } from "./board-context";
@@ -93,7 +96,7 @@ export function Dependencies({
   const titleOf = (id: string): string =>
     nodes.find((item) => item.id === id)?.title ?? id;
 
-  async function add(event: FormEvent<HTMLFormElement>) {
+  async function add(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (targetId.length === 0 || board.boardId === null) return;
     try {

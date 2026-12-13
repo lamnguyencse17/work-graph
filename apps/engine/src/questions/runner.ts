@@ -114,7 +114,7 @@ function usageFrom(
     outputs
       .filter((output) => output.type === "usage.recorded")
       .map((output) => ({
-        usage: output.payload.usage as Record<string, unknown> | null,
+        usage: output.payload.usage,
       })),
   );
   if (folded === null) return null;

@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect, useId, useMemo, useState,
+  type SyntheticEvent,
+} from "react";
 import type { StageNode } from "@work-graph/contracts";
 import { api, type SkillSummary } from "@/lib/api";
 import { useBoard } from "./board-context";
@@ -318,7 +321,7 @@ export function StageSettingsForm({
     Number.isInteger(parsedAttempts) &&
     parsedAttempts >= 0;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     setPending(true);
@@ -776,7 +779,7 @@ export function CreateStageDialog({
   const [pending, setPending] = useState(false);
   const canSubmit = title.trim().length > 0;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     setPending(true);

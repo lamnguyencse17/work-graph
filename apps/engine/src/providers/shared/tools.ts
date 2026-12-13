@@ -288,7 +288,7 @@ function scopeBlocks(
       // A scope value added to the contract must not fall through to granted:
       // an unknown scope is a policy the engine cannot honour, so it withholds.
       const unmapped: never = scope;
-      void unmapped;
+      unmapped;
       return "the profile's filesystem scope is not recognised";
     }
   }

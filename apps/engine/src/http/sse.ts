@@ -151,7 +151,7 @@ export function registerSseRoute(
     });
     socket.write("retry: 1000\n\n");
     const heartbeat = setInterval(() => {
-      if (!socket.destroyed && socket.writableNeedDrain === false) {
+      if (!socket.destroyed && !socket.writableNeedDrain) {
         socket.write(formatHeartbeat());
       }
     }, heartbeatMs);
