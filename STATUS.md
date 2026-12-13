@@ -11,19 +11,20 @@ the canvas are two views of it. Hermes is the first adapter, Claude Code second.
   `docs/plans/v2-hardening/STATUS.md`.
 - Phases 1-9 are built. This program hardens them; it adds no product surface
   that the security model has not already allowed.
-- Phase 1 tracks merged: 1B static gates, 1A docs, 1E CSS and attention, 1C
-  runtime and lifecycle, 1D auto-flow, brief compaction, and the reviewer in the
-  worker brief. Open inside Phase 1: the delta `--resume` brief, and 1C's two
-  remaining items (publish after commit, drain question promises).
+- Phase 1 is complete: 1A docs, 1B static gates, 1C runtime and lifecycle
+  (including publish-after-commit and draining questions on close), 1D auto-flow
+  and the brief work (compaction, resolved reviewer, delta resume brief), and 1E
+  CSS and attention. Checkpoint 1 gates are running against `a3e126e`.
 
 ## Gates (verified)
 
 | Gate | Result | When |
 | --- | --- | --- |
-| `pnpm check` | 123 files, 2,301 tests, exit 0 | 1D3 merge, this branch |
-| `pnpm check:desktop` | `cargo clippy -D warnings`, `cargo test` 4 cases | track 1C, in the worktree |
-| `pnpm e2e` | 13 specs, 54.3s, exit 0 | track 1E, in the worktree |
-| `pnpm perf`, `pnpm walk:ux` | 12 specs / green / 71 pass with 2 `live` | recorded before this program; not re-run since |
+| `pnpm check` | 124 files, 2,310 tests, exit 0 | checkpoint 1, `cfb732c` |
+| `pnpm check:desktop` | cargo check, fmt, clippy `-D warnings`, 4 tests | checkpoint 1, `cfb732c` |
+| `pnpm e2e` | 13 specs passed, 55.1s | checkpoint 1, `a3e126e` |
+| `pnpm perf` | 4 cases passed (board render at 50/100/200 stages) | checkpoint 1, `a3e126e` |
+| `pnpm walk:ux` | 71 pass, 2 `live`, 0 failed | checkpoint 1, `a3e126e` |
 | `pnpm live:providers`, `pnpm live:dialog` | measured 2026-12-08 on Claude 2.1.339 | needs authorization to re-run: both cost provider turns |
 
 `pnpm check` typechecks the web tests and e2e specs, formats and lints `.tsx`
@@ -31,12 +32,15 @@ and `.css`, and bounds vitest at half the cores so a loaded host does not fail
 healthy process-spawning tests.
 
 Brief size, measured on the compile-brief fixture: 5,573 bytes before the
-compaction in 1D2, 4,318 after. A board with 500 unrelated decisions used to add
+compaction in 1D2, 4,318 after, and 696 for a resumed session's delta (83.9%
+smaller than the full brief). A board with 500 unrelated decisions used to add
 69,390 bytes to every brief; it now adds none.
 
-Two environment notes for reproducing these: e2e must run with
-`env -u PLAYWRIGHT_BROWSERS_PATH` (the pinned path lacks the headless build the
-default cache has), and `check:desktop` in a worktree needs the generated
+Two environment notes for reproducing these. `pnpm e2e` and `pnpm walk:ux` must
+run with `env -u PLAYWRIGHT_BROWSERS_PATH`: this shell pins the variable at
+`~/.hermes/tools`, which holds no headless build, so Playwright cannot launch and
+five criteria read as failed — with the variable unset the same tree reports 71
+pass and 2 `live`. And `check:desktop` in a worktree needs the generated
 `engine-resources` and `web-resources` from a built checkout.
 
 ## Open decisions

@@ -112,8 +112,8 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | Pre-flight | `feat/v2-hardening-ux-automation` | Done (`237d570`) | Main checkout | Yes: 120 files / 2,264 |
 | `1A` | `feat/v2-1a-docs-tokens` | Merged (`9f1d35a`) | removed | Yes: 121 / 2,268 |
 | `1B` | `feat/v2-1b-static-gates` | Merged (`604957d`) | removed | Yes: 120 / 2,264 |
-| `1C` | `feat/v2-1c-runtime-bugs` | Merged (`9d1e2a7`); 2 items open | removed | Yes: 123 / 2,290 |
-| `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`), then `62b2a21` and `982df2f`; delta brief open | removed | Yes: 123 / 2,301 |
+| `1C` | `feat/v2-1c-runtime-bugs` | Merged (`9d1e2a7`) + `401e9df`, `a3e126e` | removed | Yes: 124 / 2,310 |
+| `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`, `62b2a21`, `982df2f`, `27eb8a6`) | removed | Yes: 123 / 2,307 |
 | `1E` | `feat/v2-1e-css-attention` | Merged (`204383b`) | removed | Yes: 122 / 2,277, e2e 13 |
 | `2A` | `feat/v2-2a-shared-contracts` | Pending | `../wg-wt-2a` | No |
 | `2B` | `feat/v2-2b-eslint-ci-hooks` | Pending | `../wg-wt-2b` | No |
@@ -126,13 +126,6 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `3D` | `feat/v2-3d-workbench-ux` | Pending | `../wg-wt-3d` | No |
 | `3E` | `feat/v2-3e-evals-worktrees-sdk` | Pending | `../wg-wt-3e` | No |
 
-**Open inside merged tracks (tracks are removed, the work is not all done):**
-
-- `1C`: buffer events until the transaction commits (bug 2), drain question
-  promises before SQLite closes (item 9d).
-- `1D`: the delta `--resume` brief. Auto-flow, brief compaction, and the
-  resolved reviewer are merged and green; the brief is 5,573 -> 4,318 bytes and
-  no longer grows with the board.
-
-**Checkpoint 1 is not claimed:** a phase checkpoint needs every track in the
-phase complete, and two tracks above are partial.
+**Phase 1 is complete.** Every track and every follow-up inside it is merged.
+Checkpoint 1 gates (`pnpm check`, `pnpm check:desktop`, `pnpm e2e`, `pnpm perf`,
+`pnpm walk:ux`) run against `a3e126e`; results are recorded in `STATUS.md`.
