@@ -1,6 +1,6 @@
 # UX acceptance walk
 
-Recorded by `pnpm walk:ux` at `e4c2834` on 2026-12-11T03:40:36.267Z.
+Recorded by `pnpm walk:ux` at `cfb732c` on 2026-12-13T11:47:38.805Z.
 
 Each row below is a criterion from `docs/ux-acceptance.md` and the verdict the cited
 case produced in this run. `pass` means the named case ran and passed; `missing` means
