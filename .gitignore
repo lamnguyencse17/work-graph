@@ -26,3 +26,5 @@ __pycache__/
 
 # The live dialog suite's own data root.
 .e2e-live-data/
+.stryker-tmp/
+reports/mutation/
