@@ -2,6 +2,7 @@ import type { ProviderProfile, Run, WorkNode } from "@work-graph/contracts";
 import {
   compileWorkflowBrief,
   effectiveAllowDecompose,
+  resolveReviewer,
 } from "@work-graph/workflow";
 import type { CommentRepository } from "../../comments/repository";
 import type { GraphRepository } from "../../graph/repository";
@@ -89,7 +90,17 @@ export function compileProviderBrief(input: BriefInput): string {
       model: input.run.model,
       issues: [],
     },
-    reviewer: null,
+    // Resolved, not null: the executor block names who will review the work, so
+    // the worker argues its case to that reviewer instead of to nobody. The
+    // resolution is the engine's own, refused for the same reasons a review run
+    // would be, so the brief cannot promise a reviewer it does not have.
+    reviewer: resolveReviewer({
+      node: input.node,
+      column,
+      profiles: input.graph.listProviderProfiles(),
+      executorProfileId: input.run.executor_profile_id,
+      boardReviewerProfileId: board.default_reviewer_profile_id ?? null,
+    }),
     graph_snapshot: input.graph.loadGraphSnapshot(input.node.board_id),
     // A pickup is the run that arrived because nobody pressed Run, so its brief
     // names routing as the job and the card's own answer on splitting.
@@ -100,8 +111,7 @@ export function compileProviderBrief(input: BriefInput): string {
             allow_decompose: effectiveAllowDecompose(
               input.node,
               column,
-              input.graph.getBoard(input.node.board_id)?.allow_decompose ??
-                false,
+              board.allow_decompose ?? false,
             ),
             allowed_to: column.policy.allowed_to,
           }
