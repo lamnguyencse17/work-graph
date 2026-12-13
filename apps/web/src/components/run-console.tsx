@@ -18,6 +18,7 @@ import {
 import { useBoard } from "./board-context";
 
 import { openBoardStream, type StreamSubscriber } from "../lib/board-stream";
+import { useNow } from "@/lib/use-now";
 
 export { openBoardStream, type StreamSubscriber };
 
@@ -88,12 +89,7 @@ export function RunConsole({
   // a finished one does not, because its quiet is the outcome rather than a sign.
   const logRef = useRef<HTMLOListElement | null>(null);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (status !== "running" && status !== "queued") return;
-    const timer = setInterval(() => setNowMs(Date.now()), 5_000);
-    return () => clearInterval(timer);
-  }, [status]);
+  const nowMs = useNow(status === "running" || status === "queued");
   const liveness = runLiveness(
     runEvents,
     status,

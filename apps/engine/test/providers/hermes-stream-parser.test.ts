@@ -282,9 +282,7 @@ describe("HermesStreamParser", () => {
     const parser = new HermesStreamParser();
     parser.parseLine(init());
 
-    expect(() => parser.parseLine(init())).toThrow(
-      "invalid_provider_stream",
-    );
+    expect(() => parser.parseLine(init())).toThrow("invalid_provider_stream");
   });
 
   it("rejects malformed JSONL", () => {

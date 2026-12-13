@@ -19,10 +19,12 @@ function mapQuestion(row: QuestionRow): NodeQuestion {
     body: row.body,
     status: row.status,
     answer: row.answer,
-    error: row.errorJson === null ? null : JSON.parse(row.errorJson),
+    error:
+      row.errorJson === null ? null : (JSON.parse(row.errorJson) as unknown),
     platform: row.platform,
     model: row.model,
-    usage: row.usageJson === null ? null : JSON.parse(row.usageJson),
+    usage:
+      row.usageJson === null ? null : (JSON.parse(row.usageJson) as unknown),
     attachments:
       row.attachmentsJson === null
         ? []

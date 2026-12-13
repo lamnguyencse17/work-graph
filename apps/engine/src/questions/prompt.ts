@@ -79,10 +79,16 @@ export function questionContext(snapshot: QuestionSnapshot): string {
       `Run ${latestRun.id} (${latestRun.role}) ended ${latestRun.status}: ${latestRun.exit_reason ?? "no reason recorded"}.`,
     );
     if (latestRun.usage !== null) {
-      lines.push(
-        "",
-        `It used ${latestRun.usage.input_tokens} input and ${latestRun.usage.output_tokens} output tokens.`,
-      );
+      // Usage is a JSON record by contract; a token count that is not a number
+      // is not worth quoting as one.
+      const inputTokens = latestRun.usage.input_tokens;
+      const outputTokens = latestRun.usage.output_tokens;
+      if (typeof inputTokens === "number" && typeof outputTokens === "number") {
+        lines.push(
+          "",
+          `It used ${inputTokens} input and ${outputTokens} output tokens.`,
+        );
+      }
     }
   } else {
     lines.push("", "## The latest run", "", "This card has not run yet.");

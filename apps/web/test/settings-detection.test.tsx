@@ -31,7 +31,7 @@ vi.mock("../src/components/board-context", () => ({
 }));
 
 vi.mock("../src/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/lib/api")>();
+  const actual = await importOriginal<typeof apiModule>();
   return {
     ...actual,
     api: { ...actual.api, listPlatforms: mocks.listPlatforms },
@@ -40,6 +40,7 @@ vi.mock("../src/lib/api", async (importOriginal) => {
 
 import { ApiError } from "../src/lib/api";
 import { SettingsDialog } from "../src/components/settings";
+import type * as apiModule from "../src/lib/api";
 
 const profile: ProviderProfileSummary = {
   id: "pp_hermes",

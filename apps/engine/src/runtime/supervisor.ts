@@ -34,7 +34,7 @@ import {
 import { SETTLEABLE_RUN_STATUSES } from "../runs/lifecycle";
 import type { CommentRepository } from "../comments/repository";
 import type { DatabaseHandle } from "../db/client";
-import { EventBroker } from "../events";
+import type { EventBroker } from "../events";
 import { registerRunArtifacts } from "./artifacts";
 import {
   parseHumanAction,
@@ -42,11 +42,11 @@ import {
   type HumanActionRequired,
 } from "./human-action";
 import { foldUsage } from "./usage";
-import { GraphRepository } from "../graph/repository";
-import { RunQueueRepository } from "../runtime/queue";
+import type { GraphRepository } from "../graph/repository";
+import type { RunQueueRepository } from "../runtime/queue";
 import { createRunWorkspace, validateRunWorkspace } from "../runtime/workspace";
 import { RunCommandError } from "../runs/commands";
-import { RunRepository } from "../runs/repository";
+import type { RunRepository } from "../runs/repository";
 import { planContinuation } from "../runs/continuation";
 import { planReviewRun } from "../runs/review";
 import {
@@ -57,7 +57,7 @@ import {
 import { RunCommandService } from "../runs/commands";
 import { RunCommandRepository } from "../runs/commands-repository";
 import { DurableRunCommandService } from "../runs/commands-service";
-import { WorkflowMetadataRepository } from "../workflow/repository";
+import type { WorkflowMetadataRepository } from "../workflow/repository";
 import { SimulatedProvider } from "./simulated-provider";
 import { ProviderRunError, type RunProvider } from "./provider";
 import {
@@ -1197,7 +1197,7 @@ export class RunSupervisor {
   private continuationAdmission(
     command: Extract<RunCommand, { kind: "answer" }>,
     run: Run,
-  ): RunCommandFailureCode | "continue" {
+  ): RunCommandFailureCode {
     if (run.role !== "worker") return RUN_COMMAND_INTERACTION_MISMATCH_CODE;
 
     const interaction = this.workflow.getInteraction(
@@ -1412,7 +1412,10 @@ export class RunSupervisor {
           payload: {
             continuation_of_run_id: ended.id,
             interaction_id: command.payload.interaction_id,
-            answer: String(response.answer),
+            answer:
+              typeof response.answer === "string"
+                ? response.answer
+                : JSON.stringify(response.answer),
             note: typeof response.note === "string" ? response.note : null,
             responded_by: respondedBy,
             late_answer: true,
@@ -1444,7 +1447,7 @@ export class RunSupervisor {
 
   private answerRefusal(
     command: Extract<RunCommand, { kind: "answer" }>,
-  ): RunCommandFailureCode | "continue" | null {
+  ): RunCommandFailureCode | null {
     const run = this.runs.getRun(command.run_id);
     if (run === null) return RUN_COMMAND_INTERACTION_MISMATCH_CODE;
     if (run.status !== "waiting_input" && run.status !== "waiting_approval") {
@@ -2362,7 +2365,7 @@ export class RunSupervisor {
           : {}),
       })),
     );
-    return folded === null ? null : (folded);
+    return folded === null ? null : folded;
   }
 
   private beginSettlement(item: ActiveRun): boolean {

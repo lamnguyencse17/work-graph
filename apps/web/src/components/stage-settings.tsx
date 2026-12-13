@@ -1,7 +1,10 @@
 "use client";
 
 import {
-  useEffect, useId, useMemo, useState,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
   type SyntheticEvent,
 } from "react";
 import type { StageNode } from "@work-graph/contracts";
@@ -394,7 +397,12 @@ export function StageSettingsForm({
   }
 
   return (
-    <form className="inspector-body" onSubmit={submit}>
+    <form
+      className="inspector-body"
+      onSubmit={(event) => {
+        void submit(event);
+      }}
+    >
       <label>
         Title
         <input
@@ -833,7 +841,12 @@ export function CreateStageDialog({
 
   return (
     <DialogFrame title="Add stage" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <label>
           Title
           <input

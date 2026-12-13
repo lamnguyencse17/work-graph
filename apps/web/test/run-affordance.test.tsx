@@ -48,7 +48,7 @@ vi.mock("../src/components/board-context", () => ({
 // The panel asks the engine whether this node can run; every case supplies
 // the verdict the engine would send instead of the client deriving its own.
 vi.mock("../src/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/lib/api")>();
+  const actual = await importOriginal<typeof apiModule>();
   return {
     ...actual,
     api: { ...actual.api, executorResolution: mocks.executorResolution },
@@ -58,6 +58,7 @@ vi.mock("../src/lib/api", async (importOriginal) => {
 import { ApiError } from "../src/lib/api";
 import { NodeWorkPanel } from "../src/components/node-work-panel";
 import { NodeCard } from "../src/components/node-card";
+import type * as apiModule from "../src/lib/api";
 
 const retryPolicy: RetryPolicy = {
   max_attempts: 2,

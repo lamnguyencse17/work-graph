@@ -40,7 +40,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return false;
   }
 
-  const prototype = Object.getPrototypeOf(value);
+  const prototype = Object.getPrototypeOf(value) as object | null;
   return prototype === Object.prototype || prototype === null;
 }
 
@@ -67,7 +67,11 @@ function checkJsonVisit(visit: BoundedVisit): boolean | void {
       return;
     case "object":
       break;
-    default:
+    // `typeof` can be any of these; none of them is a JSON value.
+    case "undefined":
+    case "bigint":
+    case "function":
+    case "symbol":
       report("must be a JSON value");
       return;
   }

@@ -96,7 +96,15 @@ export function DialogFrame({
   }, []);
 
   return (
-    <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
+    <div
+      className="dialog-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        // Only a press on the backdrop closes: the dialog stops being the target
+        // the moment the press lands inside it.
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <section
         ref={dialogRef}
         className={wide ? "dialog dialog-wide" : "dialog"}
@@ -104,7 +112,6 @@ export function DialogFrame({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="dialog-header">
           <h2 id={titleId}>{title}</h2>
@@ -150,7 +157,12 @@ export function CreateBoardDialog({
 
   return (
     <DialogFrame title="Create board" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <label>
           Name
           <input
@@ -171,38 +183,40 @@ export function CreateBoardDialog({
         </label>
         <fieldset className="template-choice">
           <legend>Start from</legend>
-          <label className="template-option">
+          <div className="template-option">
             <input
+              id="board-template-default"
               type="radio"
               name="board-template"
               value="default"
               checked={template === "default"}
               onChange={() => setTemplate("default")}
             />
-            <span>
+            <label htmlFor="board-template-default">
               <strong>Template</strong>
               <span>
                 Six stages ready to run: Triage, Ready, Running, Review, Done,
                 Archived.
               </span>
-            </span>
-          </label>
-          <label className="template-option">
+            </label>
+          </div>
+          <div className="template-option">
             <input
+              id="board-template-scratch"
               type="radio"
               name="board-template"
               value="scratch"
               checked={template === "scratch"}
               onChange={() => setTemplate("scratch")}
             />
-            <span>
+            <label htmlFor="board-template-scratch">
               <strong>Scratch</strong>
               <span>
                 Build the workflow yourself, starting from the definition of
                 done.
               </span>
-            </span>
-          </label>
+            </label>
+          </div>
         </fieldset>
         {template === "scratch" ? (
           <div className="template-preview" aria-label="What scratch creates">
@@ -282,7 +296,12 @@ export function InsertNodeDialog({
 
   return (
     <DialogFrame title="Insert node" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <p>
           Insert between <strong>{sourceTitle}</strong> and{" "}
           <strong>{targetTitle}</strong>. The new work node stays between
@@ -377,7 +396,12 @@ export function AddTaskDialog({
 
   return (
     <DialogFrame title="Add task" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <label>
           Title
           <input

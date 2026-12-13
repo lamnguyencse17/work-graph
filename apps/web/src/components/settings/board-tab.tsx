@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  useState,
-  type SyntheticEvent,
-} from "react";
+import { useState, type SyntheticEvent } from "react";
 import { useBoard } from "../board-context";
 import { ErrorList } from "../error-list";
 import { describeError, type ErrorReport } from "@/lib/errors";
@@ -93,7 +90,9 @@ export function BoardTab({ onClose }: { onClose: () => void }) {
     <form
       ref={bodyRef}
       className="dialog-body settings-body"
-      onSubmit={submit}
+      onSubmit={(event) => {
+        void submit(event);
+      }}
       aria-label="This board settings"
     >
       <p className="settings-intro">

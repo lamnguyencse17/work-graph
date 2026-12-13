@@ -480,7 +480,7 @@ export class RunRepository {
         const storedCapabilities =
           stored.providerCapabilitiesJson === null
             ? undefined
-            : JSON.parse(stored.providerCapabilitiesJson);
+            : (JSON.parse(stored.providerCapabilitiesJson) as unknown);
         const snapshotMatches =
           run.provider_version === stored.providerVersion &&
           run.provider_profile === stored.providerProfile &&

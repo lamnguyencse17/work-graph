@@ -17,6 +17,7 @@ import {
   intIdSchema,
   type ProviderRuntimeSnapshot,
   type Run,
+  type RunProviderOutput,
 } from "@work-graph/contracts";
 import {
   MAX_RUN_BUDGET_SECONDS,
@@ -224,7 +225,7 @@ export class HermesProvider implements RunProvider {
     run: Run;
     workspacePath: string;
     signal: AbortSignal;
-  }): AsyncIterableIterator<import("@work-graph/contracts").RunProviderOutput> {
+  }): AsyncIterableIterator<RunProviderOutput> {
     const { run, workspacePath, signal } = input;
     this.validateResume(run);
     const brief = this.brief(input);

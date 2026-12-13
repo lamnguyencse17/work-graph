@@ -5,10 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseHandle } from "../src/db/client";
 import { closeDatabase, openDatabase } from "../src/db/client";
 import { RunCommandRepository } from "../src/runs/commands-repository";
-import {
-  DurableRunCommandError,
-  DurableRunCommandService,
-} from "../src/runs/commands-service";
+import type { DurableRunCommandError } from "../src/runs/commands-service";
+import { DurableRunCommandService } from "../src/runs/commands-service";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { seedStage } from "./support/stage-fixture";
 import * as ids from "./support/ids";

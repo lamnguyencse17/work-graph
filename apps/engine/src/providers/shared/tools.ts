@@ -284,14 +284,15 @@ function scopeBlocks(
       return files === "none"
         ? null
         : "the profile grants no filesystem access";
-    default: {
-      // A scope value added to the contract must not fall through to granted:
-      // an unknown scope is a policy the engine cannot honour, so it withholds.
-      const unmapped: never = scope;
-      unmapped;
-      return "the profile's filesystem scope is not recognised";
-    }
   }
+
+  // A scope added to the contract before this switch learns it withholds rather
+  // than falling through to granted, and the `never` binding is what makes that
+  // new value a compile error here. `void` marks it read without pretending the
+  // value carries anything the reason could quote.
+  const unmapped: never = scope;
+  void unmapped;
+  return "the profile's filesystem scope is not recognised";
 }
 
 /**

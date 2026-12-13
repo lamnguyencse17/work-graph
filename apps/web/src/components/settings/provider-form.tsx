@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  useEffect, useId, useRef, useState,
-  type SyntheticEvent,
-} from "react";
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import {
   providerEffortSchema,
   type FilesystemScope,
@@ -291,7 +288,9 @@ export function ProviderProfileForm({
     <form
       ref={formRef}
       className="dialog-body profile-form"
-      onSubmit={submit}
+      onSubmit={(event) => {
+        void submit(event);
+      }}
       aria-label={
         profile === undefined ? "Add provider profile" : "Edit provider profile"
       }

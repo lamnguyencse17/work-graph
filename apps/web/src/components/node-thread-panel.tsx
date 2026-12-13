@@ -166,7 +166,12 @@ export function NodeThreadPanel({
         told what you asked, and the thread keeps who asked and when.
       </p>
 
-      <form className="thread-composer" onSubmit={submit}>
+      <form
+        className="thread-composer"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <label>
           Ask for a change
           <textarea

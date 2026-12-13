@@ -1,4 +1,8 @@
 import js from "@eslint/js";
+import boundaries from "eslint-plugin-boundaries";
+import drizzle from "eslint-plugin-drizzle";
+import jsxA11y from "eslint-plugin-jsx-a11y";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 /**
@@ -30,36 +34,45 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: {
-          // Exactly the files that no tsconfig includes. The list is spelled out
-          // rather than globbed because the project service refuses a default
-          // project of more than eight files.
-          allowDefaultProject: [
-            "drizzle.config.ts",
-            "vitest.config.ts",
-            "vitest.perf.config.ts",
-            "apps/web/vitest.config.ts",
-            "apps/web/next.config.ts",
-            "apps/web/playwright.config.ts",
-            "apps/web/playwright.live.config.ts",
-            "apps/engine/vitest.config.ts",
-          ],
-        },
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: {
-      // The rules this track promised, on as errors. Everything else in
-      // `strictTypeChecked` is deliberately not enabled yet: measured against this
-      // codebase it raises 192 findings (73 `no-unnecessary-condition`, 23
-      // `require-await`, 12 `no-non-null-assertion`, and a long tail), and each one
-      // is a judgement about defensive code rather than a mechanical fix. That
-      // cleanup is tracked as its own item instead of being smuggled in behind a
-      // lint config change.
+      // The rules this track promised, on as errors.
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-misused-promises": "error",
-      "@typescript-eslint/switch-exhaustiveness-check": "error",
+      // A switch that ends in `default` and names the members it cares about is
+      // exhaustive by intent: the two live gates and the run-event reducer each
+      // ignore event types they do not count. Without this option the rule demands
+      // all ~48 event names at every such site, which is noise. A switch with no
+      // `default` must still name every member — that is where a new status or
+      // event type becomes a compile error instead of a silent fallthrough.
+      "@typescript-eslint/switch-exhaustiveness-check": [
+        "error",
+        { considerDefaultExhaustiveForUnions: true },
+      ],
       "@typescript-eslint/consistent-type-imports": "error",
+
+      // An `async` method with no `await` is usually conforming to an interface
+      // that returns `Promise<T>` — the adapter seam is full of them. Rewriting
+      // those to return `Promise.resolve(...)` would churn the seam to satisfy a
+      // rule about accidental `async`, which is not the risk here.
+      "@typescript-eslint/require-await": "off",
+
+      // Deferred on purpose, with the measured baseline, to the bug-hunting pass
+      // after track 3A (Column shims retired, `supervisor.ts` split). Each finding
+      // is a judgement about defensive code, and the largest group is where a real
+      // defect would hide: a condition TypeScript says cannot be false is either a
+      // narrowing artifact or dead code.
+      //
+      //   strictTypeChecked, measured on this tree:
+      //     no-unnecessary-condition      73
+      //     require-await                 23  (decided off, see above)
+      //     no-non-null-assertion         12
+      //     long tail                     84
+      //   total                          192
+      "@typescript-eslint/no-unnecessary-condition": "off",
 
       // Two strict rules are tuned rather than dropped: interpolating a number or
       // a boolean is unambiguous, and a void-returning arrow shorthand is
@@ -82,7 +95,6 @@ export default tseslint.config(
           // rather than globbed because the project service refuses a default
           // project of more than eight files.
           allowDefaultProject: [
-            "drizzle.config.ts",
             "vitest.config.ts",
             "vitest.perf.config.ts",
             "apps/web/vitest.config.ts",
@@ -113,8 +125,28 @@ export default tseslint.config(
       ],
       "@typescript-eslint/no-confusing-void-expression": [
         "error",
-        { ignoreArrowShorthand: true },
+        { ignoreArrowShorthand: true, ignoreVoidOperator: true },
       ],
+    },
+  },
+  {
+    // The tooling files — configs, build scripts, release scripts — belong to no
+    // package tsconfig. `tsconfig.scripts.json` is a lint-only program that exists
+    // so they are read with their imports resolved, instead of being excluded
+    // from lint or parsed without types.
+    files: [
+      "*.config.ts",
+      "apps/*/vitest.config.ts",
+      "apps/web/next.config.ts",
+      "apps/web/playwright.config.ts",
+      "apps/web/playwright.live.config.ts",
+    ],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: ["./tsconfig.scripts.json"],
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
   },
   {
@@ -123,7 +155,11 @@ export default tseslint.config(
     // `tsconfig.json` instead — which excludes them. Naming the project here is
     // what makes a typed rule work on the files that only exist in the test
     // program.
-    files: ["apps/web/e2e/**/*.ts", "apps/web/test/**/*.ts", "apps/web/test/**/*.tsx"],
+    files: [
+      "apps/web/e2e/**/*.ts",
+      "apps/web/test/**/*.ts",
+      "apps/web/test/**/*.tsx",
+    ],
     languageOptions: {
       parserOptions: {
         projectService: false,
@@ -160,6 +196,120 @@ export default tseslint.config(
     },
   },
   {
+    // The web surface: React rules and accessibility, on the components only.
+    files: ["apps/web/src/**/*.tsx", "apps/web/src/**/*.ts"],
+    plugins: {
+      "react-hooks": reactHooks,
+      "jsx-a11y": jsxA11y,
+    },
+    rules: {
+      // `rules-of-hooks` and `exhaustive-deps` are the two that catch real bugs
+      // today. The compiler-era rules (`set-state-in-effect`, `refs`) come with
+      // the React Compiler preset and would flag every load-on-mount in the app —
+      // that migration is its own track, not a lint toggle.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "error",
+      ...jsxA11y.flatConfigs.recommended.rules,
+    },
+  },
+  {
+    // Rendering untrusted text or provider output as HTML is a hard rule in
+    // `AI_GUARDRAILS.md`, and `setInterval` on a board of live runs is how a
+    // polling loop sneaks back in. Both are banned at the syntax level here.
+    files: [
+      "apps/web/src/components/**/*.tsx",
+      "apps/web/src/components/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message:
+            "Provider output is never rendered as HTML. Render text as text.",
+        },
+        {
+          selector: "AssignmentExpression[left.property.name='innerHTML']",
+          message:
+            "Provider output is never rendered as HTML. Render text as text.",
+        },
+        {
+          selector: "CallExpression[callee.name='eval']",
+          message: "eval is banned: AI_GUARDRAILS.md.",
+        },
+        {
+          selector: "NewExpression[callee.name='Function']",
+          message: "new Function is banned: AI_GUARDRAILS.md.",
+        },
+        {
+          selector: "CallExpression[callee.name='setInterval']",
+          message:
+            "No polling where live streaming is required. Use the event stream.",
+        },
+      ],
+    },
+  },
+  {
+    // The db layer may not issue an unbounded UPDATE or DELETE: a filterless
+    // write is how one board's row becomes every board's row.
+    files: ["apps/engine/src/db/**/*.ts", "apps/engine/src/**/repository.ts"],
+    plugins: { drizzle },
+    rules: {
+      "drizzle/enforce-delete-with-where": [
+        "error",
+        { drizzleObjectName: ["db", "handle"] },
+      ],
+      "drizzle/enforce-update-with-where": [
+        "error",
+        { drizzleObjectName: ["db", "handle"] },
+      ],
+    },
+  },
+  {
+    // Package boundaries: `contracts -> graph -> workflow -> engine`, and the web
+    // app talks to the engine over HTTP only, never by importing its source.
+    files: [
+      "packages/*/src/**/*.ts",
+      "apps/engine/src/**/*.ts",
+      "apps/web/src/**/*.ts",
+    ],
+    plugins: { boundaries },
+    settings: {
+      "boundaries/elements": [
+        { type: "contracts", pattern: "packages/contracts/src/**" },
+        { type: "graph", pattern: "packages/graph/src/**" },
+        { type: "workflow", pattern: "packages/workflow/src/**" },
+        { type: "engine", pattern: "apps/engine/src/**" },
+        { type: "web", pattern: "apps/web/src/**" },
+      ],
+    },
+    rules: {
+      "boundaries/dependencies": [
+        "error",
+        {
+          default: "disallow",
+          rules: [
+            { from: { type: "contracts" }, allow: [] },
+            { from: { type: "graph" }, allow: [{ type: "contracts" }] },
+            {
+              from: { type: "workflow" },
+              allow: [{ type: "contracts" }, { type: "graph" }],
+            },
+            {
+              from: { type: "engine" },
+              allow: [
+                { type: "contracts" },
+                { type: "graph" },
+                { type: "workflow" },
+              ],
+            },
+            { from: { type: "web" }, allow: [{ type: "contracts" }] },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Build scripts are Node programs, not browser code. They are also plain
     // JavaScript: with no annotations there is nothing for a type-safety rule to
     // check, and asking for `no-unsafe-member-access` in an untyped file is asking
@@ -190,7 +340,7 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
-        { argsIgnorePattern: "^_" },
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
     },
   },

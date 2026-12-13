@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  useState,
-  type SyntheticEvent,
-} from "react";
+import { useState, type SyntheticEvent } from "react";
 import type { Edge, WorkNode } from "@work-graph/contracts";
 import { Link2, Plus, Trash2 } from "lucide-react";
 import { useBoard } from "./board-context";
@@ -115,7 +112,12 @@ export function Dependencies({
 
   return (
     <div className="inspector-body">
-      <form className="connection-form" onSubmit={add}>
+      <form
+        className="connection-form"
+        onSubmit={(event) => {
+          void add(event);
+        }}
+      >
         <label>
           Target node
           <select

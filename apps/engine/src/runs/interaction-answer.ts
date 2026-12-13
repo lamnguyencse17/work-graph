@@ -91,7 +91,13 @@ export function interactionResolvedEventType(
       return "interaction.rejected";
     case "answered":
       return "interaction.answered";
-    default:
+    // Every remaining status means there is no answer to announce. Naming them
+    // rather than writing `default` is what makes a new status a compile error
+    // here instead of an event nobody emits.
+    case "waiting":
+    case "expired":
+    case "cancelled":
+    case "stale":
       throw new InteractionAnswerError("answer_invalid");
   }
 }

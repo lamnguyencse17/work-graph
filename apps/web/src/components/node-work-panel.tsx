@@ -359,7 +359,12 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
       {tab === "output" ? <NodeOutputPanel node={node} /> : null}
 
       {tab === "overview" ? (
-        <form className="inspector-body" onSubmit={save}>
+        <form
+          className="inspector-body"
+          onSubmit={(event) => {
+            void save(event);
+          }}
+        >
           <label>
             Title
             <input

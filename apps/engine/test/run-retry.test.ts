@@ -207,7 +207,7 @@ beforeEach(async () => {
     }),
   ).id;
 
-  app = await buildServer({
+  app = buildServer({
     database: handle,
     localToken: TOKEN,
     allowedOrigin: ORIGIN,

@@ -151,7 +151,9 @@ export function ModelPicker({
           <div className="model-picker-search">
             <Search size={14} />
             <input
-              autoFocus
+              ref={(node) => {
+                node?.focus();
+              }}
               type="search"
               aria-label={`Search ${label.toLowerCase()} models`}
               placeholder="Search by name or provider"

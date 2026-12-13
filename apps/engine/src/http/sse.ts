@@ -5,7 +5,7 @@ import { idSchema, type Event } from "@work-graph/contracts";
 import type { DatabaseHandle } from "../db/client";
 import { mapEvent } from "../db/mappers";
 import { events } from "../db/schema";
-import { EventBroker } from "../events";
+import type { EventBroker } from "../events";
 import {
   DEFAULT_DRAIN_TIMEOUT_MS,
   formatHeartbeat,

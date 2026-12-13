@@ -290,7 +290,7 @@ async function drive(
           }
           // The answer the panel would send: approve, with the ask's own input
           // echoed back by the adapter.
-          provider.sendCommand?.({
+          void provider.sendCommand?.({
             run,
             command: {
               id: interactions,
@@ -306,7 +306,7 @@ async function drive(
           // The same ask, answered again: the adapter must refuse it, because a
           // verdict applied twice is a verdict nobody can attribute.
           try {
-            provider.sendCommand?.({
+            void provider.sendCommand?.({
               run,
               command: {
                 id: interactions,
@@ -336,16 +336,20 @@ async function drive(
   } catch (error) {
     // A timeout is the answer this gate is looking for in `none` mode, so it is
     // reported rather than thrown: the caller decides what it means.
-    const reason =
+    // The CLI reports why it stopped in `reason`; anything else is quoted so a
+    // fault still reads as something rather than as "[object Object]".
+    const reported =
       error !== null && typeof error === "object"
-        ? ((error as Record<string, unknown>).reason ?? "unknown")
-        : String(error);
+        ? (error as Record<string, unknown>).reason
+        : error;
+    const reason =
+      typeof reported === "string" ? reported : JSON.stringify(reported);
     // An unanswered ask is settled by the cancel this gate sent, so the
     // interrupt is the expected ending there and a fault everywhere else.
     if (!answerAsks && reason === "provider_interrupted") {
       interrupted = true;
     } else {
-      throw new Error(`the turn did not settle: ${String(reason)}`, {
+      throw new Error(`the turn did not settle: ${reason}`, {
         cause: error,
       });
     }
@@ -362,7 +366,7 @@ async function drive(
     // delivered into a session that no longer exists is the leak the plan's
     // last bullet names.
     try {
-      provider.sendCommand?.({
+      void provider.sendCommand?.({
         run,
         command: {
           id: 9_001,
@@ -378,8 +382,13 @@ async function drive(
     } catch (error) {
       lateAnswer =
         error !== null && typeof error === "object"
-          ? String((error as Record<string, unknown>).reason ?? "unknown")
-          : String(error);
+          ? (() => {
+              const reported = (error as Record<string, unknown>).reason;
+              return typeof reported === "string"
+                ? reported
+                : JSON.stringify(reported ?? null);
+            })()
+          : JSON.stringify(error);
     }
   }
 

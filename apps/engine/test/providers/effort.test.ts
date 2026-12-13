@@ -258,12 +258,12 @@ describe("HermesProvider effort", () => {
 
     await expect(
       (async () => {
-        for await (const output of provider.execute({
+        for await (const _pending of provider.execute({
           run: run(),
           workspacePath: workspace,
           signal: new AbortController().signal,
         })) {
-          output;
+          // The stream is drained to reach the rejection, not read.
         }
       })(),
     ).rejects.toMatchObject({
