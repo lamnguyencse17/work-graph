@@ -113,7 +113,7 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `1A` | `feat/v2-1a-docs-tokens` | Merged (`9f1d35a`) | removed | Yes: 121 / 2,268 |
 | `1B` | `feat/v2-1b-static-gates` | Merged (`604957d`) | removed | Yes: 120 / 2,264 |
 | `1C` | `feat/v2-1c-runtime-bugs` | Merged (`9d1e2a7`); 2 items open | removed | Yes: 123 / 2,290 |
-| `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`); 3 brief items open | removed | Yes: 123 / 2,296 |
+| `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`), then `62b2a21` and `982df2f`; delta brief open | removed | Yes: 123 / 2,301 |
 | `1E` | `feat/v2-1e-css-attention` | Merged (`204383b`) | removed | Yes: 122 / 2,277, e2e 13 |
 | `2A` | `feat/v2-2a-shared-contracts` | Pending | `../wg-wt-2a` | No |
 | `2B` | `feat/v2-2b-eslint-ci-hooks` | Pending | `../wg-wt-2b` | No |
@@ -130,8 +130,9 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 
 - `1C`: buffer events until the transaction commits (bug 2), drain question
   promises before SQLite closes (item 9d).
-- `1D`: resolved reviewer in the worker brief, compact initial brief, delta
-  `--resume` brief. The auto-flow half is merged and green.
+- `1D`: the delta `--resume` brief. Auto-flow, brief compaction, and the
+  resolved reviewer are merged and green; the brief is 5,573 -> 4,318 bytes and
+  no longer grows with the board.
 
 **Checkpoint 1 is not claimed:** a phase checkpoint needs every track in the
 phase complete, and two tracks above are partial.
