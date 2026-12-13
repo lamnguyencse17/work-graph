@@ -20,10 +20,24 @@
   --surface-hover: #e9e6e1;
   --ink: #1a1a1a;
   --slate: #5d5b54;
-  --steel: #787671;
+  --steel: #6c6a64;
   --success: #1aae39;
   --warning: #dd5b00;
   --error: #e03131;
+  /*
+   * The accents above are fills, not readable text: `--warning` on `--surface`
+   * measures 3.46:1 and `--error` 4.14:1, both under AA. These inks are the
+   * text-safe pair, measured on every surface token: danger 7.21:1, warning
+   * 6.95:1 on `--surface`, and 7.09:1 / 6.8:1 on their own tints.
+   */
+  --danger-ink: #a31515;
+  --danger-bg-soft: #fff5f5;
+  --danger-bg: #fff0f0;
+  --danger-bg-strong: #ffe9e9;
+  --warning-ink: #8f3a00;
+  --warning-bg: #fff0e6;
+  /* Secondary text: `--steel` at the old #787671 was 4.17:1 on `--surface`. */
+  --ink-muted: var(--slate);
   --radius-control: 8px;
   --radius-panel: 12px;
   --space-1: 4px;
@@ -33,9 +47,15 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  /*
+   * No web font is fetched: the app is local-first and starts offline, and a
+   * named-but-absent family makes the browser search for a font it will never
+   * find. The system stack is the intended face on macOS and degrades cleanly.
+   */
   --font-sans:
-    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --shadow-overlay: 0 18px 50px rgb(10 21 48 / 18%);
 }
 
@@ -72,6 +92,23 @@ textarea:disabled {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+
+  /*
+   * A 0.01ms rotation leaves the indicator stopped at whatever angle it began,
+   * which reads as a broken icon rather than a loading one. Stopping the
+   * animation outright and holding the element at full opacity is the static
+   * state: the glyph is a refresh mark, so it still says "working" without
+   * implying motion.
+   */
+  .spinning {
+    animation: none !important;
+    opacity: 1;
+  }
+
+  .skeleton-line {
+    animation: none !important;
+    opacity: 1;
   }
 }
 
@@ -307,7 +344,7 @@ body:has(nextjs-portal) .sidebar-footer {
 
 .model-option-id {
   color: var(--slate);
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 
@@ -704,7 +741,7 @@ button:disabled {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-5);
   border-bottom: 1px solid #ffc9c9;
-  background: #fff5f5;
+  background: var(--danger-bg-soft);
   color: #a61b1b;
 }
 

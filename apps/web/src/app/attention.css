@@ -135,3 +135,62 @@
     display: none;
   }
 }
+
+/*
+ * The bell that stands in for the inbox. Hidden by default: when the rail is
+ * open the panel itself is on screen, and two copies of one count is noise.
+ */
+.attention-bell {
+  display: none;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: var(--space-2) 0 0 var(--space-2);
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--ink);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.attention-bell:hover {
+  background: var(--surface-hover);
+}
+
+.attention-bell:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.attention-bell-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  /* Accent as a fill with white text: 6.6:1, and the count is the one thing on
+     this control that must not be missed. */
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+/* The rail is collapsed, or it is too narrow to hold a panel: show the bell. */
+.rail-collapsed .attention-bell {
+  display: inline-flex;
+}
+
+@media (max-width: 760px) {
+  .attention-bell {
+    display: inline-flex;
+  }
+}

@@ -4,7 +4,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem } from "../src/lib/attention";
-import { AttentionInbox } from "../src/components/attention-inbox";
+import {
+  AttentionBell,
+  AttentionInbox,
+} from "../src/components/attention-inbox";
 
 afterEach(cleanup);
 
@@ -151,5 +154,48 @@ describe("AttentionInbox", () => {
 
     expect(onAcknowledge).toHaveBeenCalledWith(7);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("AttentionBell", () => {
+  it("carries the waiting count in its accessible name", () => {
+    render(
+      <AttentionBell
+        items={[item(), item({ id: "interaction:i_2" })]}
+        onOpen={vi.fn()}
+      />,
+    );
+
+    const bell = screen.getByRole("button", {
+      name: "Attention: 2 items waiting",
+    });
+    expect(bell).toBeVisible();
+    expect(bell).toHaveTextContent("2");
+  });
+
+  it("says one item in the singular", () => {
+    render(<AttentionBell items={[item()]} onOpen={vi.fn()} />);
+
+    expect(
+      screen.getByRole("button", { name: "Attention: 1 item waiting" }),
+    ).toHaveTextContent("1");
+  });
+
+  it("shows no count when nothing is waiting", () => {
+    render(<AttentionBell items={[]} onOpen={vi.fn()} />);
+
+    const bell = screen.getByRole("button", {
+      name: "Attention: nothing waiting",
+    });
+    expect(bell.querySelector(".attention-bell-count")).toBeNull();
+  });
+
+  it("opens the panel it stands in for", () => {
+    const onOpen = vi.fn();
+    render(<AttentionBell items={[item()]} onOpen={onOpen} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Attention: / }));
+
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 import "@/app/board.css";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { BoardProvider, useBoard } from "./board-context";
-import { AttentionInbox } from "./attention-inbox";
+import { AttentionBell, AttentionInbox } from "./attention-inbox";
 import { AddTaskDialog, CreateBoardDialog } from "./create-dialogs";
 import { BoardSwitcher } from "./board-switcher";
 import { BoardView } from "./board-view";
@@ -41,6 +41,9 @@ function Shell() {
   // The rail gives its width to the board when it is collapsed; the choice lives
   // for the session, which is as long as a person stays on one board.
   const [railOpen, setRailOpen] = useState(true);
+  // The collapsed rail's bell stands in for the inbox; opening it focuses the
+  // panel so the click lands where the person was looking.
+  const inboxRef = useRef<HTMLElement | null>(null);
   const selectedNode =
     board.graph?.work_nodes.find((node) => node.id === board.selectedNodeId) ??
     board.graph?.stage_nodes.find((node) => node.id === board.selectedNodeId) ??
@@ -80,6 +83,13 @@ function Shell() {
             <PanelLeft size={16} />
           </button>
         </div>
+        <AttentionBell
+          items={attention}
+          onOpen={() => {
+            setRailOpen(true);
+            requestAnimationFrame(() => inboxRef.current?.focus());
+          }}
+        />
         <div className="sidebar-section-title">Boards</div>
         <nav className="board-list">
           {board.boards.map((item) => (
@@ -106,6 +116,7 @@ function Shell() {
           <span>New board</span>
         </button>
         <AttentionInbox
+          sectionRef={inboxRef}
           items={attention}
           onSelect={board.selectNode}
           onAcknowledge={(runId) =>

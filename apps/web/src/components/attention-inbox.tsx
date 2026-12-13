@@ -2,6 +2,7 @@
 import "@/app/attention.css";
 
 import { Bell, Check } from "lucide-react";
+import type { Ref } from "react";
 import type { AttentionItem } from "../lib/attention";
 
 export interface AttentionInboxProps {
@@ -41,6 +42,45 @@ function describe(item: AttentionItem): {
 }
 
 /**
+ * The inbox is a panel in the rail, and a collapsed rail has no room for one.
+ * This is the same news in 32 pixels: a bell and the count, shown only when the
+ * panel cannot be (collapsed rail, or a window narrow enough to hide it), so an
+ * approval waiting behind a collapsed rail is still visible. Clicking it opens
+ * the rail and focuses the panel it was standing in for.
+ */
+export function AttentionBell({
+  items,
+  onOpen,
+}: {
+  readonly items: readonly AttentionItem[];
+  readonly onOpen: () => void;
+}) {
+  const count = items.length;
+  return (
+    <button
+      type="button"
+      className={`attention-bell ${count > 0 ? "has-items" : ""}`}
+      aria-label={
+        count === 0
+          ? "Attention: nothing waiting"
+          : count === 1
+            ? "Attention: 1 item waiting"
+            : `Attention: ${count} items waiting`
+      }
+      title={count === 0 ? "Nothing is waiting on a human" : `${count} waiting`}
+      onClick={onOpen}
+    >
+      <Bell size={16} aria-hidden="true" />
+      {count > 0 ? (
+        <span className="attention-bell-count" aria-hidden="true">
+          {count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/**
  * The inbox shows derived attention only. Selecting an item opens its node,
  * which is what turns a completed item from unseen into seen.
  */
@@ -48,9 +88,18 @@ export function AttentionInbox({
   items,
   onSelect,
   onAcknowledge,
-}: AttentionInboxProps) {
+  sectionRef,
+}: AttentionInboxProps & {
+  /** Focus target for the collapsed-rail bell; the panel is not focusable otherwise. */
+  readonly sectionRef?: Ref<HTMLElement>;
+}) {
   return (
-    <section className="attention-inbox" aria-label="Attention inbox">
+    <section
+      className="attention-inbox"
+      aria-label="Attention inbox"
+      ref={sectionRef}
+      tabIndex={-1}
+    >
       <div className="attention-heading">
         <Bell size={15} aria-hidden="true" />
         <span>Attention</span>

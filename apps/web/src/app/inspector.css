@@ -401,7 +401,7 @@
 }
 
 .interaction-error {
-  border-left-color: var(--error);
+  border-left-color: var(--danger-ink);
   background: color-mix(in srgb, var(--error) 8%, var(--canvas));
   color: #a61b1b;
 }

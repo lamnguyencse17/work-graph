@@ -196,6 +196,41 @@ describe("the toolbar's settings entry point", () => {
   });
 });
 
+describe("the collapsed rail's attention bell", () => {
+  it("keeps the attention control in the rail after collapsing it", async () => {
+    render(<WorkGraphApp />);
+
+    // The panel is the rail's own copy of the same news; the bell stands in for
+    // it once the rail is 64px wide, so it must exist either way.
+    expect(
+      await screen.findByRole("region", { name: "Attention inbox" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    expect(screen.getByRole("button", { name: /^Attention: / })).toBeVisible();
+    expect(
+      screen.getByLabelText("Workspace rail").closest(".app-shell"),
+    ).toHaveClass("rail-collapsed");
+  });
+
+  it("restores the rail when the bell is opened", async () => {
+    render(<WorkGraphApp />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Collapse sidebar" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Attention: / }));
+
+    expect(
+      await screen.findByRole("button", { name: "Collapse sidebar" }),
+    ).toBeVisible();
+    expect(
+      screen.getByLabelText("Workspace rail").closest(".app-shell"),
+    ).not.toHaveClass("rail-collapsed");
+  });
+});
+
 describe("node workspace selection", () => {
   it("opens and preserves the workspace after a graph reload", async () => {
     render(<WorkGraphApp />);

@@ -342,12 +342,12 @@
 
 .column-summary .waiting {
   color: #a84400;
-  background: #fff0e6;
+  background: var(--warning-bg);
 }
 
 .column-summary .failed {
   color: #a61b1b;
-  background: #fff0f0;
+  background: var(--danger-bg);
 }
 
 /* The frame owns the lane's rule so a Show more control sits inside the
@@ -525,7 +525,7 @@
 }
 
 .card-delete:hover {
-  background: #fff0f0;
+  background: var(--danger-bg);
   color: #a61b1b;
 }
 
@@ -610,7 +610,7 @@
 
 .node-card-topline {
   justify-content: space-between;
-  color: var(--warning);
+  color: var(--warning-ink);
 }
 
 .node-meta,
@@ -641,12 +641,12 @@
 
 .run-state.waiting {
   color: #a84400;
-  background: #fff0e6;
+  background: var(--warning-bg);
 }
 
 .run-state.failed {
   color: #a61b1b;
-  background: #fff0f0;
+  background: var(--danger-bg);
 }
 
 /*
@@ -657,13 +657,13 @@
 
 .button.danger {
   border-color: #f0b4b4;
-  background: #fff5f5;
+  background: var(--danger-bg-soft);
   color: #a61b1b;
 }
 
 .button.danger:hover:not(:disabled) {
   border-color: #d64545;
-  background: #ffe9e9;
+  background: var(--danger-bg-strong);
 }
 
 .template-choice {
@@ -796,7 +796,7 @@
 
 .stage-danger-refusal {
   border-color: #ffc9c9;
-  background: #fff5f5;
+  background: var(--danger-bg-soft);
 }
 
 /* ------------------------------------------------------------------ */
@@ -841,7 +841,7 @@
 }
 
 .settings-tab:disabled {
-  color: var(--muted, var(--slate));
+  color: var(--ink-muted);
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -1051,7 +1051,7 @@
 
 .field-error {
   margin: 0;
-  color: var(--error);
+  color: var(--danger-ink);
   font-size: 12px;
   font-weight: 600;
 }
