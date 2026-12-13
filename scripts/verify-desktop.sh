@@ -47,6 +47,14 @@ step "cargo fmt --check"
 # `cargo fmt` needs the crate root as its working directory.
 (cd "$(dirname "$MANIFEST")" && cargo fmt --check)
 
+step "cargo clippy"
+# A clippy warning is a failure: this gate is the only place the shell's Rust is
+# read for correctness, and a warning accepted here is a warning nobody reads.
+(cd "$(dirname "$MANIFEST")" && cargo clippy --quiet --all-targets -- -D warnings)
+
+step "cargo test"
+(cd "$(dirname "$MANIFEST")" && cargo test --quiet)
+
 if [ "$BUILD" = 1 ]; then
   step "stage the engine"
   bash "$ROOT/apps/desktop/scripts/stage-engine.sh"

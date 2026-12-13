@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StageNode } from "@work-graph/contracts";
+import type { RetryPolicy, StageNode } from "@work-graph/contracts";
 
 const mocks = vi.hoisted(() => ({
   updateStage: vi.fn(),
@@ -65,6 +65,7 @@ const stage = {
       allow_browser: null,
       allow_skills: null,
       allowed_skills: [],
+      advance_on_complete: null,
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,
@@ -317,12 +318,12 @@ describe("StageSettingsDialog", () => {
   });
 
   it("preserves hidden retry controls and allows zero attempts", async () => {
-    const retry = {
+    const retry: RetryPolicy = {
       ...stage.stage.retry_policy,
       auto_retry: true,
       prefer_checkpoint_resume: true,
       requires_human_approval: true,
-      allowed_platforms: ["codex"],
+      allowed_platforms: ["hermes", "claude"],
       allowed_models: ["model-a"],
       non_retriable_reasons: ["permission_denied"],
     };

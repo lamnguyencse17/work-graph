@@ -31,12 +31,10 @@ afterEach(() => {
 
 describe("the human hand-off", () => {
   it("names a sign-in, opens its page, and says the browser keeps it", async () => {
-    const openBrowser = vi
-      .spyOn(api, "openBrowser")
-      .mockResolvedValue({
-        opened: true,
-        url: "https://app.example.com/login",
-      });
+    const openBrowser = vi.spyOn(api, "openBrowser").mockResolvedValue({
+      opened: true,
+      url: "https://app.example.com/login",
+    });
 
     render(
       <HumanActionNotice

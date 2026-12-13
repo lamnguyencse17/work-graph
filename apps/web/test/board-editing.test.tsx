@@ -22,7 +22,6 @@ const stage: StageNode = {
   id: "s_done",
   board_id: "b_1",
   kind: "stage",
-  type: "stage",
   title: "Done",
   body: "",
   workflow_state: "done",
@@ -47,6 +46,11 @@ const stage: StageNode = {
       executor_override: null,
       wip_limit: null,
       runtime_controlled: false,
+      advance_on_complete: null,
+      allow_decompose: null,
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,
@@ -173,6 +177,7 @@ describe("deleting a task", () => {
         hasRuns
         onClose={vi.fn()}
         onConfirm={vi.fn(async () => {})}
+        onPurge={vi.fn(async () => {})}
       />,
     );
 
@@ -187,6 +192,7 @@ describe("deleting a task", () => {
         hasRuns={false}
         onClose={vi.fn()}
         onConfirm={onConfirm}
+        onPurge={vi.fn(async () => {})}
       />,
     );
 

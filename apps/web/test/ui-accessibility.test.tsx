@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Column, Node, StageNode, WorkNode } from "@work-graph/contracts";
+import type { Column, StageNode, WorkNode } from "@work-graph/contracts";
 import { BoardView } from "../src/components/board-view";
 import {
   AddTaskDialog,
@@ -62,22 +62,22 @@ vi.mock("@dnd-kit/core", () => ({
   useDroppable: () => ({ setNodeRef: vi.fn(), isOver: false }),
 }));
 
-const node = {
+const node: WorkNode = {
   id: "node-1",
   board_id: "board-1",
-  kind: "work" as const,
+  kind: "work",
   stage_node_id: "column-1",
-  column_id: "column-1",
   order: 0,
-  stage: null,
   title: "Test node",
   body: "Node body",
+  workflow_state: "todo",
   acceptance_criteria: ["Existing criterion"],
   executor_platform: null,
   executor_profile_id: null,
   model_override: null,
   reviewer_profile_id: null,
   review_required: false,
+  allow_decompose_override: null,
   retry_policy: {
     max_attempts: 2,
     auto_retry: false,
@@ -87,8 +87,18 @@ const node = {
     allowed_models: [],
     non_retriable_reasons: [],
   },
+  workspace_id: null,
+  priority: 0,
+  result: null,
+  metadata: {},
+  parent_node_id: null,
+  external_ref: null,
+  policy_version: null,
   last_run_id: null,
-} as Node & WorkNode;
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
+  completed_at: null,
+};
 
 const column = {
   id: "column-1",
@@ -129,6 +139,11 @@ const stage = {
       executor_override: null,
       wip_limit: null,
       runtime_controlled: false,
+      advance_on_complete: null,
+      allow_decompose: null,
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,

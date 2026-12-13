@@ -52,7 +52,7 @@ test("shows on the card the numbers its lane shows", async ({ page }) => {
     .locator(".column-summary .active")
     .allTextContents();
   const active =
-    laneActive.length === 0 ? 0 : Number.parseInt(laneActive[0], 10);
+    laneActive.length === 0 ? 0 : Number.parseInt(laneActive[0] ?? "0", 10);
   expect(Number.isNaN(active)).toBe(false);
 
   await page.getByRole("button", { name: "Graph", exact: true }).click();

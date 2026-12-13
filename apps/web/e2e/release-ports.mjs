@@ -16,7 +16,11 @@ import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PORTS = [4417, 4418];
+// Defaults to the deterministic suite's pair; the live suite passes its own.
+const PORTS =
+  process.argv.slice(2).length === 0
+    ? [4417, 4418]
+    : process.argv.slice(2).map((value) => Number.parseInt(value, 10));
 // This file lives in apps/web/e2e, so the repository root is three levels up.
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 

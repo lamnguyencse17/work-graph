@@ -1,6 +1,5 @@
 import { defineConfig } from "@playwright/test";
 import {
-  dataRoot,
   dialogBoardName,
   dialogNodeTitle,
   liveBoardName,
@@ -12,6 +11,7 @@ import {
   seedNodeTitle,
 } from "./e2e/env";
 import {
+  liveDataRoot,
   liveEnginePort,
   liveEngineUrl,
   liveWebPort,
@@ -61,7 +61,7 @@ export default defineConfig({
         WORK_GRAPH_WEB_PORT: String(liveWebPort),
         LOCAL_ORIGIN: liveWebUrl,
         LOCAL_TOKEN: localToken,
-        WORK_GRAPH_DATA_ROOT: dataRoot,
+        WORK_GRAPH_DATA_ROOT: liveDataRoot,
         // The live half: the adapter may spawn the CLI, and the bounds are what
         // keep one test turn cheap.
         WORK_GRAPH_CLAUDE_ENABLED: "1",

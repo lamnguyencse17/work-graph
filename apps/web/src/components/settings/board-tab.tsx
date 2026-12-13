@@ -184,9 +184,9 @@ export function BoardTab({ onClose }: { onClose: () => void }) {
         Cards may be split into children
       </label>
       <p className="field-hint">
-        The default every stage inherits when it names none of its own, and every
-        card when neither the card nor its stage says otherwise. A pickup run on
-        a split card creates the children and waits for them.
+        The default every stage inherits when it names none of its own, and
+        every card when neither the card nor its stage says otherwise. A pickup
+        run on a split card creates the children and waits for them.
       </p>
       {stages.length === 0 ? (
         <p className="field-hint">

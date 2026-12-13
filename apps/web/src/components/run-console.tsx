@@ -56,7 +56,9 @@ export function RunConsole({
   // An interrupt has no command id to report: it cancels the run. Only a steer is
   // stored, so only a steer can be presented as a command awaiting the executor.
   const [accepted, setAccepted] = useState<
-    { readonly kind: "steer"; readonly id: number } | { readonly kind: "interrupt" } | null
+    | { readonly kind: "steer"; readonly id: number }
+    | { readonly kind: "interrupt" }
+    | null
   >(null);
 
   const boardId = board.boardId;

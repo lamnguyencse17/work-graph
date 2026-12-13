@@ -69,14 +69,19 @@ vi.mock("@xyflow/react", () => ({
   }) => (
     <div data-testid="stage-canvas" data-edge-count={edges.length}>
       {nodes.map((node) => {
-        const Component = nodeTypes[node.type ?? "stage"] as MockNodeComponent;
+        const Component = nodeTypes[node.type ?? "stage"];
+        if (Component === undefined) return null;
         return (
           <div
             key={node.id}
             data-testid={`flow-node-${node.id}`}
             onClick={() => onNodeClick({}, node)}
           >
-            <Component id={node.id} data={node.data} selected={node.selected} />
+            <Component
+              id={node.id}
+              data={node.data}
+              selected={node.selected ?? false}
+            />
           </div>
         );
       })}
@@ -135,6 +140,11 @@ function stage(
         executor_override: null,
         wip_limit: null,
         runtime_controlled: false,
+        advance_on_complete: null,
+        allow_decompose: null,
+        allow_browser: null,
+        allow_skills: null,
+        allowed_skills: [],
       },
       default_executor_profile_id: null,
       default_reviewer_profile_id: null,
