@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { runStatusSchema, nodeKindSchema } from "@work-graph/contracts";
+import { sqlIn, sqlList } from "../src/db/sql-enum";
 import {
   closeDatabase,
   openDatabase,
@@ -684,5 +686,46 @@ describe("SQLite database", () => {
     } finally {
       closeDatabase(second);
     }
+  });
+});
+
+describe("the enum lists the database enforces", () => {
+  it("are the contract's own, so a value added there is insertable here", () => {
+    // These were hand-written beside each table, and a value added to the
+    // contract was refused by SQLite at insert time — a constraint error naming
+    // the column, not the value. The lists are generated now from the same enum
+    // the engine validates with, and the DDL is what SQLite enforces, so reading
+    // the emitted `in (...)` back is the check that the two agree.
+    const path = databasePath();
+    const handle = openDatabase(path);
+    try {
+      const ddl = handle.sqlite
+        .prepare("select sql from sqlite_master where name = 'runs'")
+        .get() as { sql: string } | undefined;
+      for (const status of runStatusSchema.options) {
+        expect(ddl?.sql).toContain(`'${status}'`);
+      }
+      const nodes = handle.sqlite
+        .prepare("select sql from sqlite_master where name = 'nodes'")
+        .get() as { sql: string } | undefined;
+      for (const kind of nodeKindSchema.options) {
+        expect(nodes?.sql).toContain(`'${kind}'`);
+      }
+    } finally {
+      closeDatabase(handle);
+    }
+  });
+
+  it("refuses to inline a value that could end the quote", () => {
+    // The values come from a schema, never from input, but a quote reaching the
+    // string would close the list and let the rest run as SQL.
+    expect(() => sqlList(["passed", "passed') or ('1'='1"])).toThrow(
+      /cannot inline/,
+    );
+    expect(() =>
+      sqlIn({} as Parameters<typeof sqlIn>[0], {
+        options: ["x'y"],
+      }),
+    ).toThrow(/cannot inline/);
   });
 });

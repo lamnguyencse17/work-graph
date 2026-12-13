@@ -317,7 +317,9 @@ const artifactCreatedEventPayloadSchema = z.object({
  * Check outcomes mirror the terminal check evidence vocabulary so an event
  * and its transition evidence cannot disagree about what counts as a result.
  */
-const checkStatusSchema = z.enum(["passed", "failed", "skipped"]);
+/** The verdict a check left: it ran and passed, ran and failed, or did not run. */
+export const checkStatusSchema = z.enum(["passed", "failed", "skipped"]);
+export type CheckStatus = z.infer<typeof checkStatusSchema>;
 
 const checkFinishedEventPayloadSchema = z.object({
   name: z.string().min(1),

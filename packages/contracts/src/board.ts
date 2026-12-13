@@ -10,6 +10,10 @@ import { idSchema, timestampSchema } from "./scalars";
  * by hand. That is how `default_reviewer_profile_id` reached the screen while the
  * canonical model still described a board without one.
  */
+/** A board is active, paused, or archived; nothing else is a board state. */
+export const boardStatusSchema = z.enum(["active", "paused", "archived"]);
+export type BoardStatus = z.infer<typeof boardStatusSchema>;
+
 export const boardSchema = z
   .object({
     id: idSchema,

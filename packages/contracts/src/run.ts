@@ -30,6 +30,17 @@ export type ProviderRuntimeSnapshot = z.infer<
   typeof providerRuntimeSnapshotSchema
 >;
 
+/**
+ * How one run points at another: a retry of it, a continuation of it, or the
+ * review of it. The column is one of three, and the CHECK is generated from here.
+ */
+export const runRelationSchema = z.enum([
+  "retry_of",
+  "continuation_of",
+  "reviewed",
+]);
+export type RunRelation = z.infer<typeof runRelationSchema>;
+
 export const runStatusSchema = z.enum([
   "queued",
   "starting",
