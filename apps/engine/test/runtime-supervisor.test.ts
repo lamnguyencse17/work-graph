@@ -847,6 +847,52 @@ describe("RunSupervisor", () => {
     expect(graph.getNode(NODE_ID)?.stage_node_id).toBe("c_review");
   });
 
+  it("tells the dispatcher when a settlement hands the card to Ready", async () => {
+    // A finished run that moves its card into Ready is asking for the next step
+    // to be taken. Without this callback the flow stops at every step and waits
+    // for a click, which is the thing the default board does itself.
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    const settled: string[] = [];
+    const supervisor = makeSupervisor(undefined, {
+      onSettled: (nodeId) => settled.push(nodeId),
+    });
+
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(settled).toEqual([NODE_ID]);
+  });
+
+  it("does not dispatch a card a settled run parked in Review", async () => {
+    // Review is where a person decides. Asking the dispatcher here would start a
+    // run on a card that is waiting for a human, and the reviewer's turn would
+    // race it.
+    insertStage("c_review", "review", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["review"],
+      advance_on_complete: "review",
+    });
+    const settled: string[] = [];
+    const supervisor = makeSupervisor(undefined, {
+      onSettled: (nodeId) => settled.push(nodeId),
+    });
+
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(settled).toEqual([]);
+  });
+
   it("does not move the card when the lease that would settle it is gone", async () => {
     // The terminal write is fenced on the lease, but the card's move was not:
     // a supervisor that lost its lease mid-flight could return the card to its
