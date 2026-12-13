@@ -57,7 +57,7 @@ An idle state, stdout silence, and process exit are never completion.
 | Accepted          | engine command row, `accepted` | engine command row                 | engine command row                                   |
 | Delivered         | claimed, handed to the child   | `session/prompt` written           | stream-json user message written                     |
 | Received          | `run.command.applied`          | reply `stopReason` for that prompt | next-turn `result`, or `--replay-user-messages` echo |
-| Dialog resolution | not supported                  | unobserved                         | unobserved; record actor and source when it exists   |
+| Dialog resolution | not supported                  | unobserved                         | answered on the permission ask (live); questions, plans and elicitation measured-negative |
 
 A second answer to a resolved dialog is rejected as stale, and a queued prompt must not be written while a dialog is open.
 
@@ -90,11 +90,39 @@ A live dialog gate, for any adapter that turns a capability on, must prove:
 | Action                  | Hermes JSONL | Hermes ACP | Claude                |
 | ----------------------- | ------------ | ---------- | --------------------- |
 | Steer a running turn    | rejected     | no method  | queued, not in-flight |
-| Answer a permission ask | n/a          | unobserved | unobserved            |
-| Answer a question       | n/a          | unobserved | unobserved            |
-| Approve a plan          | n/a          | unobserved | unobserved            |
-| MCP elicitation         | n/a          | unobserved | unobserved            |
+| Answer a permission ask | n/a          | unobserved | answered live on 2.1.339 (MCP prompt tool) |
+| Answer a question       | n/a          | unobserved | measured-negative: the host prompt tool raises one and cannot answer it (`docs/research/spike-question-shape.md`) |
+| Approve a plan          | n/a          | unobserved | measured-negative: no round trip observed  |
+| MCP elicitation         | n/a          | unobserved | measured-negative: no round trip observed  |
 | Context window          | absent       | unmeasured | absent                |
+
+## Manifest values (machine-checked)
+
+`apps/engine/test/docs/conformance-parity.test.ts` reads this table and asserts
+each value equals the constant the adapter ships: `HERMES_TIER2_CAPABILITIES`
+in `apps/engine/src/providers/hermes/discovery.ts` and `CLAUDE_CAPABILITIES` in
+`apps/engine/src/providers/claude/discovery.ts`. A change to either constant
+fails the test until this table is updated in the same commit, which is the
+only way the two cannot drift.
+
+| Capability            | hermes | claude |
+| --------------------- | ------ | ------ |
+| streaming             | true   | true   |
+| session_identity      | true   | true   |
+| exact_resume          | true   | true   |
+| resume_fallback       | none   | none   |
+| steering              | false  | false  |
+| mid_run_input         | false  | false  |
+| interrupt             | true   | true   |
+| permission_prompts    | false  | true   |
+| question_prompts      | false  | false  |
+| plan_dialogs          | false  | false  |
+| elicitation           | false  | false  |
+| usage                 | true   | true   |
+| cost                  | false  | false  |
+| context_window        | null   | null   |
+| structured_activity   | true   | true   |
+| access_modes          | workspace_write | workspace_write |
 
 ## Fixtures and probes
 

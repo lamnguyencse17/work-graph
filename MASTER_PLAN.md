@@ -1,8 +1,22 @@
 # Work Graph - Master Plan
 
+> This file is the plan of record for Phases 1-9 as it was written before the
+> build. It is kept for the reasoning behind each decision, not as a description
+> of the tree. Where it and the checkout disagree, the checkout wins:
+>
+> - The current phase plan is `docs/plans/v2-hardening/MASTER_PLAN.md`; live
+>   state is `STATUS.md`.
+> - The drawn tree below is flatter in practice: web components live directly
+>   under `apps/web/src/components/` rather than in `components/board/`, the
+>   engine's HTTP layer is `apps/engine/src/http/`, and
+>   `apps/web/src/observability/` was never created.
+> - Two workspaces were added after this plan: `packages/workflow` and
+>   `apps/desktop` (the Tauri shell).
+> - Per-feature history is in `docs/history/PROGRESS-ARCHIVE.md`.
+
 ## Status
 
-Phases 1–9 are implemented on `main` and verified in this checkout; `PROGRESS.md` records each gate. The persistence model below reflects the current `apps/engine/src/db/schema.ts`. The phases below are the record of what was built and why, and future code changes require explicit authorization.
+Phases 1–9 are implemented and verified in this checkout; the gate record lives in `docs/history/PROGRESS-ARCHIVE.md` and the current counts in `STATUS.md`. The persistence model below reflects the current `apps/engine/src/db/schema.ts`. The phases below are the record of what was built and why, and future code changes require explicit authorization.
 
 ## Backlog
 
