@@ -413,6 +413,9 @@ export async function startEngineServer(
     });
     app.addHook("onClose", async () => {
       await supervisor?.stop();
+      // Before the database closes: a question in flight writes its own row, and
+      // a close that runs first turns that write into an error nobody reads.
+      await questionRunner?.stop();
     });
     // Listen before recovery, not after. The port is what makes "one engine per install"
     // true, and a launch that cannot bind has to fail before it touches another engine's
