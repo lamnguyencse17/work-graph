@@ -125,14 +125,6 @@ impl fmt::Debug for EngineConfig {
 }
 
 impl EngineConfig {
-    /// Process settings, read from the environment.
-    ///
-    /// - `LOCAL_TOKEN` / `WORK_GRAPH_LOCAL_TOKEN` (required)
-    /// - `WORK_GRAPH_ENGINE_CMD` (default `node`)
-    /// - `WORK_GRAPH_ENGINE_ARGS` (default: none — the bundled engine is used)
-    /// - `WORK_GRAPH_ROOT` (working directory for the child, optional)
-    /// - `WORK_GRAPH_ENGINE_HOST` (default `127.0.0.1`)
-    /// - `WORK_GRAPH_ENGINE_PORT` (default `4317`)
     /// Points the default command at the engine shipped inside the app bundle.
     ///
     /// The old default was a bare `node` with no entry point, run from whatever
@@ -151,6 +143,14 @@ impl EngineConfig {
         self.workdir = Some(root.to_path_buf());
     }
 
+    /// Process settings, read from the environment.
+    ///
+    /// - `LOCAL_TOKEN` / `WORK_GRAPH_LOCAL_TOKEN` (required)
+    /// - `WORK_GRAPH_ENGINE_CMD` (default `node`)
+    /// - `WORK_GRAPH_ENGINE_ARGS` (default: none — the bundled engine is used)
+    /// - `WORK_GRAPH_ROOT` (working directory for the child, optional)
+    /// - `WORK_GRAPH_ENGINE_HOST` (default `127.0.0.1`)
+    /// - `WORK_GRAPH_ENGINE_PORT` (default `4317`)
     /// - `WORK_GRAPH_ENGINE_READY_TIMEOUT_SECS` (default `20`)
     pub fn from_env() -> Result<Self, EngineError> {
         // A single-user local app has nobody to authenticate against itself: the
@@ -667,5 +667,60 @@ fn probe_health(
         Ok(())
     } else {
         Err(format!("unexpected response: {status_line:?}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The config as `from_env` leaves it when the environment names nothing: a
+    /// bare `node` with no entry point is exactly what the bundle path replaces.
+    fn bare_default() -> EngineConfig {
+        EngineConfig {
+            token: Some("test-only-token".to_string()),
+            program: "node".to_string(),
+            args: Vec::new(),
+            workdir: None,
+            host: "127.0.0.1".to_string(),
+            port: 4317,
+            ready_timeout: Duration::from_secs(20),
+            poll_interval: Duration::from_millis(100),
+            ready_path: "/health".to_string(),
+            expect_body: None,
+            extra_env: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_bare_default_is_pointed_at_the_bundle() {
+        let root = Path::new("/Applications/Work Graph.app/Contents/Resources/engine");
+        let mut config = bare_default();
+
+        config.use_bundle_resources(root);
+
+        assert_eq!(config.program, root.join("node").to_string_lossy());
+        assert_eq!(
+            config.args,
+            vec![root.join("engine.mjs").to_string_lossy().into_owned()]
+        );
+        assert_eq!(config.workdir.as_deref(), Some(root));
+    }
+
+    #[test]
+    fn an_explicit_command_is_left_alone() {
+        let mut config = bare_default();
+        config.program = "/opt/homebrew/bin/node".to_string();
+        config.args = vec!["--enable-source-maps".to_string()];
+        config.workdir = Some(PathBuf::from("/tmp/workspace"));
+        let before = (
+            config.program.clone(),
+            config.args.clone(),
+            config.workdir.clone(),
+        );
+
+        config.use_bundle_resources(Path::new("/unused/bundle"));
+
+        assert_eq!((config.program, config.args, config.workdir), before);
     }
 }

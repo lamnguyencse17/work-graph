@@ -107,7 +107,6 @@ const stage: StageNode = {
   id: "s_1",
   board_id: "b_1",
   kind: "stage",
-  type: "stage",
   title: "Review",
   body: "Review changes.",
   workflow_state: "review",
@@ -132,6 +131,11 @@ const stage: StageNode = {
       executor_override: null,
       wip_limit: 2,
       runtime_controlled: false,
+      advance_on_complete: null,
+      allow_decompose: null,
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
     },
     default_executor_profile_id: "p_1",
     default_reviewer_profile_id: "p_2",
@@ -151,15 +155,14 @@ const work: WorkNode = {
   body: "Verify the change.",
   workflow_state: "review",
   stage_node_id: "s_1",
-  column_id: "s_1",
   parent_node_id: null,
   order: 0,
-  stage: null,
   executor_platform: null,
   executor_profile_id: null,
   model_override: null,
   reviewer_profile_id: null,
   review_required: false,
+  allow_decompose_override: null,
   retry_policy: retryPolicy,
   workspace_id: null,
   priority: 0,
@@ -371,11 +374,7 @@ describe("NodeWorkspace", () => {
   });
 
   it("keeps interstitial work read-only", () => {
-    render(
-      <NodeWorkspace
-        node={{ ...work, stage_node_id: null, column_id: null, stage: null }}
-      />,
-    );
+    render(<NodeWorkspace node={{ ...work, stage_node_id: null }} />);
 
     expect(screen.getByText("Between stages")).toBeInTheDocument();
     expect(

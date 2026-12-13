@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    // A repeat typecheck reuses the previous program instead of rebuilding it.
+    "incremental": true,
     "target": "ES2022",
     "lib": ["ES2022"],
     "module": "ESNext",

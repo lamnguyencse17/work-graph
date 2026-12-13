@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StageNode, WorkNode } from "@work-graph/contracts";
 import { BoardView, scrollEdges } from "../src/components/board-view";
+import type { BoardGraph } from "../src/lib/types";
 
 const mocks = vi.hoisted(() => ({
   selectNode: vi.fn(),
@@ -19,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The board under test; a case can swap it before rendering.
-let activeGraph: unknown = null;
+let activeGraph: BoardGraph | null = null;
 
 vi.mock("../src/components/board-context", () => ({
   useBoard: () => ({
@@ -60,6 +61,7 @@ const baseWorkNode = {
   model_override: null,
   reviewer_profile_id: null,
   review_required: false,
+  allow_decompose_override: null,
   retry_policy: {
     max_attempts: 2,
     auto_retry: false,
@@ -94,7 +96,6 @@ const workNode = (
   id,
   title,
   stage_node_id: stageNodeId,
-  column_id: stageNodeId,
   workflow_state: stageNodeId === null ? "interstitial" : "todo",
 });
 
@@ -133,6 +134,11 @@ const stageNode = (
         executor_override: null,
         wip_limit: null,
         runtime_controlled: false,
+        advance_on_complete: null,
+        allow_decompose: null,
+        allow_browser: null,
+        allow_skills: null,
+        allowed_skills: [],
       },
       default_executor_profile_id: defaultExecutor,
       default_reviewer_profile_id: null,
@@ -144,8 +150,17 @@ const stageNode = (
     updated_at: "2026-01-01T00:00:00.000Z",
   }) as StageNode;
 
-const graph = {
-  board: { id: "board-1", name: "Test board" },
+const graph: BoardGraph = {
+  board: {
+    id: "board-1",
+    name: "Test board",
+    goal: "",
+    default_executor_profile_id: null,
+    default_reviewer_profile_id: null,
+    allow_decompose: false,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  },
   stage_nodes: [
     stageNode("s_done", "Done", 1),
     stageNode("s_todo", "To do", 0, "profile_1"),

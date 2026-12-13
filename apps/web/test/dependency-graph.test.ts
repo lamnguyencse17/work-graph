@@ -77,12 +77,12 @@ describe("buildDependencyGraph", () => {
 describe("dependencyInput", () => {
   it("builds the inspector's payload from a drawn connection", () => {
     expect(
-      dependencyInput("b_1", { source: "a", target: "b" }, "reviews"),
+      dependencyInput("b_1", { source: "a", target: "b" }, "informs"),
     ).toEqual({
       board_id: "b_1",
       source_node_id: "a",
       target_node_id: "b",
-      type: "reviews",
+      type: "informs",
       required: true,
     });
   });

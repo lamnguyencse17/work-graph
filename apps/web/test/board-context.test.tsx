@@ -33,6 +33,8 @@ const board = (id: string): BoardSummary => ({
   name: id,
   goal: "",
   default_executor_profile_id: null,
+  default_reviewer_profile_id: null,
+  allow_decompose: false,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
 });
@@ -76,7 +78,7 @@ function Probe() {
         onClick={() =>
           void state
             .insertNodeOnEdge("e_1", {
-                    title: "Second",
+              title: "Second",
               body: "Bridge",
             })
             .catch(() => undefined)
@@ -216,9 +218,14 @@ describe("BoardProvider request ownership", () => {
       type: "blocks",
       required: true,
     });
-    expect(
-      vi.mocked(api.deleteEdge).mock.invocationCallOrder[0],
-    ).toBeGreaterThan(vi.mocked(api.createEdge).mock.invocationCallOrder[1]);
+    const [deleteOrder] = vi.mocked(api.deleteEdge).mock.invocationCallOrder;
+    const [, createOrder] = vi.mocked(api.createEdge).mock.invocationCallOrder;
+    if (deleteOrder === undefined || createOrder === undefined) {
+      throw new Error(
+        "both edge calls must have run before their order is compared",
+      );
+    }
+    expect(deleteOrder).toBeGreaterThan(createOrder);
     expect(api.getGraph).toHaveBeenLastCalledWith("b_a");
   });
 
