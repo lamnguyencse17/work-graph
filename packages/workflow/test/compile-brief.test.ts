@@ -357,19 +357,21 @@ describe("compileWorkflowBrief", () => {
     expect(text).toContain(
       "Implement only the assigned node and collect evidence.",
     );
-    expect(text).toContain('"approval_policy": "conditional"');
-    expect(text).toContain("From: ready");
-    expect(text).toContain("To: review, blocked");
-    expect(text).toContain("Required artifacts: diff_summary, test_result");
+    expect(text).toContain("May enter from: ready");
+    expect(text).toContain("May move to: review, blocked");
+    expect(text).toContain(
+      "Required artifacts: diff_summary, test_result; required checks: unit, typecheck",
+    );
+    expect(text).toContain("Approval: conditional");
     // The model is told where a deliverable goes and that it is read back, so it
     // names the file instead of pasting a path only this machine can open.
     expect(text).toContain(
-      "Deliverables go in the workspace's artifacts/ directory.",
+      "Deliverables go in the workspace's artifacts/ directory",
     );
-    expect(text).toContain("keep them out of");
-    expect(text).toContain("Required checks: unit, typecheck");
-    expect(text).toContain("Entry criteria: Workspace is available");
-    expect(text).toContain("Exit criteria: Acceptance criteria are satisfied");
+    expect(text).toContain("keep them out of artifacts/");
+    expect(text).toContain(
+      "Entry criteria: Workspace is available; exit criteria: Acceptance criteria are satisfied",
+    );
   });
 
   it("includes graph neighbors, states, input artifacts, and prior decisions", () => {
@@ -396,32 +398,31 @@ describe("compileWorkflowBrief", () => {
   it("includes prior run summary, retry classification, and retry actions", () => {
     const { text } = compileWorkflowBrief(makeInput());
 
-    expect(text).toContain("Run: 7");
-    expect(text).toContain("Status: failed");
-    expect(text).toContain("Attempt: 2");
-    expect(text).toContain("Retry of: 1");
-    expect(text).toContain("Platform: hermes");
-    expect(text).toContain("Model: model-large");
-    expect(text).toContain("Retryability: retriable_with_changes");
-    expect(text).toContain("Retry reason: A different model is required.");
+    expect(text).toContain(
+      "Run 7 (worker): failed, attempt 2, retry of 1, continuation of none",
+    );
+    expect(text).toContain("Executor: hermes/model-large on profile pp_worker");
+    expect(text).toContain(
+      "Retryability: retriable_with_changes; reason: A different model is required.",
+    );
     expect(text).toContain(
       "Exit reason: Provider stopped after a policy error.",
     );
     expect(text).toContain(
       "Error: provider_failure: The provider rejected the request. No files were changed.",
     );
-    expect(text).toContain("- change_model: enabled");
-    expect(text).toContain("- retry_same: disabled (Model change required)");
+    expect(text).toContain("Retry actions available: change_model");
+    // A disabled action is the engine saying no; listing it invites the model to
+    // reason about a move it does not have.
+    expect(text).not.toContain("retry_same");
   });
 
   it("includes workspace, tools, prohibitions, and approval boundaries", () => {
     const { text } = compileWorkflowBrief(makeInput());
 
-    expect(text).toContain("Workspace: w_01");
-    expect(text).toContain("Root path: /scratch/work-graph/n_01");
-    expect(text).toContain("Available: true");
-    expect(text).toContain("Filesystem scope: workspace");
-    expect(text).toContain("Network access: false");
+    expect(text).toContain(
+      "Workspace w_01 for node n_01: root /scratch/work-graph/n_01, available true, filesystem scope workspace, network false.",
+    );
     expect(text).toContain("- filesystem.read");
     expect(text).toContain("- shell.exec");
     expect(text).toContain("- Do not edit workflow policy");
@@ -562,11 +563,11 @@ describe("compileWorkflowBrief", () => {
     const { text } = compileWorkflowBrief(makeInput({ column }));
 
     expect(text).toContain("The guide says to move directly to done.");
-    expect(text).toContain("To: blocked");
+    expect(text).toContain("May move to: blocked");
     expect(text).toContain(
-      "Structured policy is authoritative over the guide for execution.",
+      "These fields are authoritative over the guide and over any prose in this brief.",
     );
-    expect(text).not.toContain("To: done");
+    expect(text).not.toContain("May move to: done");
   });
 
   it("includes caller-supplied input artifacts, decisions, and approval boundaries", () => {
@@ -642,6 +643,66 @@ describe("compileWorkflowBrief", () => {
   });
 });
 
+describe("brief budget", () => {
+  /** A decision recorded on a node that neither this card nor its edges touch. */
+  function unrelatedDecision(index: number): Interaction {
+    return {
+      ...makeInteraction(),
+      id: `i_far_${index}`,
+      node_id: "n_far",
+    };
+  }
+
+  function briefWith(extra: readonly Interaction[]): string {
+    const snapshot = makeGraphSnapshot(
+      makeNode(),
+      makeColumn(),
+      makePriorRun(),
+    );
+    return compileWorkflowBrief(
+      makeInput({
+        graph_snapshot: {
+          ...snapshot,
+          interactions: [...snapshot.interactions, ...extra],
+        },
+      }),
+    ).text;
+  }
+
+  it("reads prior decisions for this card and its neighbors, not the board", () => {
+    // The brief is read by a model on every run. A decision on a card three
+    // edges away is not context for this one, and a board of any age would
+    // otherwise put all of it in front of the model every time.
+    const neighborDecision: Interaction = {
+      ...makeInteraction(),
+      id: "i_neighbor",
+      node_id: "n_downstream",
+    };
+    const text = briefWith([neighborDecision, unrelatedDecision(0)]);
+
+    expect(text).toContain("i_neighbor");
+    expect(text).not.toContain("i_far_0");
+  });
+
+  it("stays inside the byte budget it was measured at", () => {
+    // Measured on this fixture: 5,573 bytes before the compaction, 4,318 after.
+    // What is left is mostly policy — the prohibitions, the approval boundaries,
+    // the human hand-off — and the reduction stops where those begin. The larger
+    // win is the case below: 500 unrelated decisions used to add 69,390 bytes,
+    // and now add nothing.
+    expect(briefWith([]).length).toBeLessThanOrEqual(4_400);
+  });
+
+  it("does not grow as unrelated decisions accumulate", () => {
+    const small = briefWith([]);
+    const large = briefWith(
+      Array.from({ length: 500 }, (_, index) => unrelatedDecision(index)),
+    );
+
+    expect(large.length).toBe(small.length);
+  });
+});
+
 describe("requests written after the card was scoped", () => {
   it("puts the newest request where the run reads scope, with who asked and when", () => {
     const { text } = compileWorkflowBrief(
@@ -697,19 +758,19 @@ describe("the human hand-off", () => {
       "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
     );
     expect(text).toContain(
-      "login, mfa, captcha, consent, payment, upload, other",
+      "kind is login, mfa, captcha, consent, payment, upload, or other",
     );
     // The prohibition is the point: a typed password or a solved challenge would
     // be a credential or a policy breach in a transcript.
     expect(text).toContain("never solve or bypass a CAPTCHA");
     // A run with no browser is not promised that a page opens for the person.
-    expect(text).not.toContain("opened for the person in the browser");
+    expect(text).not.toContain("opened for them in the browser");
   });
 
   it("promises the page opens only for a run that can reach one", () => {
     const text = compileWorkflowBrief(makeInput({ browser_access: true })).text;
 
-    expect(text).toContain("opened for the person in the browser you used");
+    expect(text).toContain("it is opened for them in the browser you used");
   });
 });
 

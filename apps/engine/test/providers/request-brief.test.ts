@@ -198,7 +198,7 @@ describe("a request reaching the run", () => {
     // Without the fallback it would begin as if the card had never run.
     const text = briefFor(4);
     expect(text).toContain("## Prior run");
-    expect(text).toContain("Run: 3");
+    expect(text).toContain("Run 3 (");
   });
 
   it("carries a request again when the run that read it was cancelled", () => {
