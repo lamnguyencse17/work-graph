@@ -17,11 +17,11 @@ Before launching Phase 1 worktrees, inspect `git status --short` on `feat/v2-har
 
 ## Program structure and impact order
 
-| Phase | Detailed plan | Focus | Parallel tracks | Target duration |
-| :---: | :--- | :--- | :---: | :---: |
-| **Phase 1** | `docs/plans/v2-hardening/phase-1-foundation-and-critical-bugs.md` | Immediate high-ROI fixes: cut 60K-token session bloat, close `pnpm check` blind spots, fix 8 active runtime bugs + shutdown leaks, fix default auto-flow + delta `--resume` briefs, fix broken CSS tokens + collapsed Attention badge. | 5 (`1A` to `1E`) | 1 week |
-| **Phase 2** | `docs/plans/v2-hardening/phase-2-contracts-guardrails-and-core-ux.md` | Structural guardrails & core UX: shared HTTP Zod DTOs, branded IDs, generated SQL checks, type-aware ESLint + boundaries + CI/hooks, Rust & `api.ts` tests + `fast-check` + coverage/mutation gates, `NodeCard` + `RunConsole` + `StageSettings` overhaul, scoped approval memory & conditional auto-advance. | 5 (`2A` to `2E`) | 2 weeks |
-| **Phase 3** | `docs/plans/v2-hardening/phase-3-architecture-dst-and-extensibility.md` | Deep reliability & extensibility: split `supervisor.ts` / `http/server.ts`, retire `Column` vs `Stage` dual model, SQLite immutability triggers + DST + `/health` watchdog, differential provider conformance + pluggable `ProviderRegistry` + templates, `⌘K` workbench + Graph edge controls + Tauri polish, agent evals + Git worktrees + SDK host channel. | 5 (`3A` to `3E`) | 2 to 3 weeks |
+|    Phase    | Detailed plan                                                           | Focus                                                                                                                                                                                                                                                                                                                                                          | Parallel tracks  | Target duration |
+| :---------: | :---------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------: | :-------------: |
+| **Phase 1** | `docs/plans/v2-hardening/phase-1-foundation-and-critical-bugs.md`       | Immediate high-ROI fixes: cut 60K-token session bloat, close `pnpm check` blind spots, fix 8 active runtime bugs + shutdown leaks, fix default auto-flow + delta `--resume` briefs, fix broken CSS tokens + collapsed Attention badge.                                                                                                                         | 5 (`1A` to `1E`) |     1 week      |
+| **Phase 2** | `docs/plans/v2-hardening/phase-2-contracts-guardrails-and-core-ux.md`   | Structural guardrails & core UX: shared HTTP Zod DTOs, branded IDs, generated SQL checks, type-aware ESLint + boundaries + CI/hooks, Rust & `api.ts` tests + `fast-check` + coverage/mutation gates, `NodeCard` + `RunConsole` + `StageSettings` overhaul, scoped approval memory & conditional auto-advance.                                                  | 5 (`2A` to `2E`) |     2 weeks     |
+| **Phase 3** | `docs/plans/v2-hardening/phase-3-architecture-dst-and-extensibility.md` | Deep reliability & extensibility: split `supervisor.ts` / `http/server.ts`, retire `Column` vs `Stage` dual model, SQLite immutability triggers + DST + `/health` watchdog, differential provider conformance + pluggable `ProviderRegistry` + templates, `⌘K` workbench + Graph edge controls + Tauri polish, agent evals + Git worktrees + SDK host channel. | 5 (`3A` to `3E`) |  2 to 3 weeks   |
 
 ---
 
@@ -85,17 +85,20 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 ## Global output expectations, validation, and reasonable expectations
 
 ### Output expectations (every track)
+
 - Clean, focused commits scoped to the track's owned files.
-- Regression tests written *before* or alongside every bug fix, proven to fail on the unfixed code (or by planted violation for static gates).
+- Regression tests written _before_ or alongside every bug fix, proven to fail on the unfixed code (or by planted violation for static gates).
 - Zero new `any`, `@ts-ignore`, `@ts-expect-error` (except deliberate negative type tests), or `eslint-disable` comments.
 - Updated `STATUS.md` (created in Track `1A`) at each phase checkpoint with measured gate counts and any unverified surfaces.
 
 ### Validation tiers
+
 - **Track gate (required before merge):** Every validation command listed in the track's section passes with zero skipped or vacuous tests, plus `pnpm check`.
 - **Phase checkpoint gate (required before starting next phase):** `pnpm check`, `pnpm check:desktop`, `pnpm e2e`, `pnpm perf`, and `pnpm walk:ux` all pass on `feat/v2-hardening-ux-automation`.
 - **Live provider gates (`pnpm live:providers`, `pnpm live:dialog`):** Run only at Phase 1 and Phase 3 checkpoints (or when provider wire formats change) to conserve live API budget, and only when the operator authorizes live CLI execution.
 
 ### Reasonable expectations and explicit non-goals
+
 - **No pushing to `origin` automatically:** All work stays local on `feat/v2-hardening-ux-automation` until the operator authorizes a push or merge to `main`.
 - **No unsigned-bundle notarization or Apple signing:** Desktop signing remains out of scope by prior operator ruling.
 - **No dark mode in this program:** Light editorial palette is preserved; Track `1E` replaces hardcoded hex colors with semantic tokens so dark mode is unblocked later, without doubling QA surface now.
@@ -107,18 +110,18 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 
 ## Master progress tracker
 
-| Track | Branch | Status | Owner / Worktree | Checkpoint verified |
-| :---: | :--- | :---: | :--- | :---: |
-| Pre-flight | `feat/v2-hardening-ux-automation` | Done (`237d570`) | Main checkout | Yes: 120 files / 2,264 |
-| `1A` | `feat/v2-1a-docs-tokens` | Merged (`9f1d35a`) | removed | Yes: 121 / 2,268 |
-| `1B` | `feat/v2-1b-static-gates` | Merged (`604957d`) | removed | Yes: 120 / 2,264 |
-| `1C` | `feat/v2-1c-runtime-bugs` | Merged (`9d1e2a7`) + `401e9df`, `a3e126e` | removed | Yes: 124 / 2,310 |
-| `1D` | `feat/v2-1d-autoflow-briefs` | Merged (`1a94fe5`, `62b2a21`, `982df2f`, `27eb8a6`) | removed | Yes: 123 / 2,307 |
-| `1E` | `feat/v2-1e-css-attention` | Merged (`204383b`) | removed | Yes: 122 / 2,277, e2e 13 |
-**Open inside merged tracks:** none.
+|                Track                 | Branch                            |                       Status                        | Owner / Worktree |   Checkpoint verified    |
+| :----------------------------------: | :-------------------------------- | :-------------------------------------------------: | :--------------- | :----------------------: |
+|              Pre-flight              | `feat/v2-hardening-ux-automation` |                  Done (`237d570`)                   | Main checkout    |  Yes: 120 files / 2,264  |
+|                 `1A`                 | `feat/v2-1a-docs-tokens`          |                 Merged (`9f1d35a`)                  | removed          |     Yes: 121 / 2,268     |
+|                 `1B`                 | `feat/v2-1b-static-gates`         |                 Merged (`604957d`)                  | removed          |     Yes: 120 / 2,264     |
+|                 `1C`                 | `feat/v2-1c-runtime-bugs`         |      Merged (`9d1e2a7`) + `401e9df`, `a3e126e`      | removed          |     Yes: 124 / 2,310     |
+|                 `1D`                 | `feat/v2-1d-autoflow-briefs`      | Merged (`1a94fe5`, `62b2a21`, `982df2f`, `27eb8a6`) | removed          |     Yes: 123 / 2,307     |
+|                 `1E`                 | `feat/v2-1e-css-attention`        |                 Merged (`204383b`)                  | removed          | Yes: 122 / 2,277, e2e 13 |
+| **Open inside merged tracks:** none. |
 
 | `2A` | `feat/v2-2a-shared-contracts` | Merged (`a44d108`, `93368c8`), closed on the branch by `51b10cd` (response + SSE validation) and `9488904` (branded ids) | removed | Yes: 128 / 2,334, e2e 13 |
-| `2B` | `feat/v2-2b-eslint-ci-hooks` | Pending | `../wg-wt-2b` | No |
+| `2B` | `feat/v2-2b-eslint-ci-hooks` | Merged (`37a4d08`, `1a4af6e`, `c8b9427`) into `3458d55` | removed | Yes: 128 / 2,350, `pnpm knip` clean, invariants green |
 | `2C` | `feat/v2-2c-test-depth` | Pending | `../wg-wt-2c` | No |
 | `2D` | `feat/v2-2d-core-ux` | Pending | `../wg-wt-2d` | No |
 | `2E` | `feat/v2-2e-scoped-approvals` | Pending | `../wg-wt-2e` | No |
