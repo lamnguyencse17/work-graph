@@ -133,7 +133,10 @@ function usageFrom(
  * here because there is nothing here that writes to it.
  */
 export class QuestionRunner {
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<
+    string,
+    { controller: AbortController; task: Promise<void> }
+  >();
 
   constructor(private readonly options: QuestionRunnerOptions) {}
 
@@ -149,8 +152,7 @@ export class QuestionRunner {
    */
   start(node: WorkNode, question: NodeQuestion): void {
     const controller = new AbortController();
-    this.running.set(question.id, controller);
-    void this.answer(node, question, controller.signal)
+    const task = this.answer(node, question, controller.signal)
       .catch((error: unknown) => {
         // Nothing above awaits this promise: without a catch here a throw on the
         // way out would end the engine, and the row would stay open for good.
@@ -165,13 +167,28 @@ export class QuestionRunner {
       .finally(() => {
         this.running.delete(question.id);
       });
+    this.running.set(question.id, { controller, task });
   }
 
   cancel(questionId: string): boolean {
-    const controller = this.running.get(questionId);
-    if (controller === undefined) return false;
-    controller.abort();
+    const entry = this.running.get(questionId);
+    if (entry === undefined) return false;
+    entry.controller.abort();
     return true;
+  }
+
+  /**
+   * Stops every question in flight and waits for its row to settle.
+   *
+   * The answer writes to the question's row, so a shutdown that only closes the
+   * database leaves that write landing on a closed handle — or, worse, half
+   * finished. Aborting ends a provider that has stopped answering; waiting is
+   * what makes the close safe.
+   */
+  async stop(): Promise<void> {
+    const inFlight = [...this.running.values()];
+    for (const entry of inFlight) entry.controller.abort();
+    await Promise.allSettled(inFlight.map((entry) => entry.task));
   }
 
   async answer(
