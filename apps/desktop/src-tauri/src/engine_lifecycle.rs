@@ -315,6 +315,41 @@ pub struct EngineSupervisor {
     shutting_down: AtomicBool,
 }
 
+/// How long a stopped engine gets to drain before it is killed.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
+/// Stops a supervised child the way a supervisor should: ask, then insist.
+///
+/// `Child::kill` sends SIGKILL. For the engine that means its own children —
+/// provider turns, with their own children — are orphaned, its SQLite
+/// connection and owner claim are recovered as a crash on the next launch, and
+/// every drain it implements is skipped. SIGTERM first, SIGKILL as the deadline.
+fn terminate_child(child: &mut Child, grace: Duration) {
+    #[cfg(unix)]
+    {
+        // SAFETY: the pid comes from a child this process spawned and still
+        // owns; `kill` has no other precondition.
+        let asked = unsafe { libc::kill(child.id() as i32, libc::SIGTERM) } == 0;
+        if asked {
+            let deadline = Instant::now() + grace;
+            while Instant::now() < deadline {
+                match child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+
+    if let Err(error) = child.kill() {
+        eprintln!("work-graph-desktop: could not kill the engine: {error}");
+    }
+    if let Err(error) = child.wait() {
+        eprintln!("work-graph-desktop: could not reap the engine: {error}");
+    }
+}
+
 impl EngineSupervisor {
     pub fn new(app: AppHandle, config: EngineConfig) -> Self {
         Self {
@@ -330,6 +365,7 @@ impl EngineSupervisor {
     /// Current state. No IPC consumer yet (the webview is a remote origin and
     /// deliberately has no engine-control surface), so this is unused for now.
     #[allow(dead_code)]
+
     pub fn state(&self) -> EngineState {
         lock(&self.state).clone()
     }
@@ -512,14 +548,7 @@ impl EngineSupervisor {
                     tail: self.tail_snapshot(),
                 });
             }
-            Ok(None) => {
-                if let Err(error) = child.kill() {
-                    eprintln!("work-graph-desktop: could not kill the engine: {error}");
-                }
-                if let Err(error) = child.wait() {
-                    eprintln!("work-graph-desktop: could not reap the engine: {error}");
-                }
-            }
+            Ok(None) => terminate_child(&mut child, SHUTDOWN_GRACE),
             Err(error) => {
                 eprintln!("work-graph-desktop: could not query the engine: {error}");
                 let _ = child.kill();
@@ -722,5 +751,66 @@ mod tests {
         config.use_bundle_resources(Path::new("/unused/bundle"));
 
         assert_eq!((config.program, config.args, config.workdir), before);
+    }
+    /// A shell that exits on SIGTERM and one that ignores it: the two shapes the
+    /// shutdown path has to tell apart.
+    #[cfg(unix)]
+    fn spawn_sh(script: &str) -> Child {
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn a shell")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn asks_before_killing_so_the_engine_can_drain() {
+        // The marker is the test's only way to know the trap is installed: SIGTERM
+        // sent before `trap` runs takes the default action, which would prove
+        // nothing about the grace period.
+        let marker = std::env::temp_dir().join(format!(
+            "wg-sigterm-probe-{}",
+            std::process::id()
+        ));
+        let script = format!(
+            "trap 'exit 0' TERM; echo ready > {}; while true; do sleep 0.05; done",
+            marker.display()
+        );
+        let mut child = spawn_sh(&script);
+        for _ in 0..200 {
+            if marker.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ready = marker.exists();
+        let _ = std::fs::remove_file(&marker);
+        assert!(ready, "the child never installed its handler");
+
+        terminate_child(&mut child, Duration::from_secs(5));
+
+        let status = child.wait().expect("reap");
+        // Exit code 0 is the trap running: the child chose to stop, which is what
+        // gives the engine its window to drain runs and close SQLite cleanly.
+        assert_eq!(status.code(), Some(0), "the child exited through its handler");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn kills_a_child_that_ignores_the_request() {
+        let mut child = spawn_sh("trap '' TERM; while true; do sleep 0.05; done");
+        let started = Instant::now();
+
+        terminate_child(&mut child, Duration::from_millis(200));
+
+        let status = child.wait().expect("reap");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the grace period is a deadline, not a wait for a cooperative child"
+        );
+        assert_eq!(status.code(), None, "killed by a signal");
     }
 }

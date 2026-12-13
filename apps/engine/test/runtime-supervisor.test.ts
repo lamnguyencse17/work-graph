@@ -243,6 +243,27 @@ class SessionProvider implements RunProvider {
   }
 }
 
+/** Completes on release, so a test can act while the provider is still running. */
+class GatedCompletionProvider implements RunProvider {
+  readonly entered = deferred();
+  readonly gate = deferred();
+  settled = false;
+
+  async *execute(): AsyncIterable<RunProviderOutput> {
+    try {
+      this.entered.resolve();
+      await this.gate.promise;
+      yield { type: "completion", payload: { summary: "Done." } };
+    } finally {
+      this.settled = true;
+    }
+  }
+
+  sendCommand(input: ProviderCommandInput): void {
+    void input;
+  }
+}
+
 class ReclaimingProvider implements RunProvider {
   readonly entered = deferred();
   readonly releaseGate = deferred();
@@ -824,6 +845,51 @@ describe("RunSupervisor", () => {
     // decide what happens to the card it ran on.
     expect(graph.getNode(NODE_ID)?.workflow_state).toBe("review");
     expect(graph.getNode(NODE_ID)?.stage_node_id).toBe("c_review");
+  });
+
+  it("does not move the card when the lease that would settle it is gone", async () => {
+    // The terminal write is fenced on the lease, but the card's move was not:
+    // a supervisor that lost its lease mid-flight could return the card to its
+    // origin lane for a settlement it is not allowed to record. The move is the
+    // visible half, and recovery of another engine would then be settling a run
+    // whose card already moved.
+    insertStage("c_review", "review", 1);
+    insertStage("c_running", "running", 2);
+    graph.updateWorkNode(NODE_ID, {
+      workflow_state: "review",
+      stage_node_id: "c_review",
+    });
+    setColumnPolicy("c_review", {
+      allowed_from: ["review"],
+      allowed_to: ["review", "running", "done"],
+    });
+    setColumnPolicy("c_running", {
+      allowed_from: ["running"],
+      allowed_to: ["running", "review", "done"],
+    });
+    const queued = runs.createRun({ ...runInput(), origin_state: "review" });
+    appendQueuedSnapshot(queued.id, DEFAULT_POLICY);
+    const provider = new GatedCompletionProvider();
+
+    const supervisor = makeSupervisor(provider);
+    await supervisor.start();
+    await provider.entered.promise;
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+    // Another engine now owns the run: this one may not settle it.
+    runs.updateRun({
+      ...runs.getRun(queued.id)!,
+      lease_owner: "engine_other",
+    });
+    provider.gate.resolve();
+    await waitFor(() => provider.settled);
+    // The settlement attempt has run by now; a lost lease settles nothing, so the
+    // run is left for recovery rather than declared finished here.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+    expect(graph.getNode(NODE_ID)?.stage_node_id).toBe("c_running");
+    expect(runs.getRun(queued.id)?.status).not.toBe("completed");
+    await supervisor.stop();
   });
 
   it("shows the card in Running while the provider is executing", async () => {
@@ -2121,6 +2187,114 @@ describe("answer resolution", () => {
 
     provider.release();
     await waitFor(() => runs.getRun(run.id)?.status === "completed");
+    await supervisor.stop();
+  });
+
+  it("refuses an answer once the lease that would apply it has expired", async () => {
+    // A lease is this process's permission to act on the run. A holder whose
+    // lease ran out — the machine slept, the event loop stalled — must not apply
+    // an answer: recovery may already have handed the run to another engine, and
+    // two supervisors answering one dialog is the split the lease exists to stop.
+    const run = createRun();
+    const durable = makeDurableCommands();
+    const provider = new DialogProvider();
+    const supervisor = makeSupervisor(provider, {
+      durableCommands: durable,
+      // Long enough that the heartbeat cannot renew the lease inside the window
+      // this test advances, so the expiry is the only thing under test.
+      leaseMs: 600_000,
+    });
+    await supervisor.start();
+    await provider.entered.promise;
+
+    const waiting = workflow.listInteractions({ runId: run.id });
+    expect(waiting).toHaveLength(1);
+    const held = runs.getRun(run.id)!;
+    runs.updateRun({
+      ...held,
+      heartbeat_at: null,
+      lease_expires_at: new Date(
+        new Date(CREATED_AT).getTime() - 1_000,
+      ).toISOString(),
+    });
+
+    const submitted = durable.submit(
+      run.id,
+      answer(waiting[0]!.id, {
+        answer: "safe",
+        responded_by: "human_lam",
+      }),
+    );
+    clock.advance(250);
+    await waitFor(
+      () => durable.get(submitted.command.id)?.state !== "accepted",
+    );
+
+    expect(durable.get(submitted.command.id)?.state).toBe("rejected");
+    // Nothing was decided: the interaction is still the next holder's to answer.
+    expect(workflow.getInteraction(waiting[0]!.id)?.status).toBe("waiting");
+    expect(provider.commands).toHaveLength(0);
+
+    provider.release();
+    await supervisor.stop();
+  });
+
+  it("rolls the applied row back when the answer cannot be resolved", async () => {
+    // Admission and resolution read the same interaction inside one transaction,
+    // with the `applied` write between them. They agree today; the invariant is
+    // that when they do not, the refused command must not stay `applied` — an
+    // applied answer with no resolved interaction is a decided command nothing
+    // acted on, and the row could never be answered again.
+    const run = createRun();
+    const durable = makeDurableCommands();
+    const provider = new DialogProvider();
+    const supervisor = makeSupervisor(provider, { durableCommands: durable });
+    await supervisor.start();
+    await provider.entered.promise;
+
+    const waiting = workflow.listInteractions({ runId: run.id });
+    expect(waiting).toHaveLength(1);
+    const realGet = workflow.getInteraction.bind(workflow);
+    let submitted: { command: { id: number } } | null = null;
+    // Admission succeeds; resolution — which runs after the row is written as
+    // applied — finds nothing.
+    const getInteraction = vi
+      .spyOn(workflow, "getInteraction")
+      .mockImplementation((id: string) => {
+        if (
+          submitted !== null &&
+          durable.get(submitted.command.id)?.state === "applied"
+        ) {
+          return null;
+        }
+        return realGet(id);
+      });
+
+    try {
+      submitted = durable.submit(
+        run.id,
+        answer(waiting[0]!.id, {
+          answer: "safe",
+          responded_by: "human_lam",
+        }),
+      );
+      clock.advance(250);
+      await waitFor(
+        () => durable.get(submitted!.command.id)?.state !== "accepted",
+      );
+
+      // Rolled back out of `applied`, then settled as the refusal it is.
+      expect(durable.get(submitted.command.id)?.state).toBe("rejected");
+      expect(
+        published.filter((event) => event.type === "interaction.answered"),
+      ).toHaveLength(0);
+    } finally {
+      getInteraction.mockRestore();
+    }
+
+    expect(workflow.getInteraction(waiting[0]!.id)?.status).toBe("waiting");
+
+    provider.release();
     await supervisor.stop();
   });
 

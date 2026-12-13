@@ -194,6 +194,15 @@ export async function startPromptChannel(): Promise<PromptChannel> {
     });
     socket.on("data", (chunk: string) => {
       buffer += chunk;
+      // One ask is bounded at 64 KiB. A writer that never sends a newline is
+      // otherwise buffered whole, so a bug in the bridge — our own process on the
+      // other end — becomes this process's memory. A line past the bound is not
+      // an ask: drop it and the connection that produced it.
+      if (buffer.length > ASK_LINE_LIMIT_BYTES) {
+        buffer = "";
+        socket.destroy();
+        return;
+      }
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
         const line = buffer.slice(0, newline);

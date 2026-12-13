@@ -538,6 +538,10 @@ export class ClaudeProvider implements RunProvider {
     // refused rather than argued about — and the refusal names no value, because
     // the run record is durable and the argument is not.
     if (args.some((argument) => containsCredentialValue(argument))) {
+      // The channel is already listening on its socket and owns a scratch
+      // directory; the run that would have used it never starts, so nothing else
+      // will close it.
+      channel?.close();
       throw new ProviderRunError("provider_argv_rejected", "non_retriable", {
         message:
           "The provider arguments carried a credential-shaped value, so the turn was refused before the process started.",
