@@ -893,6 +893,44 @@ describe("RunSupervisor", () => {
     expect(settled).toEqual([]);
   });
 
+  it("publishes nothing a rolled-back settlement raised", async () => {
+    // The card's move is raised inside the settlement's transaction, before the
+    // terminal write. If that write fails, the rows roll back — and an event
+    // already sent to the stream would describe a transition that never
+    // committed, which the client cannot un-read.
+    insertStage("c_ready", "ready", 1);
+    createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    let failing = true;
+    const realFinish = queue.finishOwned.bind(queue);
+    const finish = vi
+      .spyOn(queue, "finishOwned")
+      .mockImplementation((...args: Parameters<typeof realFinish>) => {
+        if (failing) throw new Error("terminal write failed");
+        return realFinish(...args);
+      });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => finish.mock.calls.length > 0);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    // The transaction rolled back: the card kept its place and nothing about
+    // the transition was announced.
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(
+      published.filter((event) => event.type === "node.transition_accepted"),
+    ).toHaveLength(0);
+
+    failing = false;
+    await supervisor.stop();
+    finish.mockRestore();
+  });
+
   it("does not move the card when the lease that would settle it is gone", async () => {
     // The terminal write is fenced on the lease, but the card's move was not:
     // a supervisor that lost its lease mid-flight could return the card to its
