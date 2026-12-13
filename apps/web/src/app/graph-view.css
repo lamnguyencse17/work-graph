@@ -61,11 +61,11 @@
 }
 
 .stage-count-failed {
-  color: var(--error);
+  color: var(--danger-ink);
 }
 
 .stage-count-retries {
-  color: var(--warning);
+  color: var(--warning-ink);
 }
 
 .stage-node-footer {
