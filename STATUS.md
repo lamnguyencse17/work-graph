@@ -10,11 +10,10 @@ and the canvas are two views of it.
   `docs/plans/v2-hardening/MASTER_PLAN.md`.
 - Phases 1-9 are built; this program hardens them and adds no product surface the
   security model has not already allowed.
-- Phase 2 track 2A is merged and now closed on the branch: request/response
-  schemas, stream-frame validation (`51b10cd`) and branded ids (`9488904`).
-  2B is merged (`3458d55`): type-aware lint and the guardrail plugins, the
-  `pnpm invariants` script, `knip`, CI jobs and the hooks. 2C, 2D and 2E are not
-  started.
+- Phase 2: 2A merged and closed (request/response schemas, stream-frame
+  validation `51b10cd`, branded ids `9488904`); 2B merged (`3458d55`, type-aware
+  lint, guardrail plugins, `pnpm invariants`, `knip`, hooks); 2C merged (`1d6b6b3`,
+  test depth, coverage and mutation gates) and closed. 2D and 2E are not started.
 - Phase 1 is complete: 1A docs, 1B static gates, 1C runtime and lifecycle, 1D
   auto-flow and briefs, 1E CSS and attention. Checkpoint 1 gates ran against
   `a3e126e`.
@@ -23,13 +22,21 @@ and the canvas are two views of it.
 
 | Gate                            | Result                                             | When                                      |
 | ------------------------------- | -------------------------------------------------- | ----------------------------------------- |
-| `pnpm check`                    | 128 files, 2,350 tests, exit 0                     | 2B merge, `3458d55`                       |
+| `pnpm check`                    | 135 files, 2,407 tests, exit 0                     | 2C merge, `1d6b6b3`                       |
+| `pnpm test:coverage`            | 91.75 / 85.74 / 96.7 / 94.02, floors 91/85/96/93   | checkpoint 2, `1d6b6b3`                   |
+| `pnpm mutate:core`              | 78.87 (1722 killed, 355 survived, 116 no-cov)      | checkpoint 2, `1d6b6b3`                   |
 | `pnpm knip`, `pnpm invariants`  | clean                                              | 2B merge, `3458d55`                       |
-| `pnpm check:desktop`            | cargo check, fmt, clippy `-D warnings`, 4 tests    | checkpoint 1, `cfb732c`                   |
-| `pnpm e2e`                      | 13 specs passed, 55.1s                             | checkpoint 1, `a3e126e`                   |
+| `pnpm check:desktop`            | cargo check, fmt, clippy `-D warnings`, 12 tests   | checkpoint 2, `1d6b6b3`                   |
+| `pnpm e2e`                      | 13 specs passed, 27.1s                             | checkpoint 2, `1d6b6b3`                   |
 | `pnpm perf`                     | 4 cases passed (board render at 50/100/200 stages) | checkpoint 1, `a3e126e`                   |
-| `pnpm walk:ux`                  | 71 pass, 2 `live`, 0 failed                        | checkpoint 1, `a3e126e`                   |
+| `pnpm walk:ux`                  | 71 pass, 2 `live`, 0 failed                        | checkpoint 2, `1d6b6b3`                   |
 | `live:providers`, `live:dialog` | measured 2026-12-08, Claude 2.1.339                | needs authorization: costs provider turns |
+
+The mutation floor is a ratchet at 78 - the measurement rounded down - so it can only
+rise. 85 is the bar to design against, not a blocker: part of the remainder is
+equivalent by construction (`compareIdSequences` maps `undefined` to `""`; the
+self-approval guard checks two shapes `runSchema` already refuses), and the
+alternative was a suppression comment in security-relevant source.
 
 Brief size on the compile-brief fixture: 5,573 bytes before 1D2, 4,318 after,
 3,615 with no browser access, 696 for a resumed session's delta. A board with 500
