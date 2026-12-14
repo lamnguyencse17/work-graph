@@ -12,6 +12,7 @@ import {
 import type { RunRepository } from "./repository";
 import { LIVE_RUN_STATUSES } from "./lifecycle";
 import type { RunCommandRepository } from "./commands-repository";
+import { systemClock, type Clock } from "../runtime/clock";
 
 const COMMANDABLE_RUN_STATUSES = new Set<string>(LIVE_RUN_STATUSES);
 
@@ -58,7 +59,7 @@ export class DurableRunCommandError extends Error {
 interface RunCommandServiceDependencies {
   readonly commands: RunCommandRepository;
   readonly runs: Pick<RunRepository, "getRun">;
-  readonly clock?: () => string;
+  readonly clock?: Clock;
 }
 
 /**
@@ -69,12 +70,12 @@ interface RunCommandServiceDependencies {
 export class DurableRunCommandService {
   private readonly commands: RunCommandRepository;
   private readonly runs: Pick<RunRepository, "getRun">;
-  private readonly clock: () => string;
+  private readonly clock: Clock;
 
   constructor(dependencies: RunCommandServiceDependencies) {
     this.commands = dependencies.commands;
     this.runs = dependencies.runs;
-    this.clock = dependencies.clock ?? (() => new Date().toISOString());
+    this.clock = dependencies.clock ?? systemClock;
   }
 
   /**

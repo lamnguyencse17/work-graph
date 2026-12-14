@@ -27,6 +27,7 @@ import {
   NO_TERMINAL_SUMMARY,
   terminalSummary,
 } from "../runtime/terminal-output";
+import { systemClock, type Clock } from "../runtime/clock";
 import { foldUsage } from "../runtime/usage";
 
 /**
@@ -40,6 +41,12 @@ import { foldUsage } from "../runtime/usage";
 export function questionRun(input: {
   readonly node: WorkNode;
   readonly platform: Platform;
+  /**
+   * The clock the throwaway run is stamped with. A question run is never stored,
+   * but its `created_at` is still a read of "now", so it comes from the same
+   * source as every other timestamp in the process.
+   */
+  readonly clock: Clock;
 }): Run {
   return runSchema.parse({
     id: 1,
@@ -52,7 +59,7 @@ export function questionRun(input: {
     attempt: 1,
     status: "queued",
     retryability: "not_applicable",
-    created_at: new Date().toISOString(),
+    created_at: input.clock(),
   });
 }
 
@@ -84,6 +91,8 @@ export interface QuestionRunnerOptions {
   readonly hermes?: HermesRuntimeConfig;
   readonly claude?: ClaudeRuntimeConfig;
   readonly answerer?: QuestionAnswerer;
+  /** Where every timestamp this runner writes comes from. */
+  readonly clock?: Clock;
   /**
    * Told when a question settles, so the board stream can carry it. The row is the
    * answer; this is only the signal that there is one to read.
@@ -138,7 +147,11 @@ export class QuestionRunner {
     { controller: AbortController; task: Promise<void> }
   >();
 
-  constructor(private readonly options: QuestionRunnerOptions) {}
+  private readonly clock: Clock;
+
+  constructor(private readonly options: QuestionRunnerOptions) {
+    this.clock = options.clock ?? systemClock;
+  }
 
   /** The rows this runner writes, so the routes read the same instance. */
   get repository(): QuestionRepository {
@@ -479,7 +492,7 @@ export class QuestionRunner {
     );
     mkdirSync(directory, { recursive: true, mode: 0o700 });
 
-    const run = questionRun({ node, platform });
+    const run = questionRun({ node, platform, clock: this.clock });
 
     const outputs: RunProviderOutput[] = [];
     for await (const output of provider.execute({

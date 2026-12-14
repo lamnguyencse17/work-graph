@@ -14,11 +14,15 @@ import {
   idParamsSchema,
   parseInput,
 } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export interface BoardRouteDeps {
   graph: GraphRepository;
   database: DatabaseHandle;
   platforms: Parameters<typeof assertUsableDefault>[1];
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   /** The snapshot the readiness evaluator reads, built by the composition root. */
   loadSnapshot: (boardId: string) => GraphSnapshot;
 }
@@ -43,6 +47,7 @@ export function registerBoardRoutes(
   deps: BoardRouteDeps,
 ): void {
   const { graph, database } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.get("/api/boards", async () => {
     const boards = graph.listBoards().map((board) => ({
@@ -68,7 +73,7 @@ export function registerBoardRoutes(
       "reviewer",
       "default_reviewer_profile_id",
     );
-    const now = new Date().toISOString();
+    const now = clock();
     const board = database.transaction(() => {
       const created = graph.createBoard({
         id: boardIdSchema.parse(`b_${randomUUID()}`),
@@ -136,7 +141,7 @@ export function registerBoardRoutes(
 
     const updated = graph.updateBoard(id, {
       ...patch,
-      updated_at: new Date().toISOString(),
+      updated_at: clock(),
     });
 
     return {

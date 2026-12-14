@@ -194,6 +194,7 @@ describe("the run a provider is handed for a question", () => {
     const run = questionRun({
       node: node() as never,
       platform: "hermes",
+      clock: () => "2026-11-29T00:00:00.000Z",
     });
 
     expect(run.status).toBe("queued");

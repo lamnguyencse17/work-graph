@@ -9,6 +9,7 @@ import {
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DatabaseHandle } from "../db/client";
 import { nodeQuestions } from "../db/schema";
+import { systemClock, type Clock } from "../runtime/clock";
 
 type QuestionRow = typeof nodeQuestions.$inferSelect;
 
@@ -51,7 +52,14 @@ export class QuestionOpenError extends Error {
  * brief, so there is nothing to remember not to do.
  */
 export class QuestionRepository {
-  constructor(private readonly handle: DatabaseHandle) {}
+  private readonly clock: Clock;
+
+  constructor(
+    private readonly handle: DatabaseHandle,
+    options: { readonly clock?: Clock } = {},
+  ) {
+    this.clock = options.clock ?? systemClock;
+  }
 
   create(input: { node_id: string; body: string }): NodeQuestion {
     const open = this.handle.orm
@@ -78,7 +86,7 @@ export class QuestionRepository {
       usageJson: null,
       attachmentsJson: null,
       escalatedRunId: null,
-      createdAt: new Date().toISOString(),
+      createdAt: this.clock(),
       answeredAt: null,
     };
     this.handle.orm.insert(nodeQuestions).values(row).run();
@@ -129,7 +137,7 @@ export class QuestionRepository {
       status: "answered",
       answer: input.answer,
       usageJson: input.usage === null ? null : JSON.stringify(input.usage),
-      answeredAt: new Date().toISOString(),
+      answeredAt: this.clock(),
     });
     return settled ? this.get(id) : null;
   }
@@ -141,7 +149,7 @@ export class QuestionRepository {
     const settled = this.settle(id, {
       status: "failed",
       errorJson: JSON.stringify(input),
-      answeredAt: new Date().toISOString(),
+      answeredAt: this.clock(),
     });
     return settled ? this.get(id) : null;
   }
@@ -173,7 +181,7 @@ export class QuestionRepository {
   cancelled(id: string): NodeQuestion | null {
     const settled = this.settle(id, {
       status: "cancelled",
-      answeredAt: new Date().toISOString(),
+      answeredAt: this.clock(),
     });
     return settled ? this.get(id) : null;
   }
@@ -223,7 +231,7 @@ export class QuestionRepository {
           code: "QUESTION_ABANDONED",
           message: "The engine stopped while this question was being answered.",
         }),
-        answeredAt: new Date().toISOString(),
+        answeredAt: this.clock(),
       });
       if (settled) abandoned.push(row.id);
     }

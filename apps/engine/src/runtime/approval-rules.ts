@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { approvalRules } from "../db/schema";
 import type { DatabaseHandle } from "../db/client";
 import { patternRefusal } from "./approval-scope";
+import { systemClock, type Clock } from "./clock";
 
 /**
  * Who an answer is recorded as coming from when a standing rule gave it. Named
@@ -56,7 +57,7 @@ export class ApprovalRulesRepository {
   constructor(
     private readonly handle: DatabaseHandle,
     private readonly newId: () => string = randomUUID,
-    private readonly now: () => string = () => new Date().toISOString(),
+    private readonly now: Clock = systemClock,
   ) {}
 
   grant(input: GrantRuleInput): ApprovalRule {

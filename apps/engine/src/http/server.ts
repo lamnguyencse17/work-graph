@@ -49,6 +49,7 @@ import { registerQuestionRoutes } from "./routes/questions";
 import { idParamsSchema, parseInput } from "./schemas";
 import { registerSseRoute } from "./sse";
 import { registerRunCommandRoutes } from "./run-commands";
+import { systemClock, type Clock } from "../runtime/clock";
 
 /**
  * What the composition root may call on the app.
@@ -100,6 +101,12 @@ export interface BuildServerOptions {
    * `null` disables the hand-off's button rather than pointing it elsewhere.
    */
   readonly browserCdpUrl?: string | null;
+  /**
+   * Where every timestamp this server writes comes from. Injected so a test can
+   * pin a board's `created_at` and so a run created by a route agrees with the
+   * clock its supervisor leases it under.
+   */
+  readonly clock?: Clock;
   readonly logger?: FastifyLoggerOptions | false;
 }
 
@@ -158,13 +165,15 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   }
 
   const database = options.database;
+  const clock = options.clock ?? systemClock;
   const graph = new GraphRepository(database);
-  const runs = new RunRepository(database);
-  const comments = new CommentRepository(database);
+  const runs = new RunRepository(database, { clock });
+  const comments = new CommentRepository(database, { clock });
   const workflow = new WorkflowMetadataRepository(database);
   const eventBroker = options.eventBroker ?? new EventBroker();
   const runCommands =
-    options.runCommands ?? new RunCommandService({ database, runs, graph });
+    options.runCommands ??
+    new RunCommandService({ database, runs, graph, clock });
   const durableCommands =
     options.durableCommands ??
     new DurableRunCommandService({
@@ -312,6 +321,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     database,
     platforms: options.platforms,
     loadSnapshot: loadGraphSnapshot,
+    clock,
   });
 
   registerStageRoutes(app, {
@@ -320,6 +330,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     platforms: options.platforms,
     persistEvent: persistEngineEvent,
     publishEvent: (event) => eventBroker.publish(event),
+    clock,
   });
 
   registerRunRoutes(app, {
@@ -340,6 +351,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     loadSnapshot: loadGraphSnapshot,
     persistEvent: persistEngineEvent,
     publishEvent: (event) => eventBroker.publish(event),
+    clock,
   });
 
   registerNodeRoutes(app, {
@@ -351,6 +363,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     transaction: (callback) => database.transaction(callback),
     runs,
     onSettled: dispatchSettled,
+    clock,
   });
 
   registerChildRoutes(app, {
@@ -361,6 +374,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     publishEvent: (event) => eventBroker.publish(event),
     transaction: (callback) => database.transaction(callback),
     onSettled: dispatchSettled,
+    clock,
   });
 
   registerTransitionRoutes(app, {
@@ -373,6 +387,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     publishEvent: (event) => eventBroker.publish(event),
     transaction: (callback) => database.transaction(callback),
     onSettled: dispatchSettled,
+    clock,
   });
 
   registerSseRoute(app, {
@@ -461,6 +476,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     graph,
     database,
     platforms: options.platforms,
+    clock,
   });
 
   registerSkillRoutes(app, { skills: options.skills ?? (() => []) });

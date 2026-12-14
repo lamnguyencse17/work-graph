@@ -12,9 +12,13 @@ import type { GraphRepository } from "../../graph/repository";
 import { assertUsableDefault } from "../../providers/profile-policy";
 import { notFound } from "../errors";
 import { idParamsSchema, parseInput, stagePatchSchema } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export interface StageRouteDeps {
   graph: GraphRepository;
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   database: DatabaseHandle;
   platforms: Parameters<typeof assertUsableDefault>[1];
   persistEvent: (
@@ -40,6 +44,7 @@ export function registerStageRoutes(
   deps: StageRouteDeps,
 ): void {
   const { graph, database } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.patch("/api/stages/:id", async (request) => {
     const { id } = parseInput(idParamsSchema, request.params);
@@ -90,7 +95,7 @@ export function registerStageRoutes(
     );
     assertStageOrderFree(graph, stage.board_id, next.order, id);
 
-    const now = new Date().toISOString();
+    const now = clock();
     const policyVersion = stage.stage.policy_version + 1;
     const updatedStage = stageNodeSchema.parse({
       ...stage,

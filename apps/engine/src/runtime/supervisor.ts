@@ -33,6 +33,7 @@ import {
   prepareQueued,
   startActive,
 } from "./run-execution";
+import { systemClock } from "./clock";
 import {
   addMilliseconds,
   cancelActive,
@@ -258,6 +259,7 @@ export class RunSupervisor {
         database: this.database,
         runs: this.runs,
         graph: this.graph,
+        ...(options.clock === undefined ? {} : { clock: options.clock }),
       });
     this.durableCommands =
       options.durableCommands ??
@@ -318,7 +320,7 @@ export class RunSupervisor {
       );
     }
     this.onSettled = options.onSettled;
-    this.clock = options.clock ?? (() => new Date().toISOString());
+    this.clock = options.clock ?? systemClock;
     this.sleep = options.sleep ?? defaultSleep;
     this.onError = options.onError ?? (() => {});
     this.context = {
@@ -462,14 +464,14 @@ export class RunSupervisor {
       await cancelActive(this.context, item);
       return;
     }
-    let timer: NodeJS.Timeout | undefined;
+    // The deadline is the injected sleep, not a real timer: a simulation can
+    // advance it, and a production engine still gets a real bound through the
+    // default sleep. A provider that settles on abort leaves the sleep pending,
+    // which costs nothing — the default timer is unref'd for exactly that reason.
     const timedOut = await Promise.race([
       item.task.then(() => false),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(true), this.cancelTimeoutMs);
-      }),
+      this.sleep(this.cancelTimeoutMs).then(() => true),
     ]);
-    if (timer !== undefined) clearTimeout(timer);
     if (!timedOut) return;
     item.leaseLost = true;
     item.stopHeartbeat?.();
@@ -556,7 +558,7 @@ export class RunSupervisor {
           candidates = this.queue.listQueued(capacity);
         } catch (error) {
           this.reportError("queue_scan", error);
-          await defaultSleep(IDLE_SCAN_MS);
+          await this.sleep(IDLE_SCAN_MS);
           continue;
         }
         for (const candidate of candidates) {

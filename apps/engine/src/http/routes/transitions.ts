@@ -22,9 +22,13 @@ import {
   parseInput,
   transitionRequestSchema,
 } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export interface TransitionRouteDeps {
   graph: GraphRepository;
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   runs: RunRepository;
   workflow: WorkflowMetadataRepository;
   comments: CommentRepository;
@@ -108,6 +112,7 @@ export function registerTransitionRoutes(
   deps: TransitionRouteDeps,
 ): void {
   const { graph, runs, workflow, comments } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.post("/api/nodes/:id/transitions", async (request) => {
     const { id } = parseInput(idParamsSchema, request.params);
@@ -266,7 +271,7 @@ export function registerTransitionRoutes(
         );
       }
 
-      const now = new Date().toISOString();
+      const now = clock();
       runs.recordTransition({
         board_id: node.board_id,
         node_id: node.id,
