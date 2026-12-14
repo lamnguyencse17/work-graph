@@ -230,26 +230,53 @@ export function RunConsole({
               {entries.map((entry) =>
                 entry.kind === "tool" ? (
                   <li key={entry.key} className="run-console-tool">
-                    <span className="run-console-tool-name">
-                      {entry.pair.name}
-                    </span>
-                    {entry.pair.detail === null ? null : (
-                      <code className="run-console-tool-detail">
-                        {entry.pair.detail}
-                      </code>
-                    )}
-                    <span
-                      className={
-                        entry.pair.finished === null
-                          ? "run-console-tool-state running"
-                          : "run-console-tool-state"
-                      }
-                    >
-                      {entry.pair.finished === null ? "running" : "done"}
-                    </span>
+                    <details>
+                      <summary>
+                        <span className="run-console-tool-name">
+                          {entry.pair.name}
+                        </span>
+                        <span className="run-console-at">
+                          {clockTime(entry.at)}
+                        </span>
+                        <span
+                          className={
+                            entry.pair.finished === null
+                              ? "run-console-tool-state running"
+                              : "run-console-tool-state"
+                          }
+                        >
+                          {entry.pair.finished === null ? "running" : "done"}
+                        </span>
+                      </summary>
+                      {/* The arguments and the result are what a person reads when
+                          a call behaved unexpectedly. They are one click away rather
+                          than on every row, because a working run makes hundreds. */}
+                      <dl className="run-console-tool-payload">
+                        {entry.pair.detail === null ? null : (
+                          <>
+                            <dt>What it does</dt>
+                            <dd>{entry.pair.detail}</dd>
+                          </>
+                        )}
+                        <dt>Arguments</dt>
+                        <dd>
+                          {payloadText(entry.pair.started.payload) ?? "none"}
+                        </dd>
+                        <dt>Result</dt>
+                        <dd>
+                          {entry.pair.finished === null
+                            ? "still running"
+                            : (payloadText(entry.pair.finished.payload) ??
+                              "empty")}
+                        </dd>
+                      </dl>
+                    </details>
                   </li>
                 ) : entry.kind === "text" ? (
                   <li key={entry.key} className="run-console-text">
+                    <span className="run-console-at">
+                      {clockTime(entry.at)}
+                    </span>
                     {entry.text}
                   </li>
                 ) : (
@@ -258,6 +285,9 @@ export function RunConsole({
                     className="run-console-event"
                     data-event-id={entry.event.id}
                   >
+                    <span className="run-console-at">
+                      {clockTime(entry.at)}
+                    </span>
                     {eventSummary(entry.event)}
                   </li>
                 ),
@@ -340,4 +370,27 @@ export function RunConsole({
       )}
     </section>
   );
+}
+
+/** The wall clock, to the second: when a row happened, not how long ago. */
+function clockTime(at: string): string {
+  const parsed = new Date(at);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+/**
+ * The readable part of a tool payload. A provider's arguments arrive as a nested
+ * object, and a console is a place to read them, not to inspect a tree.
+ */
+function payloadText(payload: Record<string, unknown>): string | null {
+  const text = JSON.stringify(payload, null, 2);
+  if (text === undefined) return null;
+  const trimmed = text.trim();
+  return trimmed === "{}" ? null : trimmed;
 }

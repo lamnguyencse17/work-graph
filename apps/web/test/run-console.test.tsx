@@ -320,10 +320,80 @@ describe("RunConsole", () => {
 
     // Three provider deltas are one paragraph, not three fragments.
     expect(screen.getByText("Reading the epic now.")).toBeVisible();
-    // The call keeps the line it was launched with.
-    expect(
-      screen.getByText("acli jira workitem view PROJ-489 --json"),
-    ).toBeVisible();
+    // The call's line is one click away, not on every row: a working run makes
+    // hundreds of them, and the summary is what the log is scanned by.
+    const call = screen.getByText("terminal").closest("details");
+    expect(call).not.toBeNull();
+    expect(call?.open).toBe(false);
+    const line = screen.getByText("acli jira workitem view PROJ-489 --json");
+    expect(line).not.toBeVisible();
+
+    fireEvent.click(screen.getByText("terminal"));
+
+    expect(line).toBeVisible();
+  });
+
+  it("shows a tool call's arguments and result when they are asked for", () => {
+    // A call that behaved unexpectedly is diagnosed from what it was given and what
+    // came back; both are in the row already, one click away.
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({
+              id: ids.eventId(1),
+              type: "tool.started",
+              payload: {
+                tool_name: "read_file",
+                tool_call_id: "call_1",
+                detail: "a.ts",
+                args: { path: "a.ts" },
+              },
+            }),
+            event({
+              id: ids.eventId(2),
+              type: "tool.finished",
+              payload: {
+                tool_name: "read_file",
+                tool_call_id: "call_1",
+                result: "export const a = 1;",
+              },
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("read_file"));
+
+    expect(screen.getByText(/"path": "a\.ts"/)).toBeVisible();
+    expect(screen.getByText(/"result": "export const a = 1;"/)).toBeVisible();
+  });
+
+  it("says when each row happened", () => {
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({
+              id: ids.eventId(1),
+              type: "run.progress",
+              payload: { message: "Reading the diff" },
+              created_at: new Date("2026-12-14T09:05:07Z").toISOString(),
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    const row = screen.getByText("Reading the diff").closest("li");
+    expect(row?.querySelector(".run-console-at")?.textContent).toMatch(
+      /^\d{2}:\d{2}:\d{2}$/,
+    );
   });
 
   it("pairs a tool start with its finish in one row", () => {

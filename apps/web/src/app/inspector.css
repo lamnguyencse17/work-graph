@@ -1417,3 +1417,36 @@
   color: var(--ink);
   box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
 }
+
+/* A row's moment, in the column that keeps the log's left edge straight. */
+.run-console-at {
+  margin-right: var(--space-2);
+  color: var(--slate);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.run-console-tool summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.run-console-tool-payload {
+  margin: var(--space-1) 0 var(--space-2) 0;
+  padding: var(--space-2);
+  border-left: 2px solid var(--hairline);
+  font-size: 12px;
+}
+
+.run-console-tool-payload dt {
+  color: var(--slate);
+  font-weight: 600;
+}
+
+.run-console-tool-payload dd {
+  margin: 0 0 var(--space-2) 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
