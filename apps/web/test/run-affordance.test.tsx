@@ -443,7 +443,11 @@ describe("the board projection of a started run", () => {
       />,
     );
 
-    expect(screen.getByText("queued")).toBeInTheDocument();
+    // The wire value is `queued`; a person reads "Queued". Both the label and the
+    // absence of the raw token are asserted, because printing the enum would satisfy
+    // a case that only looked for text.
+    expect(screen.getByText("Queued")).toBeInTheDocument();
+    expect(screen.queryByText("queued")).not.toBeInTheDocument();
   });
 
   it("names the reviewer that resolves even when the card's own flag is off", () => {
@@ -515,7 +519,9 @@ describe("the board projection of a started run", () => {
     expect(screen.queryByText("ready for Decision")).not.toBeInTheDocument();
   });
 
-  it("says no reviewer is assigned when none resolves", () => {
+  it("says nothing about a reviewer when none resolves and none is required", () => {
+    // "no reviewer assigned" is the absence of a decision printed on every idle
+    // card; a card that has nothing to say about review keeps quiet instead.
     render(
       <NodeCard
         node={{ ...work, review_required: false }}
@@ -526,6 +532,7 @@ describe("the board projection of a started run", () => {
       />,
     );
 
-    expect(screen.getByText("no reviewer assigned")).toBeInTheDocument();
+    expect(screen.queryByText(/no reviewer assigned/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/reviewer required/i)).not.toBeInTheDocument();
   });
 });

@@ -598,6 +598,16 @@
   border-left: 3px solid var(--warning);
 }
 
+/* The card's state, readable from the edge of the board without reading the text:
+   a card being worked on is marked, and a failed one is marked differently. */
+.node-card.active {
+  border-left: 3px solid var(--primary);
+}
+
+.node-card.failed {
+  border-left: 3px solid var(--error);
+}
+
 .node-card-topline,
 .node-meta,
 .node-card-footer,
