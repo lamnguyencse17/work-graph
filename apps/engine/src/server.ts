@@ -406,13 +406,10 @@ export async function startEngineServer(
         app?.log.error({ supervisor: error }, "Work graph supervisor error");
       },
       // Late-bound: the dispatcher is decorated on the app inside buildServer,
-      // which has already run, but the cast keeps the wiring in one place rather
-      // than threading a callback back out of the Fastify instance.
+      // which has already run. The decoration is typed on the Fastify instance,
+      // so this is a plain call rather than a cast to a shape nobody declares.
       onSettled: (nodeId) => {
-        (
-          app as unknown as
-            { dispatchSettled?: (id: string) => void } | undefined
-        )?.dispatchSettled?.(nodeId);
+        app?.dispatchSettled(nodeId);
       },
     });
     app.addHook("onClose", async () => {
@@ -427,7 +424,7 @@ export async function startEngineServer(
     const address = await app.listen({ host: config.host, port: config.port });
     // Cards already sitting in a lane when the engine comes up are the same case as
     // cards that arrive, so they are asked once, at boot.
-    (app as unknown as { dispatchPending?: () => void }).dispatchPending?.();
+    app.dispatchPending();
     await supervisor.start();
     // After the claim, not before: a launch that lost it must not fail a question
     // the owning engine is still answering.
