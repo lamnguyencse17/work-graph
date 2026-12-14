@@ -322,7 +322,6 @@ function defaultAllowedTools(input: ToolGrantInput): readonly string[] {
       continue;
     }
     if (reachClass.network && !input.networkAccess) continue;
-    if (reachClass.needsApproval && !input.unattendedApprovals) continue;
     allowed.push(...names);
   }
   return allowed;
