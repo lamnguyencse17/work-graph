@@ -5,7 +5,6 @@ import { acquireOwnerLock, type OwnerLock } from "./owner-lock";
 import {
   type Event,
   type JsonRecord,
-  type RetryPolicy,
   type Run,
   type WorkNode,
 } from "@work-graph/contracts";
@@ -34,6 +33,18 @@ import {
   startActive,
 } from "./run-execution";
 import { systemClock } from "./clock";
+import type {
+  ActiveRun,
+  RunSupervisorOptions,
+  SupervisorContext,
+  SupervisorError,
+} from "./supervisor-contract";
+import {
+  DEFAULT_IDLE_SWEEP_MS,
+  DEFAULT_STALL_AFTER_MS,
+  IdleSweeper,
+  type SupervisorHealth,
+} from "./idle-sweep";
 import {
   addMilliseconds,
   cancelActive,
@@ -44,131 +55,13 @@ import {
   positiveInteger,
 } from "./run-settlement";
 
-export interface RunSupervisorOptions {
-  database: DatabaseHandle;
-  queue: RunQueueRepository;
-  runs: RunRepository;
-  workflow: WorkflowMetadataRepository;
-  graph: GraphRepository;
-  runCommands?: RunCommandService;
-  durableCommands?: DurableRunCommandService;
-  /**
-   * Where a run's answer is also written for a person. Absent in a supervisor that
-   * has no thread, which is every test that does not care about one.
-   */
-  comments?: CommentRepository;
-  eventBroker: EventBroker;
-  workspaceRoot: string;
-  /** Where each run's copy of a file is kept, so a version is history. */
-  versionsRoot?: string;
-  provider?: RunProvider;
-  providerFactory?: (input: {
-    run: Run;
-    node: WorkNode;
-  }) => RunProvider | null | Promise<RunProvider | null>;
-  owner?: string;
-  leaseMs?: number;
-  /** Exclusive claim beside the database; without one, foreign leases are not swept. */
-  lockPath?: string;
-  heartbeatMs?: number;
-  maxConcurrency?: number;
-  cancelTimeoutMs?: number;
-  commandPollMs?: number;
-  commandLeaseMs?: number;
-  commandDeliveryTimeoutMs?: number;
-  clock?: () => string;
-  sleep?: (milliseconds: number) => Promise<void>;
-  /**
-   * How often an idle loop runs its sweep: expired leases, stale commands, and
-   * runs whose provider went silent. It is also the supervisor's own heartbeat —
-   * `GET /health` reads how long ago the last one ran.
-   */
-  idleSweepMs?: number;
-  /** How long a run may produce nothing before the sweep says it stalled. */
-  stallAfterMs?: number;
-  onError?: (error: SupervisorError) => void;
-  /**
-   * Called after a settlement commits, with the card that settled.
-   *
-   * A finished run is what moves a card and what unblocks the cards behind it,
-   * so the dispatcher has to hear about it: without this, a default board waits
-   * for a click between every step the flow was supposed to take itself.
-   */
-  onSettled?: (nodeId: string) => void;
-}
-
-/** A claimed run, and the state this engine holds while it executes. */
-export interface ActiveRun {
-  readonly runId: number;
-  readonly node: WorkNode;
-  readonly policy: RetryPolicy;
-  readonly controller: AbortController;
-  cancelReason: "cancel" | "stop" | null;
-  leaseLost: boolean;
-  phase: "preparing" | "executing" | "settling" | "settled" | "detached";
-  task?: Promise<void>;
-  stopHeartbeat?: () => void;
-  heartbeatTask?: Promise<void>;
-}
-
-/**
- * What the collaborators may use.
- *
- * The supervisor owns the loop, the claim and the durable state; a collaborator
- * owns one decision inside it. Handing them a context rather than the instance
- * keeps the surface explicit — the run lifecycle is the only module that can
- * start or stop the loop, and everything else is a step it calls.
- */
-export interface SupervisorContext {
-  readonly database: DatabaseHandle;
-  readonly queue: RunQueueRepository;
-  readonly runs: RunRepository;
-  readonly workflow: WorkflowMetadataRepository;
-  readonly graph: GraphRepository;
-  readonly comments: CommentRepository | undefined;
-  readonly runCommands: RunCommandService;
-  readonly durableCommands: DurableRunCommandService;
-  readonly eventBroker: EventBroker;
-  readonly workspaceRoot: string;
-  readonly versionsRoot: string;
-  readonly provider: RunProvider;
-  readonly providerFactory: RunSupervisorOptions["providerFactory"] | undefined;
-  readonly owner: string;
-  readonly leaseMs: number;
-  readonly heartbeatMs: number;
-  readonly commandPollMs: number;
-  readonly commandLeaseMs: number;
-  readonly commandDeliveryTimeoutMs: number;
-  readonly sleep: (milliseconds: number) => Promise<void>;
-  readonly onSettled: ((nodeId: string) => void) | undefined;
-  clock: () => string;
-  inTransaction: <T>(callback: () => T) => T;
-  publish: (event: Event) => void;
-  appendEvent: (
-    run: Run,
-    node: WorkNode,
-    type: Event["type"],
-    payload: JsonRecord,
-  ) => Event;
-  reportError: (operation: string, error: unknown, runId?: number) => void;
-  requireNode: (nodeId: string) => WorkNode;
-  enqueue: (runId: number) => void;
-}
-
-export interface SupervisorError {
-  readonly operation: string;
-  readonly runId?: number;
-  readonly message: string;
-}
-
-/** The liveness `GET /health` reads. Everything here is this process's own. */
-export interface SupervisorHealth {
-  readonly owner: string;
-  readonly running: boolean;
-  readonly active_runs: number;
-  readonly stalled_runs: number;
-  readonly last_sweep_at: string | null;
-}
+export type {
+  ActiveRun,
+  RunSupervisorOptions,
+  SupervisorContext,
+  SupervisorError,
+} from "./supervisor-contract";
+export type { SupervisorHealth } from "./idle-sweep";
 
 const DEFAULT_LEASE_MS = 30_000;
 const DEFAULT_HEARTBEAT_MS = 5_000;
@@ -179,19 +72,6 @@ const RECOVERY_BATCH_SIZE = 100;
 
 /** The interval the loop waits before re-scanning a queue it found nothing in. */
 const IDLE_SCAN_MS = 100;
-
-/** The sweep that runs when there is nothing to launch: 15 seconds. */
-const DEFAULT_IDLE_SWEEP_MS = 15_000;
-
-/**
- * How long a provider turn may go silent before the engine says so.
- *
- * A turn that is thinking — a long tool call, a large file read — legitimately
- * produces nothing for a while, so this is well past a normal gap. It is not a
- * timeout: the run is not killed, because killing it would throw away work that
- * is probably still happening. It is a fact recorded where a person can see it.
- */
-const DEFAULT_STALL_AFTER_MS = 120_000;
 
 /** Owns provider execution while the database remains the durable queue. */
 export class RunSupervisor {
@@ -267,12 +147,8 @@ export class RunSupervisor {
 
   private readonly clock: () => string;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly idle: IdleSweeper;
   private readonly idleSweepMs: number;
-  private readonly stallAfterMs: number;
-  /** When the last idle sweep started, as the engine's clock saw it. */
-  private lastSweepAt: string | null = null;
-  /** Runs already reported stalled, with the newest event id at that moment. */
-  private readonly stalled = new Map<number, number>();
   private readonly onError: (error: SupervisorError) => void;
   private readonly active = new Map<number, ActiveRun>();
   private readonly commandSweep: CommandSweep = { lastSweepMs: 0 };
@@ -358,11 +234,7 @@ export class RunSupervisor {
     this.onSettled = options.onSettled;
     this.clock = options.clock ?? systemClock;
     this.sleep = options.sleep ?? defaultSleep;
-    this.idleSweepMs = positiveInteger(
-      options.idleSweepMs ?? DEFAULT_IDLE_SWEEP_MS,
-      "idleSweepMs",
-    );
-    this.stallAfterMs = positiveInteger(
+    const stallAfterMs = positiveInteger(
       options.stallAfterMs ?? DEFAULT_STALL_AFTER_MS,
       "stallAfterMs",
     );
@@ -400,6 +272,24 @@ export class RunSupervisor {
       requireNode: (nodeId) => this.requireNode(nodeId),
       enqueue: (runId) => this.enqueue(runId),
     };
+    this.idle = new IdleSweeper(this.context, {
+      stallAfterMs,
+      batchSize: RECOVERY_BATCH_SIZE,
+      commandSweep: this.commandSweep,
+      owner: this.owner,
+      activeRuns: () =>
+        [...this.active.values()].map((item) => ({
+          runId: item.runId,
+          node: item.node,
+          phase: item.phase,
+        })),
+      activeCount: () => this.active.size,
+      isRunning: () => this.started && !this.stopping,
+    });
+    this.idleSweepMs = positiveInteger(
+      options.idleSweepMs ?? DEFAULT_IDLE_SWEEP_MS,
+      "idleSweepMs",
+    );
   }
 
   /**
@@ -433,7 +323,7 @@ export class RunSupervisor {
     if (this.stopping) return;
     // The first sweep's deadline is now: a health check that read "no sweep ever
     // happened" would call a freshly booted engine wedged.
-    if (this.lastSweepAt === null) this.lastSweepAt = this.clock();
+    this.idle.stamp();
     this.loopPromise = this.loop();
   }
 
@@ -683,7 +573,7 @@ export class RunSupervisor {
       // because a loop that only ever woke on a write would never notice a lease
       // that stopped being renewed.
       if ((await this.waitForWork()) === "sweep" && !this.stopping) {
-        this.sweepIdle();
+        this.idle.sweep();
       }
     }
   }
@@ -753,92 +643,8 @@ export class RunSupervisor {
     ]);
   }
 
-  /**
-   * The loop with nothing to launch: repair what a dead or wedged turn left.
-   *
-   * Three jobs, all of them things that only matter when nobody is pressing
-   * anything. Expired leases are reclaimed, because a lease nobody renews is a
-   * run nobody is working on. Stale command claims are released, because the
-   * answer a person gave must not sit behind a claim from a turn that ended.
-   * And a run that has produced nothing for a long time is written down, because
-   * a silent card and a working card look identical otherwise.
-   */
-  private sweepIdle(): void {
-    this.lastSweepAt = this.clock();
-    try {
-      drainReclaimed(
-        this.context,
-        () => this.queue.reclaimExpired(this.clock(), RECOVERY_BATCH_SIZE),
-        RECOVERY_BATCH_SIZE,
-      );
-    } catch (error) {
-      this.reportError("idle_sweep_leases", error);
-    }
-    try {
-      sweepStaleClaims(this.context, this.commandSweep);
-    } catch (error) {
-      this.reportError("idle_sweep_commands", error);
-    }
-    this.reportStalls();
-  }
-
-  /** Writes `run.stalled` once per silent stretch, never once per sweep. */
-  private reportStalls(): void {
-    const nowMs = Date.parse(this.clock());
-    for (const runId of [...this.stalled.keys()]) {
-      if (!this.active.has(runId)) this.stalled.delete(runId);
-    }
-    if (!Number.isFinite(nowMs)) return;
-
-    for (const item of [...this.active.values()]) {
-      if (item.phase !== "preparing" && item.phase !== "executing") continue;
-      try {
-        const run = this.runs.getRun(item.runId);
-        if (run === null) continue;
-        const row = this.database.sqlite
-          .prepare(
-            "select max(id) as id, max(created_at) as at from events where run_id = ?",
-          )
-          .get(item.runId) as { id: number | null; at: string | null };
-        const lastEventId = row.id ?? 0;
-        const reported = this.stalled.get(item.runId);
-        // Output since the last report: the turn is alive again, and a later
-        // silence is a new fact worth writing down.
-        if (reported !== undefined) {
-          if (lastEventId > reported) this.stalled.delete(item.runId);
-          continue;
-        }
-        // No event at all means nothing has happened for this run since it was
-        // created, which is the case a stall report is for.
-        const lastMs = row.at === null ? Number.NaN : Date.parse(row.at);
-        if (!Number.isFinite(lastMs)) continue;
-        const silentForMs = nowMs - lastMs;
-        if (silentForMs < this.stallAfterMs) continue;
-        const event = this.appendEvent(run, item.node, "run.stalled", {
-          silent_for_ms: silentForMs,
-          phase: item.phase,
-        });
-        this.stalled.set(item.runId, event.id);
-        this.publish(event);
-      } catch (error) {
-        this.reportError("idle_sweep_stall", error, item.runId);
-      }
-    }
-  }
-
-  /**
-   * What `GET /health` reports about this engine.
-   *
-   * The sweep is the heartbeat: a supervisor whose loop is wedged stops sweeping,
-   * and `last_sweep_at` going stale is how a watchdog tells "idle" from "stuck".
-   */
+  /** What `GET /health` reports about this engine. */
   get health(): SupervisorHealth {
-    return {
-      owner: this.owner,
-      running: this.started && !this.stopping,
-      active_runs: this.active.size,
-      stalled_runs: this.stalled.size,
-      last_sweep_at: this.lastSweepAt,
-    };
+    return this.idle.snapshot();
   }
 }
