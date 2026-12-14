@@ -48,12 +48,41 @@ export function BoardSwitcher({
       setOpen(false);
       triggerRef.current?.focus();
     }
+    /**
+     * The menu is a list, so the arrows walk it: a person who opened it with the
+     * keyboard should not have to Tab past every board to reach the one below.
+     * The boards and the two settings entries are one sequence, because they are
+     * one menu.
+     */
+    function moveFocus(event: KeyboardEvent) {
+      const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+      if (!keys.includes(event.key)) return;
+      const items = [
+        ...(row?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? []),
+      ];
+      if (items.length === 0) return;
+      event.preventDefault();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (event.key === "Home") {
+        items[0]?.focus();
+        return;
+      }
+      if (event.key === "End") {
+        items.at(-1)?.focus();
+        return;
+      }
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = at === -1 ? 0 : (at + step + items.length) % items.length;
+      items[next]?.focus();
+    }
 
     document.addEventListener("mousedown", closeOnOutside);
     document.addEventListener("keydown", closeOnEscape);
+    document.addEventListener("keydown", moveFocus);
     return () => {
       document.removeEventListener("mousedown", closeOnOutside);
       document.removeEventListener("keydown", closeOnEscape);
+      document.removeEventListener("keydown", moveFocus);
     };
   }, [open]);
 

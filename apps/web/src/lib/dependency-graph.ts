@@ -1,5 +1,53 @@
-import type { Edge, StageNode, WorkNode } from "@work-graph/contracts";
+import type { Edge, Run, StageNode, WorkNode } from "@work-graph/contracts";
 import type { CreateEdgeInput } from "./types";
+
+/**
+ * How a task's latest run reads, in the same three buckets a board lane counts.
+ * `idle` is a task with no run, or one that finished.
+ */
+export type TaskStatus = "active" | "waiting" | "failed" | "idle";
+
+/** The runs that count as work in flight, stated once for the canvas and lanes. */
+const ACTIVE_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set([
+  "queued",
+  "starting",
+  "running",
+  "paused",
+  "review",
+  "completing",
+]);
+const WAITING_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set([
+  "waiting_input",
+  "waiting_approval",
+]);
+const FAILED_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set([
+  "failed",
+  "cancelled",
+  "reclaimed",
+]);
+
+/**
+ * A task's latest run, by node. A card's state is its newest attempt, not every
+ * attempt it ever had, so a task that failed and then completed is not failed.
+ */
+export function latestRunsByNode(runs: readonly Run[]): Map<string, Run> {
+  const latest = new Map<string, Run>();
+  for (const run of runs) {
+    const current = latest.get(run.node_id);
+    if (current === undefined || run.id > current.id)
+      latest.set(run.node_id, run);
+  }
+  return latest;
+}
+
+/** The bucket a task's latest run falls in; a task that never ran is `idle`. */
+export function taskStatusOf(run: Pick<Run, "status"> | undefined): TaskStatus {
+  if (run === undefined) return "idle";
+  if (ACTIVE_RUN_STATUSES.has(run.status)) return "active";
+  if (WAITING_RUN_STATUSES.has(run.status)) return "waiting";
+  if (FAILED_RUN_STATUSES.has(run.status)) return "failed";
+  return "idle";
+}
 
 export interface DependencyGraphNode {
   id: string;
@@ -11,6 +59,12 @@ export interface DependencyGraphNode {
   column: number;
   x: number;
   y: number;
+  /**
+   * What the card's latest run is doing, or null when there is nothing to say:
+   * a task that never ran draws no badge, because "idle" beside every card is
+   * noise that makes the two cards that need looking at harder to see.
+   */
+  badge: Exclude<TaskStatus, "idle"> | null;
 }
 
 export interface DependencyGraphEdge {
@@ -20,6 +74,8 @@ export interface DependencyGraphEdge {
   source_handle: string;
   target_handle: string;
   label: string;
+  /** The edge's own type, which is what the stroke style reads. */
+  type: Edge["type"];
 }
 
 export interface DependencyGraph {
@@ -66,14 +122,17 @@ export function buildDependencyGraph({
   stageNodes,
   workNodes,
   edges,
+  runs = [],
 }: {
   stageNodes: readonly StageNode[];
   workNodes: readonly WorkNode[];
   edges: readonly Edge[];
+  runs?: readonly Run[];
 }): DependencyGraph {
   const ordered = [...stageNodes].sort(
     (left, right) => left.order - right.order,
   );
+  const latest = latestRunsByNode(runs);
 
   const placed = workNodes.map((node) => ({
     node,
@@ -89,6 +148,7 @@ export function buildDependencyGraph({
     const row = nextRow.get(column) ?? 0;
     nextRow.set(column, row + 1);
     const position = dependencyPosition(row, column);
+    const status = taskStatusOf(latest.get(node.id));
     return {
       id: node.id,
       title: node.title,
@@ -97,6 +157,7 @@ export function buildDependencyGraph({
       column,
       x: position.x,
       y: position.y,
+      badge: status === "idle" ? null : status,
     };
   });
 
@@ -113,6 +174,7 @@ export function buildDependencyGraph({
       source_handle: "out-right",
       target_handle: "in-left",
       label: edge.label ?? edge.type,
+      type: edge.type,
     }));
 
   return { nodes, edges: drawn };
@@ -140,4 +202,19 @@ export function dependencyInput(
     type,
     required: true,
   };
+}
+
+/**
+ * Which edge types are drawn dashed. A blocking relation holds work back and is
+ * drawn solid; an informational one only tells, and reads as the lighter line.
+ */
+const DASHED_EDGE_TYPES: ReadonlySet<Edge["type"]> = new Set([
+  "informs",
+  "relates",
+]);
+
+export function edgeStrokeClass(type: Edge["type"]): string {
+  return DASHED_EDGE_TYPES.has(type)
+    ? "dependency-edge dependency-edge-informs"
+    : "dependency-edge dependency-edge-required";
 }

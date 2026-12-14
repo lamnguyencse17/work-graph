@@ -58,9 +58,16 @@ test("shows on the card the numbers its lane shows", async ({ page }) => {
   await page.getByRole("button", { name: "Graph", exact: true }).click();
   const card = page.locator(".stage-node", { hasText: "Triage" });
   await expect(card.locator(".stage-count-total")).toHaveText(`${total} total`);
-  await expect(card.locator(".stage-count-active")).toHaveText(
-    `${active} active`,
-  );
+  // The card hides a counter that reads zero, because a lane saying "0 active"
+  // four times is four lines of nothing. The contract is agreement: whatever the
+  // lane prints, the card prints — including nothing.
+  if (active === 0) {
+    await expect(card.locator(".stage-count-active")).toHaveCount(0);
+  } else {
+    await expect(card.locator(".stage-count-active")).toHaveText(
+      `${active} active`,
+    );
+  }
 });
 
 test("draws no card and no edge for a work node's dependency", async ({
