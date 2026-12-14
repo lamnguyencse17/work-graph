@@ -13,6 +13,11 @@ import {
 import { ApiError, api, type RunRetryInput } from "@/lib/api";
 import { isBoardStateEvent, openBoardStream } from "@/lib/board-stream";
 import { splitEdgeForInsertion } from "@/lib/edge-insertion";
+import {
+  latestRunsByNode,
+  taskStatusOf,
+  type TaskStatus,
+} from "@/lib/dependency-graph";
 import type {
   BoardGraph,
   BoardSummary,
@@ -33,13 +38,184 @@ import type { Event, Run } from "@work-graph/contracts";
 
 export type ViewMode = "board" | "graph";
 
+/** Which layer the graph canvas draws, kept here so it survives a view switch. */
+export type GraphLayer = "stages" | "dependencies";
+
+/**
+ * How a task's latest run reads, in the same buckets the board lane counts.
+ * `idle` is a task with no run, or one that finished.
+ */
+export type TaskStatusFilter = "all" | TaskStatus;
+
+/**
+ * The quick filter over the board. `executor` is a provider-profile id, a
+ * platform (`hermes` / `claude`), or `unassigned` for a task that names neither
+ * and so inherits whatever its stage or board resolves.
+ */
+export interface BoardFilters {
+  text: string;
+  status: TaskStatusFilter;
+  executor: string | null;
+}
+
+export const EMPTY_FILTERS: BoardFilters = {
+  text: "",
+  status: "all",
+  executor: null,
+};
+
+/**
+ * The board's own projection with the filter applied to its tasks, and nothing
+ * else touched: stages keep their lanes so a filter narrows what is in them
+ * rather than rearranging the board. A filter that names nothing is the graph
+ * itself, so an unfiltered board is referentially equal to the engine's answer
+ * and no view re-renders for a filter nobody set.
+ */
+export function applyBoardFilters(
+  graph: BoardGraph | null,
+  filters: BoardFilters,
+  runs: readonly Run[] = graph?.runs ?? [],
+): BoardGraph | null {
+  if (graph === null) return null;
+  const needle = filters.text.trim().toLowerCase();
+  if (needle === "" && filters.status === "all" && filters.executor === null) {
+    return graph;
+  }
+  const latest = latestRunsByNode(runs);
+  const workNodes = graph.work_nodes.filter((node) => {
+    if (
+      needle !== "" &&
+      !`${node.title} ${node.body}`.toLowerCase().includes(needle)
+    ) {
+      return false;
+    }
+    if (
+      filters.status !== "all" &&
+      taskStatusOf(latest.get(node.id)) !== filters.status
+    ) {
+      return false;
+    }
+    if (filters.executor !== null) {
+      const namesExecutor =
+        node.executor_profile_id !== null
+          ? node.executor_profile_id === filters.executor
+          : node.executor_platform !== null &&
+            node.executor_platform === filters.executor;
+      const unassigned =
+        filters.executor === "unassigned" &&
+        node.executor_profile_id === null &&
+        node.executor_platform === null;
+      if (!namesExecutor && !unassigned) return false;
+    }
+    return true;
+  });
+  return workNodes.length === graph.work_nodes.length
+    ? graph
+    : { ...graph, work_nodes: workNodes };
+}
+
+/**
+ * What a reload has to bring back: the board, the projection, the open task, and
+ * the settings tab a person was on. It is read from the address bar rather than
+ * from storage so a link is the state and Back is a real move.
+ */
+export interface UrlState {
+  board: string | null;
+  view: ViewMode;
+  node: string | null;
+  /** The settings tab, which is also what makes the dialog open at all. */
+  tab: "executors" | "board" | null;
+}
+
+const KNOWN_TABS: ReadonlySet<string> = new Set(["executors", "board"]);
+
+function knownTab(tab: string | null): UrlState["tab"] {
+  return tab !== null && KNOWN_TABS.has(tab)
+    ? tab === "board"
+      ? "board"
+      : "executors"
+    : null;
+}
+
+export function readUrlState(href?: string): UrlState {
+  const search =
+    href === undefined
+      ? typeof window === "undefined"
+        ? ""
+        : window.location.search
+      : new URL(href).search;
+  const params = new URLSearchParams(search);
+  const view = params.get("view");
+  const board = params.get("board");
+  const node = params.get("node");
+  return {
+    board: board === null || board === "" ? null : board,
+    view: view === "graph" ? "graph" : "board",
+    node: node === null || node === "" ? null : node,
+    tab: knownTab(params.get("tab")),
+  };
+}
+
+/**
+ * Writes the state a view knows about into the address bar and leaves the rest
+ * of the query alone, so the settings tab and the board do not overwrite each
+ * other's parameter. `push` makes a move a history entry — a board switch or a
+ * projection switch, which is what Back should undo — and `replace` folds a
+ * change into the current entry, which is what opening a task is.
+ */
+export function writeUrlState(
+  next: Partial<UrlState>,
+  mode: "push" | "replace" = "replace",
+): void {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  const entries: Array<[keyof UrlState, string | null | undefined]> = [
+    ["board", next.board],
+    ["view", next.view],
+    ["node", next.node],
+    ["tab", next.tab],
+  ];
+  for (const [key, value] of entries) {
+    if (value === undefined) continue;
+    // The default projection is the absence of the parameter, so a board and a
+    // view read the same in the address bar as they did before.
+    if (
+      value === null ||
+      value === "" ||
+      (key === "view" && value === "board")
+    ) {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+  }
+  const search = params.toString();
+  const url = `${window.location.pathname}${search === "" ? "" : `?${search}`}${window.location.hash}`;
+  if (
+    url ===
+    `${window.location.pathname}${window.location.search}${window.location.hash}`
+  ) {
+    return;
+  }
+  if (mode === "push") window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
+}
+
 interface BoardState {
   boards: BoardSummary[];
   boardId: string | null;
+  /**
+   * The engine's answer for the open board, whole. The palette searches it, so a
+   * task hidden by the filter is still reachable from the keyboard.
+   */
+  allGraph: BoardGraph | null;
+  /** What the views draw: `allGraph` with the board filter applied. */
   graph: BoardGraph | null;
   profiles: ProviderProfileSummary[];
   selectedNodeId: string | null;
   view: ViewMode;
+  graphLayer: GraphLayer;
+  filters: BoardFilters;
   loading: boolean;
   error: string | null;
   /**
@@ -49,10 +225,21 @@ interface BoardState {
   boardListFailed: boolean;
 }
 
+/**
+ * The state the provider holds. The graph is not in it: what the views draw is
+ * derived from the engine's answer and the filter, so there is one place a
+ * filtered board can come from.
+ */
+type BoardStoreState = Omit<BoardState, "graph">;
+
 interface BoardActions {
   selectBoard: (id: string) => Promise<void>;
   selectNode: (id: string | null) => void;
   setView: (view: ViewMode) => void;
+  setGraphLayer: (layer: GraphLayer) => void;
+  /** Replaces the quick filter over the board's tasks. */
+  setFilters: (filters: BoardFilters) => void;
+  clearFilters: () => void;
   createBoard: (input: CreateBoardInput) => Promise<void>;
   createNode: (input: CreateNodeInput) => Promise<void>;
   createStage: (input: CreateStageInput) => Promise<void>;
@@ -97,13 +284,15 @@ function messageFor(error: unknown): string {
 }
 
 export function BoardProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<BoardState>({
+  const [state, setState] = useState<BoardStoreState>({
     boards: [],
     boardId: null,
-    graph: null,
+    allGraph: null,
     profiles: [],
     selectedNodeId: null,
     view: "board",
+    graphLayer: "stages",
+    filters: EMPTY_FILTERS,
     loading: true,
     error: null,
     boardListFailed: false,
@@ -132,7 +321,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       current.boardId === boardId
         ? {
             ...current,
-            graph,
+            allGraph: graph,
             selectedNodeId:
               (current.selectedNodeId !== null &&
                 graph.work_nodes.some(
@@ -157,7 +346,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       setState((current) => ({
         ...current,
         boardId: id,
-        graph: preserveGraph ? current.graph : null,
+        allGraph: preserveGraph ? current.allGraph : null,
         selectedNodeId: preserveGraph ? current.selectedNodeId : null,
         loading: id !== null,
         error: null,
@@ -271,7 +460,13 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         profilesResult.status === "rejected"
           ? messageFor(profilesResult.reason)
           : null;
-      const firstBoard = boardsResult.value.boards[0] ?? null;
+      // The address bar names the board a reload returns to; a board that is no
+      // longer in the list falls back to the first one rather than to nothing.
+      const wanted = readUrlState().board;
+      const firstBoard =
+        boardsResult.value.boards.find((board) => board.id === wanted) ??
+        boardsResult.value.boards[0] ??
+        null;
       const loadGeneration = beginBoardLoad(firstBoard?.id ?? null, false);
       setState((current) => ({
         ...current,
@@ -289,6 +484,99 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [beginBoardLoad, loadGraph]);
+
+  // The address bar is the workspace: a reload returns to the board, the
+  // projection, and the task that were open. What was last written is held in a
+  // ref so a re-render for some other reason cannot push a second history entry
+  // for a state that did not change.
+  const lastUrl = useRef<{
+    board: string | null;
+    view: ViewMode;
+    node: string | null;
+  } | null>(null);
+  // A task named by a link is applied once the board it lives on has answered;
+  // writing the address bar before then would erase the link being honoured.
+  const pendingNode = useRef<string | null>(null);
+  const hydrated = useRef(false);
+
+  useEffect(() => {
+    const url = readUrlState();
+    lastUrl.current = { board: url.board, view: url.view, node: url.node };
+    pendingNode.current = url.node;
+    hydrated.current = true;
+    if (url.view === "graph") {
+      setState((current) => ({ ...current, view: "graph" }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
+    if (pendingNode.current !== null) return;
+    const current = {
+      board: state.boardId,
+      view: state.view,
+      node: state.selectedNodeId,
+    };
+    const last = lastUrl.current;
+    if (
+      last !== null &&
+      last.board === current.board &&
+      last.view === current.view &&
+      last.node === current.node
+    ) {
+      return;
+    }
+    if (current.board === null) {
+      lastUrl.current = current;
+      return;
+    }
+    // A board switch or a projection switch is a move Back should undo. Opening
+    // a task is not: it folds into the entry that was already there, so the
+    // history does not fill with one entry per card a person looked at.
+    const push =
+      last !== null &&
+      (last.board !== current.board || last.view !== current.view);
+    writeUrlState(current, push ? "push" : "replace");
+    lastUrl.current = current;
+  }, [state.boardId, state.view, state.selectedNodeId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function onPopState(): void {
+      const url = readUrlState();
+      lastUrl.current = { board: url.board, view: url.view, node: url.node };
+      pendingNode.current = url.node;
+      setState((current) => ({
+        ...current,
+        view: url.view,
+        selectedNodeId: url.node,
+      }));
+      if (url.board !== null && url.board !== activeBoardId.current) {
+        void selectBoard(url.board);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [selectBoard]);
+
+  useEffect(() => {
+    const pending = pendingNode.current;
+    if (pending === null || state.allGraph === null) return;
+    const graph = state.allGraph;
+    const known =
+      graph.work_nodes.some((node) => node.id === pending) ||
+      graph.stage_nodes.some((node) => node.id === pending);
+    // Once the board that answered defines the task, or clearly does not, the
+    // link has been honoured either way.
+    if (state.loading) return;
+    pendingNode.current = null;
+    if (!known) return;
+    setState((current) =>
+      current.selectedNodeId === pending
+        ? current
+        : { ...current, selectedNodeId: pending },
+    );
+  }, [state.allGraph, state.loading]);
 
   const runAction = useCallback(async (action: () => Promise<void>) => {
     const generation = ++requestGeneration.current;
@@ -436,7 +724,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const insertNodeOnEdge = useCallback(
     async (edgeId: string, input: InsertNodeOnEdgeInput) => {
       await runAction(async () => {
-        const graph = state.graph;
+        const graph = state.allGraph;
         const edge = graph?.edges.find((candidate) => candidate.id === edgeId);
         if (graph === null || edge === undefined) {
           throw new Error("The selected edge is unavailable.");
@@ -466,7 +754,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         await reloadAfterAction(edge.board_id);
       });
     },
-    [state.graph, reloadAfterAction, runAction],
+    [state.allGraph, reloadAfterAction, runAction],
   );
 
   const transitionNode = useCallback(
@@ -557,20 +845,38 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         board.id === updated.id ? updated : board,
       ),
       graph:
-        current.graph !== null && current.graph.board.id === updated.id
-          ? { ...current.graph, board: updated }
-          : current.graph,
+        current.allGraph !== null && current.allGraph.board.id === updated.id
+          ? { ...current.allGraph, board: updated }
+          : current.allGraph,
     }));
     return updated;
   }, []);
 
+  // What the views draw. A filter is a lens over the board, so it is derived
+  // here rather than written into the state the engine answered with.
+  const visibleGraph = useMemo(
+    () =>
+      applyBoardFilters(
+        state.allGraph,
+        state.filters,
+        state.allGraph?.runs ?? [],
+      ),
+    [state.allGraph, state.filters],
+  );
+
   const value = useMemo<BoardState & BoardActions>(
     () => ({
       ...state,
+      graph: visibleGraph,
       selectBoard,
       selectNode: (id) =>
         setState((current) => ({ ...current, selectedNodeId: id })),
       setView: (view) => setState((current) => ({ ...current, view })),
+      setGraphLayer: (graphLayer) =>
+        setState((current) => ({ ...current, graphLayer })),
+      setFilters: (filters) => setState((current) => ({ ...current, filters })),
+      clearFilters: () =>
+        setState((current) => ({ ...current, filters: EMPTY_FILTERS })),
       createBoard,
       createNode,
       createStage,
@@ -595,6 +901,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
+      visibleGraph,
       selectBoard,
       createBoard,
       createNode,

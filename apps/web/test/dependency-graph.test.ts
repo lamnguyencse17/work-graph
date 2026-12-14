@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Edge, StageNode, WorkNode } from "@work-graph/contracts";
+import type { Edge, Run, StageNode, WorkNode } from "@work-graph/contracts";
 import {
   buildDependencyGraph,
   dependencyInput,
+  edgeStrokeClass,
 } from "../src/lib/dependency-graph";
 
 function stage(id: string, order: number): StageNode {
@@ -97,5 +98,55 @@ describe("dependencyInput", () => {
     expect(
       dependencyInput(null, { source: "a", target: "b" }, "blocks"),
     ).toBeNull();
+  });
+});
+
+describe("what the dependency layer says about its cards", () => {
+  it("badges a card with its newest run, not its first", () => {
+    const drawn = buildDependencyGraph({
+      stageNodes: [stage("s_1", 0)],
+      workNodes: [task("a", "s_1"), task("b", "s_1")],
+      edges: [],
+      runs: [
+        { id: 4, node_id: "a", status: "failed" },
+        { id: 5, node_id: "a", status: "running" },
+        { id: 6, node_id: "b", status: "waiting_input" },
+      ] as unknown as Run[],
+    });
+
+    expect(drawn.nodes.map((node) => node.badge)).toEqual([
+      "active",
+      "waiting",
+    ]);
+  });
+
+  it("says nothing about a card that never ran", () => {
+    const drawn = buildDependencyGraph({
+      stageNodes: [stage("s_1", 0)],
+      workNodes: [task("a", "s_1")],
+      edges: [],
+      runs: [],
+    });
+
+    expect(drawn.nodes[0]?.badge).toBeNull();
+  });
+
+  it("keeps each edge's type, so the stroke can say what the relation is", () => {
+    const drawn = buildDependencyGraph({
+      stageNodes: [stage("s_1", 0)],
+      workNodes: [task("a", "s_1"), task("b", "s_1")],
+      edges: [
+        edge("e_1", "a", "b", { type: "blocks" }),
+        edge("e_2", "b", "a", { type: "informs" }),
+      ],
+    });
+
+    expect(drawn.edges.map((item) => item.type)).toEqual(["blocks", "informs"]);
+    expect(edgeStrokeClass("blocks")).toBe(
+      "dependency-edge dependency-edge-required",
+    );
+    expect(edgeStrokeClass("informs")).toBe(
+      "dependency-edge dependency-edge-informs",
+    );
   });
 });
