@@ -33,7 +33,11 @@ import {
   openAiCompatibleRegistration,
 } from "./providers/adapters";
 import { ProviderRegistry } from "./providers/registry";
-import { createSkillCatalog, type SkillRoot } from "./skills/catalog";
+import {
+  createSkillCatalog,
+  defaultSkillRoots,
+  type SkillRoot,
+} from "./skills/catalog";
 import { DEFAULT_BROWSER_CDP_URL } from "./http/routes/browser";
 
 export const DEFAULT_ENGINE_HOST = "127.0.0.1";
@@ -56,6 +60,11 @@ export interface EngineConfig {
    * temporary tree.
    */
   readonly skillRoots?: readonly SkillRoot[];
+  /**
+   * The directory a project-local `.skills/` tree is read from. Absent means only
+   * the per-user roots are crawled.
+   */
+  readonly skillProjectRoot?: string;
   /**
    * The CDP endpoint of the browser a run drives. A human hand-off opens the
    * page there, so the session a person creates is the one the next run reads.
@@ -358,7 +367,9 @@ export async function startEngineServer(
   });
   // The skills installed on this machine: read from disk for the lane form, and
   // read again per run so a named skill is only sent when this install has it.
-  const skillCatalog = createSkillCatalog(config.skillRoots);
+  const skillCatalog = createSkillCatalog(
+    config.skillRoots ?? defaultSkillRoots(undefined, config.skillProjectRoot),
+  );
   // One registry, built from the adapters this process is configured to run.
   // This block is the whole registration surface: a provider is an adapter
   // module, and nothing else in the tree names a platform.

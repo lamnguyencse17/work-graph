@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createSkillCatalog,
   crawlSkills,
+  defaultSkillRoots,
   parseSkillFrontmatter,
   type SkillRoot,
 } from "../../src/skills/catalog";
@@ -172,6 +173,56 @@ describe("crawlSkills", () => {
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.name).toBe("humanizer");
+  });
+});
+
+describe("defaultSkillRoots", () => {
+  it("reads the adapters' trees, the shared conventions, and a project tree", () => {
+    const roots = defaultSkillRoots("/home/someone", "/repos/project");
+
+    expect(roots).toEqual([
+      { source: "hermes", path: "/home/someone/.hermes/skills" },
+      { source: "claude", path: "/home/someone/.claude/skills" },
+      // The vendor-neutral location and the two other CLI conventions: a
+      // person's skills are not only where one adapter happens to keep them.
+      { source: "agents", path: "/home/someone/.agents/skills" },
+      { source: "codex", path: "/home/someone/.codex/skills" },
+      { source: "gemini", path: "/home/someone/.gemini/skills" },
+      { source: "project", path: "/repos/project/.skills" },
+    ]);
+  });
+
+  it("crawls a project-local tree beside the user's own", () => {
+    const project = join(directory, "project");
+    mkdirSync(join(project, ".skills"), { recursive: true });
+    writeSkill(
+      join(project, ".skills"),
+      "release-checklist/SKILL.md",
+      ["---", "name: release-checklist", "description: Local.", "---"].join(
+        "\n",
+      ),
+    );
+    writeSkill(
+      skillsRoot,
+      "humanizer/SKILL.md",
+      ["---", "name: humanizer", "---"].join("\n"),
+    );
+
+    const skills = crawlSkills([
+      { source: "project", path: join(project, ".skills") },
+      { source: "hermes", path: skillsRoot },
+    ]);
+
+    expect(skills.map((skill) => `${skill.source}:${skill.name}`)).toEqual([
+      "hermes:humanizer",
+      "project:release-checklist",
+    ]);
+  });
+
+  it("omits the project root when no project is named", () => {
+    expect(
+      defaultSkillRoots("/home/someone").map((root) => root.source),
+    ).toEqual(["hermes", "claude", "agents", "codex", "gemini"]);
   });
 });
 

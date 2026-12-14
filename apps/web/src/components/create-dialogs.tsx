@@ -130,6 +130,54 @@ export function DialogFrame({
   );
 }
 
+/**
+ * The templates a board can start from. The list is data, so the dialog cannot
+ * offer a template the engine does not have: `boardTemplateSchema` is the one
+ * enum both sides read, and every entry here is one of its members.
+ */
+const BOARD_TEMPLATE_CHOICES: ReadonlyArray<{
+  readonly template: BoardTemplate;
+  readonly label: string;
+  readonly summary: string;
+}> = [
+  {
+    template: "default",
+    label: "Template",
+    summary:
+      "Six stages ready to run: Triage, Ready, Running, Review, Done, Archived.",
+  },
+  {
+    template: "scratch",
+    label: "Scratch",
+    summary:
+      "Build the workflow yourself, starting from the definition of done.",
+  },
+  {
+    template: "software",
+    label: "Software engineering",
+    summary:
+      "Intake, Ready to implement, Implementing, Code review, Merged, Archived. Review asks for a diff and the tests that ran.",
+  },
+  {
+    template: "research",
+    label: "Research and synthesis",
+    summary:
+      "Question, Sources ready, Synthesizing, Peer review, Published, Archived. Review asks for sources and traceable claims.",
+  },
+  {
+    template: "writing",
+    label: "Content and writing",
+    summary:
+      "Brief, Draft ready, Drafting, Editorial review, Published, Archived. Review asks for the draft and a style check.",
+  },
+  {
+    template: "ops",
+    label: "Operations and triage",
+    summary:
+      "Intake, Runbook ready, Executing, Verification, Resolved, Archived. Verification asks for a change log and evidence.",
+  },
+];
+
 export function CreateBoardDialog({
   onClose,
   onCreate,
@@ -183,40 +231,22 @@ export function CreateBoardDialog({
         </label>
         <fieldset className="template-choice">
           <legend>Start from</legend>
-          <div className="template-option">
-            <input
-              id="board-template-default"
-              type="radio"
-              name="board-template"
-              value="default"
-              checked={template === "default"}
-              onChange={() => setTemplate("default")}
-            />
-            <label htmlFor="board-template-default">
-              <strong>Template</strong>
-              <span>
-                Six stages ready to run: Triage, Ready, Running, Review, Done,
-                Archived.
-              </span>
-            </label>
-          </div>
-          <div className="template-option">
-            <input
-              id="board-template-scratch"
-              type="radio"
-              name="board-template"
-              value="scratch"
-              checked={template === "scratch"}
-              onChange={() => setTemplate("scratch")}
-            />
-            <label htmlFor="board-template-scratch">
-              <strong>Scratch</strong>
-              <span>
-                Build the workflow yourself, starting from the definition of
-                done.
-              </span>
-            </label>
-          </div>
+          {BOARD_TEMPLATE_CHOICES.map((choice) => (
+            <div className="template-option" key={choice.template}>
+              <input
+                id={`board-template-${choice.template}`}
+                type="radio"
+                name="board-template"
+                value={choice.template}
+                checked={template === choice.template}
+                onChange={() => setTemplate(choice.template)}
+              />
+              <label htmlFor={`board-template-${choice.template}`}>
+                <strong>{choice.label}</strong>
+                <span>{choice.summary}</span>
+              </label>
+            </div>
+          ))}
         </fieldset>
         {template === "scratch" ? (
           <div className="template-preview" aria-label="What scratch creates">
