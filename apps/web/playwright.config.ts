@@ -9,6 +9,11 @@ import {
   prepareDataRootCommand,
   seedBoardName,
   seedNodeTitle,
+  standingBoardName,
+  standingCommand,
+  standingNodeTitle,
+  standingReplayNodeTitle,
+  standingResumeNodeTitle,
   webPort,
   webUrl,
 } from "./e2e/env";
@@ -72,6 +77,13 @@ export default defineConfig({
         E2E_SEED_NODE_TITLE: seedNodeTitle,
         E2E_SEED_DIALOG_BOARD_NAME: dialogBoardName,
         E2E_SEED_DIALOG_NODE_TITLE: dialogNodeTitle,
+        // The standing-approval fixture: the board, the three nodes its two
+        // specs drive, and the one command every ask on it is about.
+        E2E_SEED_STANDING_BOARD_NAME: standingBoardName,
+        E2E_SEED_STANDING_NODE_TITLE: standingNodeTitle,
+        E2E_SEED_STANDING_RESUME_NODE_TITLE: standingResumeNodeTitle,
+        E2E_SEED_STANDING_REPLAY_NODE_TITLE: standingReplayNodeTitle,
+        E2E_SEED_STANDING_COMMAND: standingCommand,
       },
     },
     {
