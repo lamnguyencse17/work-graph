@@ -10,6 +10,7 @@ import {
   interactionTypeSchema,
   nodeKindSchema,
   platformSchema,
+  retryabilitySchema,
   runCommandKindSchema,
   runCommandStateSchema,
   runRelationSchema,
@@ -321,6 +322,10 @@ export const runs = sqliteTable(
     check("runs_attempt_check", sql`${table.attempt} >= 1`),
     check("runs_status_check", sql`${table.status} in ${RUN_STATUSES_SQL}`),
     check(
+      "runs_retryability_check",
+      sqlIn(table.retryability, retryabilitySchema),
+    ),
+    check(
       "runs_created_at_check",
       sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
     ),
@@ -339,6 +344,32 @@ export const runs = sqliteTable(
     check(
       "runs_ended_at_check",
       sql`${table.endedAt} is null or ${table.endedAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    check(
+      "runs_heartbeat_at_check",
+      sql`${table.heartbeatAt} is null or ${table.heartbeatAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    // A run that ended before it started is a clock or a caller that cannot be
+    // trusted with either timestamp.
+    check(
+      "runs_time_order_check",
+      sql`${table.startedAt} is null or ${table.endedAt} is null or ${table.startedAt} <= ${table.endedAt}`,
+    ),
+    // A run never reviews itself, and a reviewer is exactly a run with a subject.
+    // The trigger beside these in 0025 fixes the identity columns; this fixes the
+    // relation between a run and the one it reads.
+    check(
+      "runs_reviewed_run_not_self_check",
+      sql`${table.reviewedRunId} is null or ${table.reviewedRunId} <> ${table.id}`,
+    ),
+    check(
+      "runs_review_relation_check",
+      sql`(${table.role} = 'reviewer') = (${table.reviewedRunId} is not null)`,
+    ),
+    check(
+      "runs_lineage_not_self_check",
+      sql`(${table.retryOfRunId} is null or ${table.retryOfRunId} <> ${table.id})
+        and (${table.continuationOfRunId} is null or ${table.continuationOfRunId} <> ${table.id})`,
     ),
   ],
 );
@@ -509,7 +540,12 @@ export const events = sqliteTable(
     // append-only trigger already refuses to delete it. A cascade here would turn every
     // node deletion into a constraint failure instead of a fact that happened.
     nodeId: text("node_id"),
-    runId: integer("run_id").references(() => runs.id, { onDelete: "cascade" }),
+    // `set null`, for the same reason: the run goes, the statement about it stays.
+    // This used to cascade, which meant deleting a card with runs aborted on its own
+    // audit trail.
+    runId: integer("run_id").references(() => runs.id, {
+      onDelete: "set null",
+    }),
     type: text("type").notNull(),
     actorType: text("actor_type").notNull(),
     actorId: text("actor_id").notNull(),
@@ -823,6 +859,41 @@ export const nodeQuestions = sqliteTable(
     uniqueIndex("node_questions_one_open_idx")
       .on(table.nodeId)
       .where(sql`${table.status} in ('queued', 'running')`),
+    check(
+      "node_questions_status_check",
+      sql`${table.status} in ('queued', 'running', 'answered', 'failed', 'cancelled')`,
+    ),
+    check("node_questions_body_check", sql`length(trim(${table.body})) > 0`),
+    check(
+      "node_questions_platform_check",
+      sql`${table.platform} is null or ${table.platform} in ('hermes', 'claude')`,
+    ),
+    check(
+      "node_questions_created_at_check",
+      sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    check(
+      "node_questions_answered_at_check",
+      sql`${table.answeredAt} is null or ${table.answeredAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    // The panel parses these back; a row that is not JSON is a row it cannot render.
+    check(
+      "node_questions_error_json_check",
+      sql`${table.errorJson} is null or json_valid(${table.errorJson})`,
+    ),
+    check(
+      "node_questions_usage_json_check",
+      sql`${table.usageJson} is null or json_valid(${table.usageJson})`,
+    ),
+    check(
+      "node_questions_attachments_json_check",
+      sql`${table.attachmentsJson} is null or json_valid(${table.attachmentsJson})`,
+    ),
+    // An answered question has an answer and no other state claims one.
+    check(
+      "node_questions_answer_state_check",
+      sql`(${table.status} = 'answered') = (${table.answer} is not null)`,
+    ),
   ],
 );
 
