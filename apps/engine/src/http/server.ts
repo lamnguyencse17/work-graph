@@ -40,6 +40,7 @@ import { registerSkillRoutes } from "./routes/skills";
 import {
   DEFAULT_BROWSER_CDP_URL,
   registerBrowserRoutes,
+  type BrowserSessionAllocator,
 } from "./routes/browser";
 import type { SkillEntry } from "../skills/catalog";
 import type { ProviderRegistry } from "../providers/registry";
@@ -91,6 +92,11 @@ export interface BuildServerOptions {
    * of the platform it names.
    */
   readonly providers?: ProviderRegistry;
+  /**
+   * Per-run browser endpoints. Absent means only the shared operator endpoint
+   * exists, which is what a server without adapters has.
+   */
+  readonly browserSessions?: BrowserSessionAllocator;
   /**
    * Answers side questions. Absent means the surface is off — a build without a
    * provider cannot answer one, and saying so beats a route that always fails.
@@ -475,6 +481,9 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
 
   registerSkillRoutes(app, { skills: options.skills ?? (() => []) });
   registerBrowserRoutes(app, {
+    ...(options.browserSessions === undefined
+      ? {}
+      : { sessions: options.browserSessions }),
     cdpUrl:
       options.browserCdpUrl === undefined
         ? DEFAULT_BROWSER_CDP_URL

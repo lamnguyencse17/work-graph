@@ -38,7 +38,10 @@ import {
   defaultSkillRoots,
   type SkillRoot,
 } from "./skills/catalog";
-import { DEFAULT_BROWSER_CDP_URL } from "./http/routes/browser";
+import {
+  BrowserSessionAllocator,
+  DEFAULT_BROWSER_CDP_URL,
+} from "./http/routes/browser";
 
 export const DEFAULT_ENGINE_HOST = "127.0.0.1";
 const DEFAULT_ENGINE_PORT = 4317;
@@ -431,6 +434,11 @@ export async function startEngineServer(
         config.browserCdpUrl === undefined
           ? DEFAULT_BROWSER_CDP_URL
           : config.browserCdpUrl,
+      // A browser-enabled run drives its own browser, on its own ephemeral port
+      // and profile, rather than sharing the operator's session.
+      browserSessions: new BrowserSessionAllocator(
+        resolve(dirname(config.databasePath), "browser-profiles"),
+      ),
     });
     // Composed once: each factory answers only for its own platform and returns
     // null otherwise, so a Claude node never gets a Hermes provider. Building them
@@ -461,6 +469,10 @@ export async function startEngineServer(
       versionsRoot: resolve(config.workspaceRoot, "..", "artifact-versions"),
       lockPath: resolve(dirname(config.databasePath), "engine.owner"),
       providerFactory,
+      // Each adapter's own ceiling, read from the registry: a saturated provider
+      // must not consume the engine's capacity and starve the others.
+      platformConcurrency: (platform) =>
+        providers.get(platform)?.descriptor.max_concurrency ?? 1,
       onError: (error) => {
         app?.log.error({ supervisor: error }, "Work graph supervisor error");
       },

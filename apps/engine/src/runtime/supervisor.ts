@@ -5,6 +5,7 @@ import { acquireOwnerLock, type OwnerLock } from "./owner-lock";
 import {
   type Event,
   type JsonRecord,
+  type Platform,
   type RetryPolicy,
   type Run,
   type WorkNode,
@@ -71,6 +72,12 @@ export interface RunSupervisorOptions {
   lockPath?: string;
   heartbeatMs?: number;
   maxConcurrency?: number;
+  /**
+   * One adapter's own concurrency ceiling. A provider saturated at its cap must
+   * not consume the engine's whole capacity, or its queue starves every other
+   * provider's runs; the composition root reads this from the registry.
+   */
+  platformConcurrency?: (platform: Platform) => number;
   cancelTimeoutMs?: number;
   commandPollMs?: number;
   commandLeaseMs?: number;
@@ -91,6 +98,11 @@ export interface RunSupervisorOptions {
 /** A claimed run, and the state this engine holds while it executes. */
 export interface ActiveRun {
   readonly runId: number;
+  /**
+   * The platform this run executes on. Counted against the adapter's own
+   * concurrency ceiling, which is a different budget from the engine's total.
+   */
+  readonly platform: Platform;
   readonly node: WorkNode;
   readonly policy: RetryPolicy;
   readonly controller: AbortController;
@@ -184,6 +196,7 @@ export class RunSupervisor {
   private readonly leaseMs: number;
   private readonly heartbeatMs: number;
   private readonly maxConcurrency: number;
+  private readonly platformConcurrency: ((platform: Platform) => number) | null;
   private readonly cancelTimeoutMs: number;
   private readonly commandPollMs: number;
   private readonly commandLeaseMs: number;
@@ -295,6 +308,7 @@ export class RunSupervisor {
       options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY,
       "maxConcurrency",
     );
+    this.platformConcurrency = options.platformConcurrency ?? null;
     this.cancelTimeoutMs = positiveInteger(
       options.cancelTimeoutMs ?? DEFAULT_CANCEL_TIMEOUT_MS,
       "cancelTimeoutMs",
@@ -553,7 +567,9 @@ export class RunSupervisor {
         let progressed = false;
         let candidates: Run[];
         try {
-          candidates = this.queue.listQueued(capacity);
+          candidates = this.queue.listQueued(capacity, {
+            excludePlatforms: this.saturatedPlatforms(),
+          });
         } catch (error) {
           this.reportError("queue_scan", error);
           await defaultSleep(IDLE_SCAN_MS);
@@ -561,6 +577,7 @@ export class RunSupervisor {
         }
         for (const candidate of candidates) {
           if (this.stopping) break;
+          if (this.platformIsSaturated(candidate.platform)) continue;
           try {
             const prepared = prepareQueued(this.context, candidate);
             const now = this.clock();
@@ -575,6 +592,7 @@ export class RunSupervisor {
             if (run === null || run.lease_owner !== this.owner) continue;
             const item: ActiveRun = {
               runId: run.id,
+              platform: run.platform,
               node: prepared.node,
               policy: prepared.policy,
               controller: new AbortController(),
@@ -623,6 +641,52 @@ export class RunSupervisor {
       }
       await this.waitForWork();
     }
+  }
+
+  /**
+   * The platforms whose own ceiling is already reached.
+   *
+   * The engine's capacity is shared, but a provider's is not: a queue holding
+   * four runs of one saturated adapter and one run of another must start the
+   * second adapter's run instead of leaving the slot empty or filling it with a
+   * fifth run of the first.
+   */
+  private saturatedPlatforms(): Platform[] {
+    if (this.platformConcurrency === null) return [];
+    const activeByPlatform = new Map<Platform, number>();
+    for (const item of this.active.values()) {
+      activeByPlatform.set(
+        item.platform,
+        (activeByPlatform.get(item.platform) ?? 0) + 1,
+      );
+    }
+    const saturated: Platform[] = [];
+    for (const [platform, count] of activeByPlatform) {
+      if (count >= this.platformCeiling(platform)) saturated.push(platform);
+    }
+    return saturated;
+  }
+
+  private platformCeiling(platform: Platform): number {
+    const ceiling = this.platformConcurrency;
+    if (ceiling === null) return this.maxConcurrency;
+    return Math.min(ceiling(platform), this.maxConcurrency);
+  }
+
+  /**
+   * Whether this platform has no room left right now.
+   *
+   * The check runs per candidate, not only before the batch is read: two runs of
+   * one provider can both be in a batch selected while the provider was idle, and
+   * launching both would exceed its ceiling before the next scan observes it.
+   */
+  private platformIsSaturated(platform: Platform): boolean {
+    if (this.platformConcurrency === null) return false;
+    let active = 0;
+    for (const item of this.active.values()) {
+      if (item.platform === platform) active += 1;
+    }
+    return active >= this.platformCeiling(platform);
   }
 
   private reportError(operation: string, error: unknown, runId?: number): void {
