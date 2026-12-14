@@ -820,6 +820,138 @@ describe("RunSupervisor", () => {
     });
   });
 
+  it("advances a finished card into a conditional lane the run satisfied", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    // The lane asks nothing of a person; it asks for evidence, and this run has it.
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      // A condition that is not asking for anyone: the run's evidence is what
+      // the lane required, so there is nothing left for a person to add.
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: true,
+      },
+      required_checks: ["pnpm test"],
+    });
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "passed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    // The condition is the approval: a person's drag would have added nothing.
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("ready");
+    expect(eventTypes(queued.id)).toContain("node.transition_accepted");
+    expect(graph.getNode(NODE_ID)?.metadata?.advance_pending).toBeUndefined();
+  });
+
+  it("parks a finished card in a conditional lane whose check did not pass", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      // A condition that is not asking for anyone: the run's evidence is what
+      // the lane required, so there is nothing left for a person to add.
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: true,
+      },
+      required_checks: ["pnpm test"],
+    });
+    // A failing check is not evidence the lane's condition was met, and a
+    // skipped one would not be either: only a pass advances the card.
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "failed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(eventTypes(queued.id)).not.toContain("node.transition_accepted");
+    expect(graph.getNode(NODE_ID)?.metadata).toMatchObject({
+      advance_pending: { run_id: queued.id, to_state: "ready" },
+    });
+  });
+
+  it("parks a conditional lane whose condition is asking for a person", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    // Every required check passed, but the lane's condition is the fact that a
+    // review decision exists — and none was recorded, so the met condition is
+    // the one that asks for a person. Requirements alone must not open the lane.
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: false,
+      },
+      required_checks: ["pnpm test"],
+    });
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "passed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(eventTypes(queued.id)).not.toContain("node.transition_accepted");
+  });
+
   it("carries a follow-up into Running and puts it back where it started", async () => {
     // A card in Decision is work in progress while its follow-up executes: the
     // lane says where the card stands, and Running is where a live run stands.
