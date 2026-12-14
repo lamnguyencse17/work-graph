@@ -1,9 +1,13 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runStatusSchema, nodeKindSchema } from "@work-graph/contracts";
+import {
+  nodeKindSchema,
+  platformSchema,
+  runStatusSchema,
+} from "@work-graph/contracts";
 import { sqlIn, sqlList } from "../src/db/sql-enum";
 import {
   closeDatabase,
@@ -13,6 +17,16 @@ import {
 
 const createdAt = "2026-11-29T00:00:00.000Z";
 const directories: string[] = [];
+
+/** The same stage row `insertStageNode` writes, for a handler-less connection. */
+function insertStageNodeRaw(handle: Database.Database): void {
+  handle
+    .prepare(
+      `insert into nodes (id, board_id, kind, title, body, workflow_state, "order", stage_json, retry_policy_json, created_at, updated_at)
+       values (?, ?, 'stage', ?, '', ?, ?, ?, '{}', ?, ?)`,
+    )
+    .run("s_01", "b1", "Ready", "ready", 0, STAGE_JSON, createdAt, createdAt);
+}
 
 function databasePath(): string {
   const directory = mkdtempSync(join(tmpdir(), "work-graph-db-"));
@@ -758,6 +772,161 @@ describe("SQLite database", () => {
     }
   });
 
+  it("keeps every row verbatim across the openai platform migration", () => {
+    // The migration widens `runs.platform`'s CHECK by rebuilding the table, which
+    // is the one migration shape that can lose data silently. This applies the
+    // history up to the rebuild, writes a run, applies the rebuild, and reads the
+    // row back: the rebuild must copy it whole, keep its indexes, and then accept
+    // the new value while still refusing an unknown one.
+    const migrationsDir = join(__dirname, "..", "migrations");
+    const files = readdirSync(migrationsDir)
+      .filter((file) => /^\d{4}_.*\.sql$/.test(file))
+      .sort();
+    const rebuild = files.find((file) => file.startsWith("0025"));
+    expect(rebuild).toBeDefined();
+    const rebuildAt = rebuild ?? "";
+
+    const path = databasePath();
+    const handle = new Database(path);
+    try {
+      handle.pragma("foreign_keys = ON");
+      for (const file of files) {
+        // Everything before the rebuild, then the rebuild and whatever follows
+        // it, in journal order. A later migration installs triggers on `runs`,
+        // and a rebuild renames the table underneath them.
+        if (file >= rebuildAt) continue;
+        handle.exec(readFileSync(join(migrationsDir, file), "utf8"));
+      }
+      handle
+        .prepare(
+          "insert into boards (id, name, goal, created_at, updated_at) values (?, ?, ?, ?, ?)",
+        )
+        .run("b1", "B", "g", createdAt, createdAt);
+      handle
+        .prepare(
+          "insert into provider_profiles (id, platform, name, models_json, role_defaults_json, tool_permissions_json, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "p1",
+          "hermes",
+          "P",
+          '[{"id":"m"}]',
+          "{}",
+          "{}",
+          createdAt,
+          createdAt,
+        );
+      insertStageNodeRaw(handle);
+      handle
+        .prepare(
+          `insert into runs (node_id, platform, model, executor_profile_id, policy_version, role, attempt, status, retryability, created_at, updated_at, provider_name, usage_json)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "s_01",
+          "claude",
+          "m",
+          "p1",
+          1,
+          "worker",
+          1,
+          "completed",
+          "not_applicable",
+          createdAt,
+          createdAt,
+          "claude",
+          '{"input_tokens":1}',
+        );
+
+      handle.exec(readFileSync(join(migrationsDir, rebuild as string), "utf8"));
+
+      expect(
+        handle
+          .prepare(
+            "select platform, model, status, provider_name, usage_json from runs",
+          )
+          .all(),
+      ).toEqual([
+        {
+          platform: "claude",
+          model: "m",
+          status: "completed",
+          provider_name: "claude",
+          usage_json: '{"input_tokens":1}',
+        },
+      ]);
+      expect(handle.pragma("foreign_key_check")).toEqual([]);
+      expect(
+        handle
+          .prepare(
+            "select name from sqlite_master where type='index' and tbl_name='runs'",
+          )
+          .all()
+          .map((row) => (row as { name: string }).name)
+          .sort(),
+      ).toEqual([
+        "runs_node_created_idx",
+        "runs_one_live_per_node",
+        "runs_status_lease_idx",
+      ]);
+
+      handle
+        .prepare(
+          "insert into provider_profiles (id, platform, name, models_json, role_defaults_json, tool_permissions_json, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "p2",
+          "openai",
+          "O",
+          '[{"id":"m"}]',
+          "{}",
+          "{}",
+          createdAt,
+          createdAt,
+        );
+      handle
+        .prepare(
+          `insert into runs (node_id, platform, model, executor_profile_id, policy_version, role, attempt, status, retryability, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "s_01",
+          "openai",
+          "m",
+          "p2",
+          1,
+          "worker",
+          2,
+          "completed",
+          "not_applicable",
+          createdAt,
+          createdAt,
+        );
+      expect(() =>
+        handle
+          .prepare(
+            `insert into runs (node_id, platform, model, executor_profile_id, policy_version, role, attempt, status, retryability, created_at, updated_at)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            "s_01",
+            "cursor",
+            "m",
+            "p2",
+            1,
+            "worker",
+            3,
+            "completed",
+            "not_applicable",
+            createdAt,
+            createdAt,
+          ),
+      ).toThrow(/runs_platform_check/);
+    } finally {
+      handle.close();
+    }
+  });
+
   it("applies migrations only once", () => {
     const path = databasePath();
     const first = openDatabase(path);
@@ -769,7 +938,7 @@ describe("SQLite database", () => {
         second.sqlite
           .prepare("select count(*) as count from __drizzle_migrations")
           .get(),
-      ).toEqual({ count: 26 });
+      ).toEqual({ count: 27 });
     } finally {
       closeDatabase(second);
     }
@@ -791,6 +960,12 @@ describe("the enum lists the database enforces", () => {
         .get() as { sql: string } | undefined;
       for (const status of runStatusSchema.options) {
         expect(ddl?.sql).toContain(`'${status}'`);
+      }
+      // `platform` is the other durable enum: a value the contract learns has to
+      // be insertable here, or a run on it dies at the insert with a constraint
+      // error naming the column.
+      for (const platform of platformSchema.options) {
+        expect(ddl?.sql).toContain(`'${platform}'`);
       }
       const nodes = handle.sqlite
         .prepare("select sql from sqlite_master where name = 'nodes'")

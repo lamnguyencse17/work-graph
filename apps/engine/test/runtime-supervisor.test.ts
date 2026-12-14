@@ -299,6 +299,26 @@ class CapacityProbeProvider implements RunProvider {
   }
 }
 
+/** Holds every turn open, recording which platform it was asked to run. */
+class PlatformGateProvider implements RunProvider {
+  readonly platforms: string[] = [];
+
+  async *execute(input: ProviderInput): AsyncIterable<RunProviderOutput> {
+    this.platforms.push(input.run.platform);
+    yield {
+      type: "progress",
+      payload: { step: 1, total: 1, message: "Provider entered." },
+    };
+    await new Promise<void>((resolve) => {
+      if (input.signal.aborted) {
+        resolve();
+        return;
+      }
+      input.signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+  }
+}
+
 class HangingProvider implements RunProvider {
   readonly entered = deferred();
 
@@ -1649,6 +1669,34 @@ describe("RunSupervisor", () => {
     clock.advance(10);
     await expect(cancellation).resolves.toBe(true);
     expect(runs.getRun(queued.id)?.status).toBe("cancelled");
+    await supervisor.stop();
+  });
+
+  it("does not let a saturated provider starve another provider's queued run", async () => {
+    // Two cards for the saturated provider were queued first, so age alone would
+    // fill both engine slots with work that cannot start.
+    insertNode("n_hermes_first");
+    insertNode("n_hermes_second");
+    insertNode("n_claude");
+    createRun("n_hermes_first");
+    createRun("n_hermes_second");
+    const other = runs.createRun({
+      ...runInput("n_claude"),
+      platform: "claude",
+    });
+    appendQueuedSnapshot(other.id, DEFAULT_POLICY);
+
+    const provider = new PlatformGateProvider();
+    const supervisor = makeSupervisor(provider, {
+      maxConcurrency: 2,
+      platformConcurrency: (platform) => (platform === "hermes" ? 1 : 1),
+    });
+    await supervisor.start();
+    await waitFor(() => provider.platforms.length >= 2);
+
+    // One Hermes run and one Claude run, not two Hermes runs.
+    expect([...provider.platforms].sort()).toEqual(["claude", "hermes"]);
+    expect(runs.getRun(other.id)?.status).not.toBe("queued");
     await supervisor.stop();
   });
 

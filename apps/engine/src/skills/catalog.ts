@@ -9,7 +9,8 @@ import { join } from "node:path";
  * planted link or a huge document cannot turn this into a filesystem walk.
  */
 
-export type SkillSource = "hermes" | "claude";
+export type SkillSource =
+  "hermes" | "claude" | "agents" | "codex" | "gemini" | "project";
 
 export interface SkillEntry {
   readonly name: string;
@@ -22,12 +23,31 @@ export interface SkillRoot {
   readonly path: string;
 }
 
-/** Where each adapter keeps its skills. Read-only; nothing here writes. */
-export function defaultSkillRoots(home: string = homedir()): SkillRoot[] {
-  return [
+/**
+ * Where the skills on this machine live. Read-only; nothing here writes.
+ *
+ * The first two roots are the adapters' own. The rest are the shared conventions
+ * a person's tooling already writes: `~/.agents/skills` is the vendor-neutral
+ * location, and Codex and Gemini each keep their own tree. A project may also
+ * carry skills beside its code in `.skills/`, which is why the project root is a
+ * parameter rather than a guess: a crawl from the wrong directory silently
+ * offers a different set.
+ */
+export function defaultSkillRoots(
+  home: string = homedir(),
+  projectRoot?: string,
+): SkillRoot[] {
+  const roots: SkillRoot[] = [
     { source: "hermes", path: join(home, ".hermes", "skills") },
     { source: "claude", path: join(home, ".claude", "skills") },
+    { source: "agents", path: join(home, ".agents", "skills") },
+    { source: "codex", path: join(home, ".codex", "skills") },
+    { source: "gemini", path: join(home, ".gemini", "skills") },
   ];
+  if (projectRoot !== undefined && projectRoot.trim() !== "") {
+    roots.push({ source: "project", path: join(projectRoot, ".skills") });
+  }
+  return roots;
 }
 
 const SKILL_FILE = "SKILL.md";

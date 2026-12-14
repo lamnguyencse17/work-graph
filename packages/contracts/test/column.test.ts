@@ -232,10 +232,10 @@ describe("columnSchema", () => {
     expect(columnSchema.safeParse(payload).success).toBe(false);
   });
 
-  it("rejects an executor override with an unsupported platform", () => {
+  it("rejects an executor override on a platform no adapter declares", () => {
     const payload = validColumn();
     payload.policy = policyWith({
-      executor_override: { platform: "openai", model: null },
+      executor_override: { platform: "cursor", model: null },
     });
 
     expect(columnSchema.safeParse(payload).success).toBe(false);

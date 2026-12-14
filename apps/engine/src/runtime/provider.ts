@@ -26,6 +26,8 @@ export const providerTransportSchema = z.enum([
   "bidirectional_stream_json",
   "acp",
   "sdk",
+  /** One HTTP request and one answer; no child process, no stream. */
+  "http_completions",
 ]);
 
 export const providerCapabilityManifestSchema = z

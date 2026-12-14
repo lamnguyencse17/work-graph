@@ -62,7 +62,7 @@ export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 /**
  * Execution platforms supported by the work graph.
  */
-export const platformSchema = z.enum(["hermes", "claude"]);
+export const platformSchema = z.enum(["hermes", "claude", "openai"]);
 export type Platform = z.infer<typeof platformSchema>;
 
 /**

@@ -99,22 +99,6 @@ export const providerRoleEffortsSchema = z
   .strict();
 export type ProviderRoleEfforts = z.infer<typeof providerRoleEffortsSchema>;
 
-/**
- * The levels each platform documents today, in one place.
- *
- * The engine refuses a level its adapter cannot pass and the form offers these
- * until `GET /api/platforms` answers with what the CLI actually advertises, so a
- * level added here reaches both without a second edit — the drift this table
- * exists to end was four copies of the same list.
- */
-export const PROVIDER_EFFORT_LEVELS: Record<
-  z.infer<typeof platformSchema>,
-  readonly ProviderEffort[]
-> = {
-  hermes: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
-  claude: ["low", "medium", "high", "xhigh", "max"],
-};
-
 export const providerCapabilitiesSchema = z.record(z.string(), z.boolean());
 export type ProviderCapabilities = z.infer<typeof providerCapabilitiesSchema>;
 

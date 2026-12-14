@@ -35,7 +35,7 @@ describe("contracts index", () => {
   });
 
   it("exports concrete inferred types for every contract", () => {
-    expectTypeOf<Platform>().toEqualTypeOf<"hermes" | "claude">();
+    expectTypeOf<Platform>().toEqualTypeOf<"hermes" | "claude" | "openai">();
     expectTypeOf<WorkNode["id"]>().toEqualTypeOf<NodeId>();
     expectTypeOf<Edge["type"]>().toEqualTypeOf<
       "blocks" | "decomposes" | "informs" | "follows" | "relates"

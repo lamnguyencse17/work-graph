@@ -52,8 +52,12 @@ describe("platformSchema", () => {
     expect(platformSchema.parse("claude")).toBe("claude");
   });
 
-  it("rejects an unsupported platform", () => {
-    expect(platformSchema.safeParse("openai").success).toBe(false);
+  it("accepts an OpenAI-compatible endpoint", () => {
+    expect(platformSchema.parse("openai")).toBe("openai");
+  });
+
+  it("rejects a platform no adapter declares", () => {
+    expect(platformSchema.safeParse("cursor").success).toBe(false);
   });
 });
 

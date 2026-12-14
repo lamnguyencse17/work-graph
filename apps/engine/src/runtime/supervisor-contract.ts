@@ -1,4 +1,5 @@
 import type {
+  Platform,
   Event,
   JsonRecord,
   RetryPolicy,
@@ -52,6 +53,12 @@ export interface RunSupervisorOptions {
   lockPath?: string;
   heartbeatMs?: number;
   maxConcurrency?: number;
+  /**
+   * One adapter's own concurrency ceiling. A provider saturated at its cap must
+   * not consume the engine's whole capacity, or its queue starves every other
+   * provider's runs; the composition root reads this from the registry.
+   */
+  platformConcurrency?: (platform: Platform) => number;
   cancelTimeoutMs?: number;
   commandPollMs?: number;
   commandLeaseMs?: number;
@@ -80,6 +87,8 @@ export interface RunSupervisorOptions {
 /** A claimed run, and the state this engine holds while it executes. */
 export interface ActiveRun {
   readonly runId: number;
+  /** The adapter running this run; the concurrency ceiling is per adapter. */
+  readonly platform: Platform;
   readonly node: WorkNode;
   readonly policy: RetryPolicy;
   readonly controller: AbortController;

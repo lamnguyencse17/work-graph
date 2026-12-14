@@ -34,7 +34,17 @@ import { jsonRecordSchema } from "./json";
  * both the engine's seeder and the web form choose from it, and a third value
  * added in one place used to be a runtime refusal in the other.
  */
-export const boardTemplateSchema = z.enum(["default", "scratch"]);
+export const boardTemplateSchema = z.enum([
+  "default",
+  "scratch",
+  // Domain boards: the same workflow machine with that domain's stages,
+  // guides, required artifacts and required checks. A non-coding board carries
+  // no software-engineering check, which is the point of a separate template.
+  "software",
+  "research",
+  "writing",
+  "ops",
+]);
 export type BoardTemplate = z.infer<typeof boardTemplateSchema>;
 
 /**
@@ -369,7 +379,7 @@ export type BoardGraph = z.infer<typeof boardGraphResponseSchema>;
 export const skillSummarySchema = z.object({
   name: z.string().min(1),
   description: z.string(),
-  source: z.enum(["hermes", "claude"]),
+  source: z.enum(["hermes", "claude", "agents", "codex", "gemini", "project"]),
 });
 export type SkillSummary = z.infer<typeof skillSummarySchema>;
 

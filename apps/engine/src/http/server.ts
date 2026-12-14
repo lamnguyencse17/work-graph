@@ -40,8 +40,10 @@ import { registerSkillRoutes } from "./routes/skills";
 import {
   DEFAULT_BROWSER_CDP_URL,
   registerBrowserRoutes,
+  type BrowserSessionAllocator,
 } from "./routes/browser";
 import type { SkillEntry } from "../skills/catalog";
+import type { ProviderRegistry } from "../providers/registry";
 import { registerArtifactRoutes } from "./routes/artifacts";
 import { registerCommentRoutes } from "./routes/comments";
 import { registerApprovalRuleRoutes } from "./routes/approval-rules";
@@ -87,6 +89,17 @@ export interface BuildServerOptions {
    * where to look. A disabled platform is absent, never an empty entry.
    */
   readonly platforms?: PlatformDetectionOptions;
+  /**
+   * The adapters this process runs. `GET /api/platforms` probes these and
+   * nothing else, and a profile's effort level is checked against the descriptor
+   * of the platform it names.
+   */
+  readonly providers?: ProviderRegistry;
+  /**
+   * Per-run browser endpoints. Absent means only the shared operator endpoint
+   * exists, which is what a server without adapters has.
+   */
+  readonly browserSessions?: BrowserSessionAllocator;
   /**
    * Answers side questions. Absent means the surface is off — a build without a
    * provider cannot answer one, and saying so beats a route that always fails.
@@ -503,10 +516,16 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     database,
     platforms: options.platforms,
     clock,
+    ...(options.providers === undefined
+      ? {}
+      : { providers: options.providers }),
   });
 
   registerSkillRoutes(app, { skills: options.skills ?? (() => []) });
   registerBrowserRoutes(app, {
+    ...(options.browserSessions === undefined
+      ? {}
+      : { sessions: options.browserSessions }),
     cdpUrl:
       options.browserCdpUrl === undefined
         ? DEFAULT_BROWSER_CDP_URL

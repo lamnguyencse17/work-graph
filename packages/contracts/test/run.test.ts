@@ -322,7 +322,7 @@ describe("runSchema", () => {
     expectIssue(
       payload,
       ["platform"],
-      'Invalid option: expected one of "hermes"|"claude"',
+      'Invalid option: expected one of "hermes"|"claude"|"openai"',
     );
   });
 

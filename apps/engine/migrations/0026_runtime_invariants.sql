@@ -47,7 +47,7 @@ CREATE TABLE `__new_runs` (
 	`origin_state` text,
 	FOREIGN KEY (`node_id`) REFERENCES `nodes`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`executor_profile_id`) REFERENCES `provider_profiles`(`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "runs_platform_check" CHECK("__new_runs"."platform" in ('hermes', 'claude')),
+	CONSTRAINT "runs_platform_check" CHECK("__new_runs"."platform" in ('hermes', 'claude', 'openai')),
 	CONSTRAINT "runs_role_check" CHECK("__new_runs"."role" in ('worker', 'orchestrator', 'reviewer')),
 	CONSTRAINT "runs_attempt_check" CHECK("__new_runs"."attempt" >= 1),
 	CONSTRAINT "runs_status_check" CHECK("__new_runs"."status" in ('queued', 'starting', 'running', 'paused', 'waiting_input', 'waiting_approval', 'review', 'completing', 'completed', 'failed', 'cancelled', 'reclaimed')),
