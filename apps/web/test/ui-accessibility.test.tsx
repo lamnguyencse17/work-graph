@@ -289,20 +289,52 @@ describe("node workspace editing", () => {
     expect(criteria).toHaveValue(raw);
   });
 
-  it("uses native toggle buttons for workspace views", () => {
+  it("exposes the workspace views as a tablist with one tab in the tab order", () => {
     render(<NodeWorkspace node={node} />);
-    const overview = screen.getByRole("button", { name: "Overview" });
+    const strip = screen.getByRole("tablist", { name: "Node workspace views" });
+    const overview = screen.getByRole("tab", { name: "Overview" });
     // The tab names the relation it shows: dependency edges live on the node,
     // not on the canvas, so the tab says Dependencies.
-    const dependencies = screen.getByRole("button", { name: "Dependencies" });
+    const dependencies = screen.getByRole("tab", { name: "Dependencies" });
 
-    expect(overview).toHaveAttribute("aria-pressed", "true");
-    expect(dependencies).toHaveAttribute("aria-pressed", "false");
+    expect(strip).toBeInTheDocument();
+    expect(overview).toHaveAttribute("aria-selected", "true");
+    expect(overview).toHaveAttribute("tabindex", "0");
+    expect(dependencies).toHaveAttribute("aria-selected", "false");
+    expect(dependencies).toHaveAttribute("tabindex", "-1");
+    expect(overview).toHaveAttribute(
+      "aria-controls",
+      screen.getByRole("tabpanel").id,
+    );
+
     fireEvent.click(dependencies);
-    expect(dependencies).toHaveAttribute("aria-pressed", "true");
-    expect(overview).toHaveAttribute("aria-pressed", "false");
+    expect(dependencies).toHaveAttribute("aria-selected", "true");
+    expect(overview).toHaveAttribute("aria-selected", "false");
     expect(screen.getByLabelText("Target node")).toBeVisible();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  it("walks the tabs with the arrow keys, wrapping at both ends", () => {
+    render(<NodeWorkspace node={node} />);
+    const overview = screen.getByRole("tab", { name: "Overview" });
+
+    overview.focus();
+    fireEvent.keyDown(overview, { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: "Dependencies" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Dependencies" }), {
+      key: "ArrowRight",
+    });
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Overview" }), {
+      key: "End",
+    });
+    expect(screen.getByRole("tab", { name: "Dependencies" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Dependencies" }), {
+      key: "Home",
+    });
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
   });
 });
 

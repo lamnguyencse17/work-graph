@@ -509,12 +509,12 @@ describe("NodeWorkspace", () => {
     boardValue.graph.edges = [];
     render(<NodeWorkspace node={work} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Dependencies" }));
     expect(screen.getByText("No dependencies yet.")).toBeInTheDocument();
 
     // The thread is its own tab: the dependency form underneath it would read as
     // part of the thread, which is how a fall-through branch hides.
-    fireEvent.click(screen.getByRole("button", { name: "Thread" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Thread" }));
     expect(screen.queryByText("No dependencies yet.")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Ask for a change")).toBeInTheDocument();
   });
@@ -524,15 +524,15 @@ describe("NodeWorkspace", () => {
     boardValue.graph.edges = [];
     render(<NodeWorkspace node={work} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Thread" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Thread" }));
     fireEvent.change(screen.getByLabelText("Ask for a change"), {
       target: { value: "Also file the Jira key in the title." },
     });
 
     // Looking at another tab unmounts the thread; what was typed is the person's
     // work, not the panel's, so it has to still be there when they come back.
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
-    fireEvent.click(screen.getByRole("button", { name: "Thread" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Thread" }));
 
     expect(screen.getByLabelText("Ask for a change")).toHaveValue(
       "Also file the Jira key in the title.",
@@ -544,7 +544,7 @@ describe("NodeWorkspace", () => {
     boardValue.graph.edges = [];
     render(<NodeWorkspace node={work} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Artifacts" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Artifacts" }));
     // The files tab is its own surface: the answers the Output tab shows would
     // stand between a reader and the file they opened.
     expect(screen.queryByText("Nothing has run yet")).not.toBeInTheDocument();
@@ -556,7 +556,7 @@ describe("NodeWorkspace", () => {
     boardValue.graph.edges = [];
     render(<NodeWorkspace node={work} />);
 
-    const artifacts = screen.getByRole("button", { name: "Artifacts" });
+    const artifacts = screen.getByRole("tab", { name: "Artifacts" });
     fireEvent.click(artifacts);
     fireEvent.click(await screen.findByRole("button", { name: /REVIEW\.txt/ }));
     await screen.findByText("Decision: changes requested.");
@@ -565,14 +565,14 @@ describe("NodeWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add to request" }));
 
     // Quoting is reading: the file stays open and the request is written later.
-    expect(artifacts).toHaveAttribute("aria-pressed", "true");
+    expect(artifacts).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByText(
         "Added to your request. It is waiting in the Thread tab.",
       ),
     ).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Thread" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Thread" }));
     expect(
       (screen.getByLabelText("Ask for a change") as HTMLTextAreaElement).value,
     ).toContain("> file: /ws/artifacts/REVIEW.txt");
@@ -597,10 +597,10 @@ describe("NodeWorkspace", () => {
     expect(
       screen.queryByRole("button", { name: "Connections" }),
     ).not.toBeInTheDocument();
-    const tab = screen.getByRole("button", { name: "Dependencies" });
+    const tab = screen.getByRole("tab", { name: "Dependencies" });
     fireEvent.click(tab);
 
-    expect(tab).toHaveAttribute("aria-pressed", "true");
+    expect(tab).toHaveAttribute("aria-selected", "true");
     // Counting reads direction, not a claim about all seven edge types: only
     // `blocks` blocks, so the headings say which end of the edge these are.
     expect(
@@ -642,7 +642,7 @@ describe("NodeWorkspace", () => {
 
   it("says nothing about dependencies when the node has no edges", () => {
     const { container } = render(<NodeWorkspace node={work} />);
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Dependencies" }));
 
     // No count line and no group headings: the surface stays quiet rather than
     // claiming "0 outgoing · 0 incoming". Scoped to the header and titles so the
@@ -657,7 +657,7 @@ describe("NodeWorkspace", () => {
 
   it("offers every edge type in the picker", () => {
     render(<NodeWorkspace node={work} />);
-    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Dependencies" }));
 
     // The picker reads its options from the same table that gives each type its
     // phrase, so a type cannot be listable in one place and missing here.

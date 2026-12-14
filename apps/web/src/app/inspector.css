@@ -119,10 +119,22 @@
   color: var(--ink);
 }
 
-.inspector-tabs button[aria-pressed="true"] {
+.inspector-tabs button[aria-selected="true"] {
   background: rgb(86 69 212 / 10%);
   color: var(--primary);
   font-weight: 650;
+}
+
+/* A count on a tab is a number to glance at, not a word to read: it sits after the
+   label in the lighter weight the label already has. */
+.tab-count {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--slate);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .inspector-body {
