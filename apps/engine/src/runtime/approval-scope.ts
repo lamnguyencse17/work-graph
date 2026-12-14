@@ -88,6 +88,23 @@ export function patternRefusal(pattern: string): string | null {
   return null;
 }
 
+/**
+ * The command an approval ask is about, or null when it is not about one.
+ *
+ * An approval for a file write, a URL fetch, or a tool with no argument named
+ * `command` cannot be covered by a prefix rule: the rule says "this command and
+ * nothing wider", and an ask with no command has nothing to hold it to. Null
+ * here is therefore a refusal to match, not a gap.
+ */
+export function commandFromAskContext(
+  context: Record<string, unknown>,
+): string | null {
+  const command = context.command;
+  if (typeof command !== "string") return null;
+  const trimmed = command.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
 /** Whether a command is one no rule may stand in for. */
 export function isDestructive(command: string): boolean {
   const value = normalized(command).toLowerCase();

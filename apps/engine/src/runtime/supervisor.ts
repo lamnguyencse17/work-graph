@@ -37,6 +37,11 @@ import type { DatabaseHandle } from "../db/client";
 import type { EventBroker } from "../events";
 import { registerRunArtifacts } from "./artifacts";
 import {
+  ApprovalRulesRepository,
+  STANDING_APPROVAL_ACTOR,
+} from "./approval-rules";
+import { autoApproval, commandFromAskContext } from "./approval-scope";
+import {
   parseHumanAction,
   stripHumanMarker,
   type HumanActionRequired,
@@ -1478,6 +1483,48 @@ export class RunSupervisor {
     return run.lease_expires_at > this.clock();
   }
 
+  /**
+   * Answers an approval the board has already granted, on the person's behalf.
+   *
+   * The rule is a standing permission, so the answer is recorded as one: the
+   * note names the pattern that covered the command, which is what a reader of
+   * the run's history needs to tell an automatic approval from a click. An ask
+   * with no command, or a command no rule covers, is left waiting — silence, not
+   * a refusal, because only a person can refuse.
+   */
+  private submitStandingApproval(
+    run: Run,
+    request: ProviderInteractionPayload,
+    interactionId: string,
+  ): void {
+    if (request.type !== "approval") return;
+    const command = commandFromAskContext(request.request.context);
+    if (command === null) return;
+
+    const node = this.requireNode(run.node_id);
+    const patterns = new ApprovalRulesRepository(this.database).livePatterns(
+      node.board_id,
+    );
+    const decision = autoApproval(patterns, command);
+    if (!decision.approved) return;
+
+    this.durableCommands.submit(run.id, {
+      kind: "answer",
+      // The interaction id is the ask's identity, so a replayed provider record
+      // cannot approve the same dialog twice.
+      idempotency_key: `standing_approval_${interactionId}`,
+      payload: {
+        interaction_id: interactionId,
+        response: {
+          approved: true,
+          answer: null,
+          note: `Approved automatically by this board's standing rule: ${decision.pattern}`,
+          responded_by: STANDING_APPROVAL_ACTOR,
+        },
+      },
+    });
+  }
+
   private answerRefusal(
     command: Extract<RunCommand, { kind: "answer" }>,
   ): RunCommandFailureCode | null {
@@ -1630,6 +1677,10 @@ export class RunSupervisor {
         status:
           request.type === "approval" ? "waiting_approval" : "waiting_input",
       });
+      // A board's standing approval answers for the person. It is submitted in
+      // the same transaction as the wait, so the run cannot sit blocked behind a
+      // permission the board already granted.
+      this.submitStandingApproval(current, request, interactionId);
       return appended;
     });
     // Published only once the transaction committed, like every other event

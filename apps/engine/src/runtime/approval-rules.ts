@@ -5,6 +5,13 @@ import { approvalRules } from "../db/schema";
 import type { DatabaseHandle } from "../db/client";
 import { patternRefusal } from "./approval-scope";
 
+/**
+ * Who an answer is recorded as coming from when a standing rule gave it. Named
+ * rather than "engine" so a reader of a run's history can tell an automatic
+ * approval from the engine settling something on its own.
+ */
+export const STANDING_APPROVAL_ACTOR = "board_standing_rule";
+
 /** A stored standing approval, as it is read back. */
 export interface ApprovalRule {
   readonly id: string;
