@@ -98,7 +98,7 @@ export function enterRunning(
   try {
     if (run.origin_state === null || node.stage_node_id === null) return;
     if (node.workflow_state === RUNNING_STATE) return;
-    const current = host.graph.getColumn(node.stage_node_id);
+    const current = host.graph.getStageColumn(node.stage_node_id);
     if (
       current === null ||
       !isTransitionAllowed(current, node.workflow_state, RUNNING_STATE)
@@ -106,7 +106,7 @@ export function enterRunning(
       return;
     }
     const target = host.graph
-      .listColumns(node.board_id)
+      .listStageColumns(node.board_id)
       .find((column) => column.workflow_state === RUNNING_STATE);
     if (target === undefined || target.id === current.id) return;
     // Starting work is not finishing it: a conditional lane's conditions are
@@ -167,7 +167,7 @@ export function returnToOrigin(
     // is in now is read from the graph rather than from the claim-time node.
     const live = host.graph.getNode(node.id) ?? node;
     if (run.origin_state === null || live.stage_node_id === null) return live;
-    const current = host.graph.getColumn(live.stage_node_id);
+    const current = host.graph.getStageColumn(live.stage_node_id);
     if (current === null || current.workflow_state !== RUNNING_STATE) {
       return live;
     }
@@ -175,7 +175,7 @@ export function returnToOrigin(
       return live;
     }
     const target = host.graph
-      .listColumns(live.board_id)
+      .listStageColumns(live.board_id)
       .find((column) => column.workflow_state === run.origin_state);
     if (target === undefined || target.id === current.id) return live;
 
@@ -237,12 +237,12 @@ export function advanceOnComplete(
 ): void {
   try {
     if (node.stage_node_id === null) return;
-    const current = host.graph.getColumn(node.stage_node_id);
+    const current = host.graph.getStageColumn(node.stage_node_id);
     const targetState = current?.policy.advance_on_complete ?? null;
     if (current === null || targetState === null) return;
     if (!current.policy.allowed_to.includes(targetState)) return;
     const target = host.graph
-      .listColumns(node.board_id)
+      .listStageColumns(node.board_id)
       .find((column) => column.workflow_state === targetState);
     if (target === undefined || target.id === current.id) return;
     if (!engineMayEnter(host, target, run, node)) {

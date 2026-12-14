@@ -62,7 +62,7 @@ export function compileProviderBrief(input: BriefInput): string {
   const column =
     input.node.stage_node_id === null
       ? null
-      : input.graph.getColumn(input.node.stage_node_id);
+      : input.graph.getStageColumn(input.node.stage_node_id);
   if (board === null || column === null) {
     throw new ProviderRunError(
       "invalid_provider_configuration",

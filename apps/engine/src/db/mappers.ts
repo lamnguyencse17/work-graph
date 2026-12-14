@@ -422,7 +422,7 @@ export function mapPolicyVersion(
   return {
     id: row.id,
     board_id: row.boardId,
-    column_id: row.columnId,
+    stage_node_id: row.stageNodeId,
     version: row.version,
     policy: parseJson(row.policyJson, jsonRecordSchema),
     created_by: row.createdBy,

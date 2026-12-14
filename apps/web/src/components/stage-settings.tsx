@@ -330,7 +330,7 @@ export function StageSettingsForm({
     if (!canSubmit) return;
     setPending(true);
     const input: UpdateStageInput = stageUpdateInput(stage, {
-      name: name.trim(),
+      title: name.trim(),
       description: description.trim(),
       guide_markdown: guide.trim(),
       workflow_state: workflowState.trim(),

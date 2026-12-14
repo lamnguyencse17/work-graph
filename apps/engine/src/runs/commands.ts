@@ -320,7 +320,7 @@ export class RunCommandService {
           },
         );
       }
-      const column = this.graph.getColumn(node.stage_node_id);
+      const column = this.graph.getStageColumn(node.stage_node_id);
       const board = this.graph.getBoard(node.board_id);
       if (column === null || board === null) {
         const issues = [
@@ -439,7 +439,7 @@ export class RunCommandService {
     if (run.origin_state === null) return null;
     if (!column.policy.allowed_to.includes(READY_STATE)) return null;
     const target = this.graph
-      .listColumns(node.board_id)
+      .listStageColumns(node.board_id)
       .find((candidate) => candidate.workflow_state === READY_STATE);
     if (target === undefined || target.id === column.id) return null;
 

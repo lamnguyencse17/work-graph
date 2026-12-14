@@ -672,7 +672,6 @@ export const policyVersions = sqliteTable(
     boardId: text("board_id")
       .notNull()
       .references(() => boards.id, { onDelete: "cascade" }),
-    columnId: text("column_id"),
     stageNodeId: text("stage_node_id").references(() => nodes.id, {
       onDelete: "cascade",
     }),

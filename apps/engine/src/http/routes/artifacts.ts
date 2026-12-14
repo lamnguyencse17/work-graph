@@ -103,8 +103,8 @@ export function registerArtifactRoutes(
     const { id } = parseInput(idParamsSchema, request.params);
     const node = deps.graph.getNode(id);
     if (node === null) throw notFound("node", id);
-    const column = deps.graph.getColumn(node.stage_node_id ?? "");
-    const columns = deps.graph.listColumns(node.board_id);
+    const column = deps.graph.getStageColumn(node.stage_node_id ?? "");
+    const columns = deps.graph.listStageColumns(node.board_id);
     const nameOfState = (state: string | null): string | null => {
       if (state === null) return null;
       return (

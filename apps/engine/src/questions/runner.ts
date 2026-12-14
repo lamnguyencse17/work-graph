@@ -284,7 +284,7 @@ export class QuestionRunner {
     node: WorkNode,
   ): { platform: Platform; model: string } | null {
     if (node.stage_node_id === null) return null;
-    const column = this.options.graph.getColumn(node.stage_node_id);
+    const column = this.options.graph.getStageColumn(node.stage_node_id);
     const board = this.options.graph.getBoard(node.board_id);
     if (column === null || board === null) return null;
     const resolved = resolveExecutor({

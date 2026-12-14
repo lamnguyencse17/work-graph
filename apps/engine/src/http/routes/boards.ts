@@ -166,8 +166,6 @@ export function registerBoardRoutes(
       board: { ...board, latest_event_id: latestEvent },
       stage_nodes: graph.listStageNodes(id),
       work_nodes: graph.listWorkNodes(id),
-      columns: snapshot.columns,
-      nodes: snapshot.nodes,
       edges: snapshot.edges,
       runs: snapshot.runs,
       interactions: snapshot.interactions,

@@ -412,7 +412,9 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
       throw notFound("node", id);
     }
     const column =
-      node.stage_node_id === null ? null : graph.getColumn(node.stage_node_id);
+      node.stage_node_id === null
+        ? null
+        : graph.getStageColumn(node.stage_node_id);
     const board = graph.getBoard(node.board_id);
     if (column === null || board === null) {
       throw new HttpError(

@@ -3,7 +3,6 @@ import {
   interactionSchema,
   interactionStatusSchema,
   jsonRecordSchema,
-  type Column,
   type Interaction,
   type InteractionStatus,
   type JsonRecord,
@@ -16,7 +15,6 @@ import {
   mapCheckResult,
   mapInteraction,
   mapPolicyVersion,
-  mapStageNodeAsColumn,
   mapWorkspace,
 } from "../db/mappers";
 import {
@@ -624,9 +622,9 @@ export class WorkflowMetadataRepository {
         .where(
           and(
             eq(policyVersions.boardId, parsed.board_id),
-            parsed.column_id === null
-              ? isNull(policyVersions.columnId)
-              : eq(policyVersions.columnId, parsed.column_id),
+            parsed.stage_node_id === null
+              ? isNull(policyVersions.stageNodeId)
+              : eq(policyVersions.stageNodeId, parsed.stage_node_id),
             eq(policyVersions.version, parsed.version),
           ),
         )
@@ -634,7 +632,7 @@ export class WorkflowMetadataRepository {
 
       if (duplicate !== undefined) {
         throw new Error(
-          `policy version ${parsed.version} already exists for this board and column scope`,
+          `policy version ${parsed.version} already exists for this board and stage scope`,
         );
       }
 
@@ -643,7 +641,7 @@ export class WorkflowMetadataRepository {
         .values({
           id: parsed.id,
           boardId: parsed.board_id,
-          columnId: parsed.column_id,
+          stageNodeId: parsed.stage_node_id,
           version: parsed.version,
           policyJson: JSON.stringify(parsed.policy),
           createdBy: parsed.created_by,
@@ -660,19 +658,23 @@ export class WorkflowMetadataRepository {
     return row === undefined ? null : mapPolicyVersion(row);
   }
 
+  /**
+   * The versions written for a board, or — when a stage is named — for that stage.
+   * `null` names the board-wide versions, which are the ones no stage scopes.
+   */
   listPolicyVersions(
     boardId: string,
-    columnId?: string | null,
+    stageNodeId?: string | null,
   ): PolicyVersionRecord[] {
     const conditions: SQL[] = [
       eq(policyVersions.boardId, requireText(boardId, "boardId")),
     ];
 
-    if (columnId === null) {
-      conditions.push(isNull(policyVersions.columnId));
-    } else if (columnId !== undefined) {
+    if (stageNodeId === null) {
+      conditions.push(isNull(policyVersions.stageNodeId));
+    } else if (stageNodeId !== undefined) {
       conditions.push(
-        eq(policyVersions.columnId, requireText(columnId, "columnId")),
+        eq(policyVersions.stageNodeId, requireText(stageNodeId, "stageNodeId")),
       );
     }
 
@@ -849,21 +851,22 @@ export class WorkflowMetadataRepository {
     const boardId = requireText(policyVersion.board_id, "board_id");
     this.requireBoard(boardId);
 
-    const columnId =
-      policyVersion.column_id === null
+    const stageNodeId =
+      policyVersion.stage_node_id === null
         ? null
-        : requireText(policyVersion.column_id, "column_id");
-    if (columnId !== null) {
-      const column = this.requireColumn(columnId);
-      if (column.board_id !== boardId) {
-        throw new Error("policy version column_id must belong to its board_id");
+        : requireText(policyVersion.stage_node_id, "stage_node_id");
+    if (stageNodeId !== null) {
+      if (this.requireStageBoard(stageNodeId) !== boardId) {
+        throw new Error(
+          "policy version stage_node_id must belong to its board_id",
+        );
       }
     }
 
     return {
       id,
       board_id: boardId,
-      column_id: columnId,
+      stage_node_id: stageNodeId,
       version: requirePositiveInteger(policyVersion.version, "version"),
       policy: requireJsonRecord(policyVersion.policy, "policy"),
       created_by: requireText(policyVersion.created_by, "created_by"),
@@ -930,19 +933,20 @@ export class WorkflowMetadataRepository {
   }
 
   /**
-   * A column is the workflow layer's view of a stage node. There is no column
-   * table: the stage node row is the only storage for a stage's policy.
+   * The board a stage belongs to. There is no column table: the stage node row is
+   * the only storage for a stage's policy, so a policy version's scope is read
+   * from it directly.
    */
-  private requireColumn(columnId: string): Column {
+  private requireStageBoard(stageNodeId: string): string {
     const row = this.handle.orm
-      .select()
+      .select({ boardId: nodes.boardId, kind: nodes.kind })
       .from(nodes)
-      .where(eq(nodes.id, columnId))
+      .where(eq(nodes.id, stageNodeId))
       .get();
     if (row === undefined || row.kind !== "stage") {
-      throw new Error(`column ${columnId} does not exist`);
+      throw new Error(`stage ${stageNodeId} does not exist`);
     }
-    return mapStageNodeAsColumn(row);
+    return row.boardId;
   }
 
   private findInteractionRow(

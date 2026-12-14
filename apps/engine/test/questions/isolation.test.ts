@@ -50,7 +50,7 @@ beforeEach(async () => {
     template: "scratch",
   });
   boardId = (board.json() as { id: string }).id;
-  const stage = graph.listColumns(boardId)[0];
+  const stage = graph.listStageColumns(boardId)[0];
   const node = await request("POST", "/api/nodes", {
     board_id: boardId,
     kind: "work",

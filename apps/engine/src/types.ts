@@ -76,10 +76,11 @@ export interface TransitionRecord {
 export interface PolicyVersionRecord {
   id: string;
   board_id: string;
-  // The column a policy was written for before stages owned their policy. Every row
-  // written now carries the stage id here too; the column remains until a migration
-  // drops it, so reads keep their shape.
-  column_id: string | null;
+  /**
+   * The stage whose policy this version records. A board-wide version — one written
+   * before a policy belonged to a lane — has none.
+   */
+  stage_node_id: string | null;
   version: number;
   policy: JsonRecord;
   created_by: string;

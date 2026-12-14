@@ -1493,13 +1493,16 @@ describe("engine HTTP boards and graph", () => {
 
       expect(response.statusCode).toBe(200);
       expect(snapshotSpy).toHaveBeenCalledTimes(1);
+      // `columns` and `nodes` were the duplicate aliases of `stage_nodes` and
+      // `work_nodes`; the surface was deliberately removed, so the graph read is
+      // asserted by its canonical names only.
       expect(response.json()).toMatchObject({
         board: { id: boardId },
-        columns: expect.arrayContaining([
+        stage_nodes: expect.arrayContaining([
           expect.objectContaining({ id: source.stage_node_id }),
           expect.objectContaining({ id: target.stage_node_id }),
         ]),
-        nodes: expect.arrayContaining([
+        work_nodes: expect.arrayContaining([
           expect.objectContaining({ id: source.id }),
           expect.objectContaining({ id: target.id }),
         ]),
@@ -1562,12 +1565,10 @@ describe("engine HTTP boards and graph", () => {
         }),
       ]),
     );
-    expect(response.json().columns).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: stage.id })]),
-    );
-    expect(response.json().nodes).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: work.id })]),
-    );
+    // The duplicate `columns` and `nodes` aliases were deliberately removed: the
+    // graph answers with `stage_nodes` and `work_nodes` only.
+    expect(response.json()).not.toHaveProperty("columns");
+    expect(response.json()).not.toHaveProperty("nodes");
   });
 
   it("returns a stable 404 for a missing board graph", async () => {
@@ -1844,7 +1845,7 @@ function makeStageConfig(): Record<string, unknown> {
 }
 
 describe("engine HTTP stage nodes", () => {
-  it("creates a stage through the node route and projects it as a column", async () => {
+  it("creates a stage through the node route and projects it as a stage", async () => {
     const boardId = await createBoard("Stage board");
 
     const response = await request("POST", "/api/nodes", {
@@ -1868,7 +1869,7 @@ describe("engine HTTP stage nodes", () => {
       stage: { policy_version: 1 },
     });
     expect(graph.getStageNode(stage.id)).toMatchObject({ title: "Review" });
-    expect(graph.getColumn(stage.id)).toMatchObject({
+    expect(graph.getStageColumn(stage.id)).toMatchObject({
       id: stage.id,
       name: "Review",
       workflow_state: "acceptance",
@@ -1885,7 +1886,9 @@ describe("engine HTTP stage nodes", () => {
       "GET",
       `/api/boards/${encodeURIComponent(boardId)}/graph`,
     );
-    expect(graphResponse.json().columns).toEqual(
+    // The `columns` alias was deliberately removed; the stage is read back from
+    // the canonical `stage_nodes`.
+    expect(graphResponse.json().stage_nodes).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: stage.id })]),
     );
   });
@@ -1935,14 +1938,14 @@ describe("engine HTTP stage nodes", () => {
     const move = await request(
       "PATCH",
       `/api/stages/${encodeURIComponent(second.json<{ id: string }>().id)}`,
-      { payload: { name: "Second", order: 99 } },
+      { payload: { title: "Second", order: 99 } },
     );
     expect(move.statusCode).toBe(400);
 
     const keep = await request(
       "PATCH",
       `/api/stages/${encodeURIComponent(second.json<{ id: string }>().id)}`,
-      { payload: { name: "Second renamed", order: 100 } },
+      { payload: { title: "Second renamed", order: 100 } },
     );
     expect(keep.statusCode).toBe(200);
   });
@@ -1950,7 +1953,7 @@ describe("engine HTTP stage nodes", () => {
   it("inherits the placed stage retry policy when work omits it", async () => {
     const boardId = await createBoard("Stage inheritance");
     const ready = graph
-      .listColumns(boardId)
+      .listStageColumns(boardId)
       .find((column) => column.workflow_state === "ready")!;
     const retryPolicy = {
       ...(makeStageConfig().retry_policy as Record<string, unknown>),
@@ -1969,7 +1972,7 @@ describe("engine HTTP stage nodes", () => {
   it("preserves an explicit work retry policy over the stage default", async () => {
     const boardId = await createBoard("Stage override");
     const ready = graph
-      .listColumns(boardId)
+      .listStageColumns(boardId)
       .find((column) => column.workflow_state === "ready")!;
     const retryPolicy = {
       ...(makeStageConfig().retry_policy as Record<string, unknown>),
@@ -2098,12 +2101,14 @@ describe("engine HTTP stage nodes", () => {
   it("edits a stage's guide, description and policy", async () => {
     const boardId = await createBoard("Stage board");
     const ready = graph
-      .listColumns(boardId)
+      .listStageColumns(boardId)
       .find((column) => column.workflow_state === "ready")!;
 
     const response = await request("PATCH", `/api/stages/${ready.id}`, {
       payload: {
-        name: "Ready to start",
+        // A stage is patched by `title`, the same field a stage is created with:
+        // `name` was the retired column-shaped spelling of it.
+        title: "Ready to start",
         description: "Picked from the readiness queue.",
         guide_markdown: "Confirm the queue is clear, then start work.",
         policy: { ...ready.policy, wip_limit: 3 },
@@ -2131,16 +2136,17 @@ describe("engine HTTP stage nodes", () => {
         policy_version: 2,
       },
     });
+    // `policy_versions.column_id` was the retired mirror of this stage id; the
+    // version is scoped and read back by its stage node alone.
     expect(
       database.sqlite
         .prepare(
-          "select version, column_id, stage_node_id, policy_json from policy_versions where column_id = ? order by version",
+          "select version, stage_node_id, policy_json from policy_versions where stage_node_id = ? order by version",
         )
         .all(ready.id),
     ).toEqual([
       {
         version: 2,
-        column_id: ready.id,
         stage_node_id: ready.id,
         policy_json: expect.stringContaining('"wip_limit":3'),
       },

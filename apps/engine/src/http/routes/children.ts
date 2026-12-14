@@ -77,7 +77,7 @@ export function registerChildRoutes(
         { issues: [{ path: ["node", "stage_node_id"], message: "no stage" }] },
       );
     }
-    const stage = graph.getColumn(parent.stage_node_id);
+    const stage = graph.getStageColumn(parent.stage_node_id);
     if (stage === null) {
       throw new HttpError(
         500,

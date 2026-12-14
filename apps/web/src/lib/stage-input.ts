@@ -15,7 +15,7 @@ export function stageUpdateInput(
   overrides: Partial<UpdateStageInput> = {},
 ): UpdateStageInput {
   return {
-    name: stage.title,
+    title: stage.title,
     description: stage.body,
     guide_markdown: stage.stage.guide_markdown,
     workflow_state: stage.workflow_state,

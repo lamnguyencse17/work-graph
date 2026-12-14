@@ -51,7 +51,7 @@ export function registerStageRoutes(
     // A patch leaves out the fields it does not change, so each one falls back to
     // the stage it already has rather than to the contract's default.
     const next = {
-      title: patch.name ?? stage.title,
+      title: patch.title ?? stage.title,
       body: patch.description ?? stage.body,
       workflow_state: patch.workflow_state ?? stage.workflow_state,
       order: patch.order ?? stage.order,
@@ -120,9 +120,8 @@ export function registerStageRoutes(
         .values({
           id: `pv_${randomUUID()}`,
           boardId: updated.board_id,
-          // The stage is the row that owns this policy; the column id it mirrors is
-          // this stage's id, kept because older rows were written that way.
-          columnId: updated.id,
+          // The stage is the row that owns this policy. There is no separate column
+          // row to mirror: the stage id is the scope a version is read back by.
           stageNodeId: updated.id,
           version: policyVersion,
           policyJson: JSON.stringify(updated.stage.policy),

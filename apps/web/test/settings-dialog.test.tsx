@@ -162,10 +162,9 @@ const stage: StageNode = {
 function graphWith(value: BoardSummary): BoardGraph {
   return {
     board: value,
-    columns: [],
+    // The duplicate `columns` and `nodes` aliases were deliberately removed.
     stage_nodes: [stage],
     work_nodes: [],
-    nodes: [],
     edges: [],
     runs: [],
     interactions: [],
