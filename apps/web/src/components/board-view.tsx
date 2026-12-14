@@ -139,15 +139,17 @@ function DraggableNode({
     <div
       ref={setNodeRef}
       className={`draggable-node ${isDragging ? "dragging" : ""}`}
-      // The whole card starts a drag; the grip keeps the keyboard affordance and
-      // a visible target. The sensor's 6px distance keeps a click a click.
-      {...listeners}
     >
+      {/* The drag sensor sits on the grip, not on the card: a touch that starts on
+          the card body is a scroll of the lane, and a vertical swipe used to pick
+          the card up instead of moving the list. The grip keeps `attributes`, so
+          the keyboard affordance is unchanged. */}
       <button
         type="button"
         className="drag-handle"
         aria-label={`Drag ${node.title}`}
         {...attributes}
+        {...listeners}
       >
         <GripVertical size={14} aria-hidden="true" />
       </button>
@@ -210,6 +212,19 @@ function StageLane({
         </div>
         <div className="column-meta">
           <span>{nodeCountLabel(summary.total)}</span>
+          {/* A lane with a limit says how full it is, in the place the person
+              already looks to see how many cards it holds. Over the limit is the
+              number the limit exists to show, so it is marked rather than hidden. */}
+          {stage.stage.policy.wip_limit === null ? null : (
+            <span
+              className={`wip-count ${
+                summary.total > stage.stage.policy.wip_limit ? "over" : ""
+              }`}
+              title={`This lane is limited to ${stage.stage.policy.wip_limit} cards`}
+            >
+              {summary.total} / {stage.stage.policy.wip_limit}
+            </span>
+          )}
           <div className="column-summary" aria-label="Column status summary">
             {summary.active > 0 ? (
               <span className="active">{summary.active} active</span>

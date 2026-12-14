@@ -262,6 +262,18 @@
   min-height: 18px;
 }
 
+/* How full a limited lane is, in the row that already answers "how many cards".
+   Over the limit is the fact the limit exists to surface, so it is coloured. */
+.wip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--slate);
+}
+
+.wip-count.over {
+  color: var(--error);
+  font-weight: 600;
+}
+
 .board-column {
   display: flex;
   /* Shrinks from its 292px basis before the board scrolls, so the lanes that
@@ -561,6 +573,20 @@
 .drag-handle:hover {
   background: var(--surface);
   color: var(--slate);
+}
+
+/* The grip is the only way to start a drag, so it stays present rather than
+   disappearing on idle cards; it rests faint and comes up when the card is under
+   the pointer or the keyboard focus is inside it. */
+.drag-handle {
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}
+
+.draggable-node:hover .drag-handle,
+.draggable-node:focus-within .drag-handle,
+.drag-handle:focus-visible {
+  opacity: 1;
 }
 
 .drag-handle:active {
