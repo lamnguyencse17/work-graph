@@ -13,7 +13,9 @@ and the canvas are two views of it.
 - Phase 2: 2A merged and closed (request/response schemas, stream-frame
   validation `51b10cd`, branded ids `9488904`); 2B merged (`3458d55`, type-aware
   lint, guardrail plugins, `pnpm invariants`, `knip`, hooks); 2C merged (`1d6b6b3`,
-  test depth, coverage and mutation gates) and closed. 2D and 2E are not started.
+  test depth, coverage and mutation gates), 2D (`e1f66f2`, graph and inspector
+  craft) and 2E (`f6b655c`, scoped approvals, conditional advance, attention
+  batch, browser proof) all merged and closed. Phase 3 has not started.
 - Phase 1 is complete: 1A docs, 1B static gates, 1C runtime and lifecycle, 1D
   auto-flow and briefs, 1E CSS and attention. Checkpoint 1 gates ran against
   `a3e126e`.
@@ -22,18 +24,20 @@ and the canvas are two views of it.
 
 | Gate                            | Result                                             | When                                      |
 | ------------------------------- | -------------------------------------------------- | ----------------------------------------- |
-| `pnpm check`                    | 135 files, 2,407 tests, exit 0                     | 2C merge, `1d6b6b3`                       |
-| `pnpm test:coverage`            | 91.75 / 85.74 / 96.7 / 94.02, floors 91/85/96/93   | checkpoint 2, `1d6b6b3`                   |
-| `pnpm mutate:core`              | 78.87 (1722 killed, 355 survived, 116 no-cov)      | checkpoint 2, `1d6b6b3`                   |
+| `pnpm check`                    | 135 files, 2,471 tests, exit 0                     | 2E merge, `f6b655c`                       |
+| `pnpm test:coverage`            | 91.94 / 86.1 / 96.22 / 94.16, floors 91/85/96/93   | checkpoint 2, `f6b655c`                   |
+| `pnpm mutate:core`              | 78.73 (1719 killed, 358 survived, 116 no-cov)      | checkpoint 2, `f6b655c`                   |
 | `pnpm knip`, `pnpm invariants`  | clean                                              | 2B merge, `3458d55`                       |
-| `pnpm check:desktop`            | cargo check, fmt, clippy `-D warnings`, 12 tests   | checkpoint 2, `1d6b6b3`                   |
-| `pnpm e2e`                      | 13 specs passed, 27.1s                             | checkpoint 2, `1d6b6b3`                   |
+| `pnpm check:desktop`            | cargo check, fmt, clippy `-D warnings`, 12 tests   | checkpoint 2, `f6b655c`                   |
+| `pnpm e2e`                      | 15 specs passed, 2.0m                              | checkpoint 2, `fee1636`                   |
 | `pnpm perf`                     | 4 cases passed (board render at 50/100/200 stages) | checkpoint 1, `a3e126e`                   |
-| `pnpm walk:ux`                  | 71 pass, 2 `live`, 0 failed                        | checkpoint 2, `1d6b6b3`                   |
+| `pnpm walk:ux`                  | 71 pass, 2 `live`, 0 failed                        | checkpoint 2, `f6b655c`                   |
 | `live:providers`, `live:dialog` | measured 2026-12-08, Claude 2.1.339                | needs authorization: costs provider turns |
 
 The mutation floor is a ratchet at 78 - the measurement rounded down - so it can only
-rise. 85 is the bar to design against, not a blocker: part of the remainder is
+rise. It measured 78.73 at checkpoint 2 on `f6b655c`, below the 78.87 recorded at
+`1d6b6b3`; the floor does not follow it down, and the new surface's survivors are the
+next mutation pass's work. 85 is the bar to design against, not a blocker: part of the remainder is
 equivalent by construction (`compareIdSequences` maps `undefined` to `""`; the
 self-approval guard checks two shapes `runSchema` already refuses), and the
 alternative was a suppression comment in security-relevant source.

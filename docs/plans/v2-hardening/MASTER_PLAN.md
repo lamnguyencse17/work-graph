@@ -124,7 +124,7 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `2B` | `feat/v2-2b-eslint-ci-hooks` | Merged (`37a4d08`, `1a4af6e`, `c8b9427`) into `3458d55` | removed | Yes: 128 / 2,350, `pnpm knip` clean, invariants green |
 | `2C` | `feat/v2-2c-test-depth` | Pending | `../wg-wt-2c` | No |
 | `2D` | `feat/v2-2d-core-ux` | Merged `e1f66f2` | removed | Yes |
-| `2E` | `feat/v2-2e-scoped-approvals` | Pending | `../wg-wt-2e` | No |
+| `2E` | `feat/v2-2e-scoped-approvals` | Merged at `f6b655c` | removed | No |
 | `3A` | `feat/v2-3a-arch-cleanup` | Pending | `../wg-wt-3a` | No |
 | `3B` | `feat/v2-3b-dst-watchdog` | Pending | `../wg-wt-3b` | No |
 | `3C` | `feat/v2-3c-provider-diversity` | Pending | `../wg-wt-3c` | No |
