@@ -135,7 +135,7 @@ export function createClaudeProviderFactory(
     const column =
       node.stage_node_id === null
         ? null
-        : dependencies.graph.getColumn(node.stage_node_id);
+        : dependencies.graph.getStageColumn(node.stage_node_id);
     const grant = resolveToolGrant({
       allowedTools: permissions.allowed_tools,
       deniedTools: permissions.denied_tools,

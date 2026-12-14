@@ -488,14 +488,22 @@ export class GraphRepository {
     });
   }
 
-  getColumn(id: string): Column | null {
+  /**
+   * The workflow package's view of one stage.
+   *
+   * `Column` is still the shape `@work-graph/workflow` evaluates policy over, and
+   * a stage node is the only row behind it: there is no column table and no
+   * second model. This projects the stage, it does not store one.
+   */
+  getStageColumn(id: string): Column | null {
     const row = this.requireNodeRow(id);
     return row === null || row.kind !== "stage"
       ? null
       : mapStageNodeAsColumn(row);
   }
 
-  listColumns(boardId?: string): Column[] {
+  /** Every stage on the board, projected for the workflow package. */
+  listStageColumns(boardId?: string): Column[] {
     const rows =
       boardId === undefined
         ? this.handle.orm
@@ -843,7 +851,7 @@ export class GraphRepository {
         nodes: boardNodes,
         work_nodes: boardWorkNodes,
         edges: this.listEdges(boardId),
-        columns: this.listColumns(boardId),
+        columns: this.listStageColumns(boardId),
         runs: mappedRuns,
         interactions: boardInteractions,
         artifacts: graphArtifacts,

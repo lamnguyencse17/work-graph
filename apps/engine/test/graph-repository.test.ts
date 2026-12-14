@@ -366,16 +366,16 @@ describe("GraphRepository column projection", () => {
       policy_version: 4,
     });
 
-    expect(repository.getColumn(column.id)).toBeNull();
+    expect(repository.getStageColumn(column.id)).toBeNull();
     expect(createStage(column)).toMatchObject({
       id: column.id,
       kind: "stage",
       title: column.name,
       order: column.order,
     });
-    expect(repository.getColumn(column.id)).toEqual(column);
-    expect(repository.getColumn("missing")).toBeNull();
-    expect(repository.listColumns(board.id)).toEqual([column]);
+    expect(repository.getStageColumn(column.id)).toEqual(column);
+    expect(repository.getStageColumn("missing")).toBeNull();
+    expect(repository.listStageColumns(board.id)).toEqual([column]);
 
     const row = handle()
       .sqlite.prepare('select "order", stage_json from nodes where id = ?')
@@ -409,7 +409,7 @@ describe("GraphRepository column projection", () => {
     expect(() => createStage(invalid)).toThrow(
       /approval_condition is required/,
     );
-    expect(repository.listColumns(board.id)).toEqual([]);
+    expect(repository.listStageColumns(board.id)).toEqual([]);
   });
 });
 
@@ -526,7 +526,7 @@ describe("GraphRepository canonical stage nodes", () => {
 
     repository.createStageNode(stage);
 
-    expect(repository.getColumn(stage.id)).toMatchObject({
+    expect(repository.getStageColumn(stage.id)).toMatchObject({
       id: stage.id,
       name: stage.title,
       order: 3,
@@ -570,7 +570,7 @@ describe("GraphRepository canonical stage nodes", () => {
     });
     repository.createStageNode(stage);
 
-    expect(repository.getColumn(stage.id)).toEqual(
+    expect(repository.getStageColumn(stage.id)).toEqual(
       columnSchema.parse({
         id: stage.id,
         board_id: stage.board_id,
@@ -588,7 +588,7 @@ describe("GraphRepository canonical stage nodes", () => {
         policy_version: stage.stage.policy_version,
       }),
     );
-    expect(repository.listColumns(board.id)).toHaveLength(1);
+    expect(repository.listStageColumns(board.id)).toHaveLength(1);
   });
 
   it("updates stage configuration and its column projection", () => {
@@ -612,7 +612,7 @@ describe("GraphRepository canonical stage nodes", () => {
       order: 7,
       stage: { description: "Updated description", policy_version: 2 },
     });
-    expect(repository.getColumn(stage.id)).toMatchObject({
+    expect(repository.getStageColumn(stage.id)).toMatchObject({
       name: "Renamed stage",
       description: "Updated description",
       order: 7,

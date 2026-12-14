@@ -404,13 +404,15 @@ describe("SQLite database", () => {
           )
           .get(),
       ).toBeUndefined();
+      // `policy_versions.column_id` was the mirror of the stage id and the surface
+      // was deliberately removed: 0024 drops it, and nothing writes it any more.
       expect(
         (
           handle.sqlite.pragma("table_info(policy_versions)") as Array<{
             name: string;
           }>
         ).map((row) => row.name),
-      ).toContain("column_id");
+      ).not.toContain("column_id");
       expect(handle.sqlite.pragma("foreign_key_check")).toEqual([]);
     } finally {
       closeDatabase(handle);
@@ -767,7 +769,7 @@ describe("SQLite database", () => {
         second.sqlite
           .prepare("select count(*) as count from __drizzle_migrations")
           .get(),
-      ).toEqual({ count: 24 });
+      ).toEqual({ count: 25 });
     } finally {
       closeDatabase(second);
     }

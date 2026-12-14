@@ -396,12 +396,15 @@ function checkResult(id: string, name: string): CheckResultRecord {
 function policyVersion(
   id: string,
   version: number,
-  columnId: string | null,
+  stageNodeId: string | null,
 ): PolicyVersionRecord {
   return {
     id,
     board_id: "b_01",
-    column_id: columnId,
+    // The scope is the stage node: `policy_versions.column_id` was the retired
+    // mirror of this column and the migration that dropped it is the reason this
+    // fixture names a stage.
+    stage_node_id: stageNodeId,
     version,
     policy: { required_checks: ["typecheck"] },
     created_by: "human_local",
@@ -843,7 +846,7 @@ describe("WorkflowMetadataRepository artifacts and checks", () => {
 });
 
 describe("WorkflowMetadataRepository policy versions", () => {
-  it("creates and lists board-wide and column-scoped policy versions", () => {
+  it("creates and lists board-wide and stage-scoped policy versions", () => {
     const boardV1 = repository.createPolicyVersion(
       policyVersion("pv_01", 1, null),
     );
@@ -873,7 +876,7 @@ describe("WorkflowMetadataRepository policy versions", () => {
     expect(rowCount("policy_versions")).toBe(1);
   });
 
-  it("rejects a column-scoped version bound to a column on another board", () => {
+  it("rejects a stage-scoped version bound to a stage on another board", () => {
     expect(() =>
       repository.createPolicyVersion(policyVersion("pv_cross", 1, "c_02")),
     ).toThrow();

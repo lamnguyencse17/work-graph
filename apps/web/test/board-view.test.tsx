@@ -171,8 +171,7 @@ const graph: BoardGraph = {
     workNode("n_placed", "Placed work", "s_todo"),
     workNode("n_between", "Between-stage work", null),
   ],
-  columns: [],
-  nodes: [],
+  // The duplicate `columns` and `nodes` aliases were deliberately removed.
   edges: [],
   runs: [],
   interactions: [],

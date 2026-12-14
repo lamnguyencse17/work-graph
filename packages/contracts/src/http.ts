@@ -3,7 +3,6 @@ import { z } from "zod";
 import { columnPolicySchema } from "./column";
 import { stageConfigSchema, stageNodeSchema } from "./stage";
 import { boardSchema } from "./board";
-import { columnSchema } from "./column";
 import { edgeSchema } from "./edge";
 import { commentSchema } from "./comment";
 import { nodeQuestionSchema } from "./question";
@@ -43,9 +42,9 @@ export type BoardTemplate = z.infer<typeof boardTemplateSchema>;
  *
  * These live here, not in the engine, because the web app sent hand-written
  * copies of them and four had already drifted: `role_efforts` was missing from
- * the create payload, `fresh_session` from the retry payload, `column_id` still
- * appeared in a create the engine had stopped accepting, and `workflow_state`
- * was required by the client while the engine defaulted it. A request type
+ * the create payload, `fresh_session` from the retry payload, a placement alias
+ * still appeared in a create the engine had stopped accepting, and
+ * `workflow_state` was required by the client while the engine defaulted it. A request type
  * derived from the schema it is validated by cannot drift.
  */
 
@@ -159,7 +158,6 @@ export const stageNodeCreateSchema = z
   .object({
     kind: z.literal("stage"),
     board_id: idSchema,
-    type: z.literal("stage").default("stage"),
     title: z.string().trim().min(1).max(500),
     body: z.string().default(""),
     workflow_state: z.string().min(1),
@@ -179,7 +177,7 @@ export const nodeCreateSchema = z.preprocess(
 
 export const stagePatchSchema = z
   .object({
-    name: z.string().trim().min(1).max(500).optional(),
+    title: z.string().trim().min(1).max(500).optional(),
     description: z.string().optional(),
     guide_markdown: z.string().min(1).optional(),
     order: z.number().int().min(0).optional(),
@@ -337,12 +335,16 @@ export const boardSummarySchema = z.object({
 });
 export type BoardSummary = z.infer<typeof boardSummarySchema>;
 
+/**
+ * The board graph as the client reads it. `stage_nodes` and `work_nodes` are the
+ * only names for the two kinds of node: the `columns` and `nodes` aliases that
+ * repeated them were removed from the route, so a response that carried them
+ * would be a second model the client could drift onto.
+ */
 export const boardGraphResponseSchema = z.object({
   board: boardSummarySchema,
-  columns: z.array(columnSchema),
   stage_nodes: z.array(stageNodeSchema),
   work_nodes: z.array(workNodeSchema),
-  nodes: z.array(workNodeSchema),
   edges: z.array(edgeSchema),
   runs: z.array(runSchema),
   interactions: z.array(interactionSchema),

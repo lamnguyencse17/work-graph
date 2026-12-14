@@ -67,11 +67,19 @@ Response:
 
     {
       "board": {},
-      "columns": [],
-      "nodes": [],
+      "stage_nodes": [],
+      "work_nodes": [],
       "edges": [],
-      "latest_event_id": 42
+      "runs": [],
+      "interactions": [],
+      "latest_event_id": 42,
+      "readiness": [],
+      "readiness_summary": { "total": 0, "ready": 0, "blocked": 0 }
     }
+
+`stage_nodes` and `work_nodes` are the only names for the two kinds of node. The
+`columns` and `nodes` aliases that repeated them are gone: a lane is a stage
+node, and a card is a work node.
 
 ## Nodes
 
@@ -99,6 +107,19 @@ Request:
 PATCH /api/nodes/:id
 
 Allowed fields: title, body, priority, acceptance_criteria, executor_platform, executor_profile_id, model_override, reviewer_profile_id, review_required, retry_policy, metadata. Workflow state changes use the transition route. Executor changes apply to future runs and never mutate an active run.
+
+## Stages
+
+PATCH /api/stages/:id
+
+Allowed fields: `title`, `description`, `guide_markdown`, `order`, `color_token`,
+`icon`, `workflow_state`, `policy`, `default_executor_profile_id`,
+`default_reviewer_profile_id`, `retry_policy`. A patch that changes anything
+stamps a new `policy_version` and records it.
+
+A stage is patched by `title`, the same field `POST /api/nodes` creates one with.
+The `name` spelling — and the redundant `type: "stage"` a create used to accept —
+belonged to the retired column projection and are refused rather than ignored.
 
 ## Edges
 

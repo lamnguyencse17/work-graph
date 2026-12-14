@@ -44,7 +44,7 @@ beforeEach(async () => {
     template: "scratch",
   });
   const boardId = (board.json() as { id: string }).id;
-  const stage = graph.listColumns(boardId)[0];
+  const stage = graph.listStageColumns(boardId)[0];
   // The card names its executor, so a question resolves one and reaches the
   // answerer this suite injects.
   const profile = await request("POST", "/api/provider-profiles", {

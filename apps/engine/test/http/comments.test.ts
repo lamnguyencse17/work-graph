@@ -39,7 +39,7 @@ beforeEach(async () => {
   });
   const boardId = (board.json() as { id: string }).id;
   const stage = graph
-    .listColumns(boardId)
+    .listStageColumns(boardId)
     .find((column) => column.workflow_state === "todo");
   const node = await request("POST", "/api/nodes", {
     board_id: boardId,

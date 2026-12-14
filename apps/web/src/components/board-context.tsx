@@ -441,9 +441,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         if (graph === null || edge === undefined) {
           throw new Error("The selected edge is unavailable.");
         }
-        const source =
-          graph.nodes.find((node) => node.id === edge.source_node_id) ??
-          graph.work_nodes.find((node) => node.id === edge.source_node_id);
+        // `work_nodes` is the one list of cards: the `nodes` alias that repeated
+        // a placed subset of it was removed with the column projection.
+        const source = graph.work_nodes.find(
+          (node) => node.id === edge.source_node_id,
+        );
         if (source === undefined) {
           throw new Error("The source node is unavailable.");
         }

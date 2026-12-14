@@ -98,7 +98,7 @@ export function createHermesProviderFactory(
     const laneColumn = () =>
       node.stage_node_id === null
         ? null
-        : dependencies.graph.getColumn(node.stage_node_id);
+        : dependencies.graph.getStageColumn(node.stage_node_id);
     // The skills this lane preloads, filtered to what this install has for
     // Hermes. An empty selection means the `skills` toolset is the grant, not a
     // named preload, so nothing is passed; a name Hermes does not have is left

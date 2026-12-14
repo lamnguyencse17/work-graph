@@ -45,10 +45,10 @@ const graph = (
   overrides: Partial<BoardGraph> = {},
 ): BoardGraph => ({
   board: board(id),
-  columns: [],
+  // `columns` and `nodes` were the duplicate aliases and the surface was
+  // deliberately removed: the graph carries `stage_nodes` and `work_nodes` only.
   stage_nodes: [],
   work_nodes: [],
-  nodes: [],
   edges: [],
   runs: [],
   interactions: [],
@@ -99,7 +99,7 @@ function Probe() {
         onClick={() =>
           void state
             .updateStage("s_1", {
-              name: "Saved stage",
+              title: "Saved stage",
               description: "",
               guide_markdown: "Guide",
               order: 0,
@@ -166,7 +166,7 @@ describe("BoardProvider request ownership", () => {
       id: "n_a",
       title: "First",
       workflow_state: "todo",
-    } as BoardGraph["nodes"][number];
+    } as BoardGraph["work_nodes"][number];
     const edge = {
       id: "e_1",
       board_id: "b_a",
@@ -180,7 +180,7 @@ describe("BoardProvider request ownership", () => {
     } as BoardGraph["edges"][number];
     vi.mocked(api.listBoards).mockResolvedValue({ boards: [board("b_a")] });
     vi.mocked(api.getGraph).mockResolvedValue(
-      graph("b_a", { nodes: [source], edges: [edge] }),
+      graph("b_a", { work_nodes: [source], edges: [edge] }),
     );
     vi.mocked(api.createNode).mockResolvedValue({ id: "n_b" } as never);
 

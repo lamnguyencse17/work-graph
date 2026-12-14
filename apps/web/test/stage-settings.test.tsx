@@ -139,7 +139,9 @@ describe("StageSettingsDialog", () => {
       expect(mocks.updateStage).toHaveBeenCalledWith(
         stage.id,
         expect.objectContaining({
-          name: "Acceptance review",
+          // The patch is written with `title`: `name` was the retired
+          // column-shaped spelling the stage update no longer accepts.
+          title: "Acceptance review",
           policy: expect.objectContaining({ wip_limit: 4 }),
         }),
       ),

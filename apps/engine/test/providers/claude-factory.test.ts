@@ -39,7 +39,7 @@ function graph(overrides: Record<string, unknown> = {}): GraphRepository {
     listProviderProfiles: () => [{ ...PROFILE, ...overrides }],
     // The lane a run sits in is read for browser and skill access; no lane is the
     // "inherit the profile" case every fixture here exercises.
-    getColumn: () => null,
+    getStageColumn: () => null,
   } as unknown as GraphRepository;
 }
 

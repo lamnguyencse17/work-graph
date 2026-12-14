@@ -47,7 +47,7 @@ beforeEach(async () => {
   boardId = (board.json() as { id: string }).id;
   // The scratch template's only lane is Done; the card lives there so the brief
   // has a real column and a real policy to render.
-  const stage = graph.listColumns(boardId)[0];
+  const stage = graph.listStageColumns(boardId)[0];
   const node = await request("POST", "/api/nodes", {
     board_id: boardId,
     kind: "work",

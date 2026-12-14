@@ -20,7 +20,7 @@ import type {
 /**
  * The request bodies the screen sends are the engine's own schemas, not a
  * parallel copy of them. Four copies had already drifted — a payload that
- * carried `column_id` the engine no longer accepted, a retry that could not ask
+ * placed a card with a field the engine had retired, a retry that could not ask
  * for a fresh session, a create that omitted `role_efforts`, a `workflow_state`
  * the client required and the engine defaulted.
  */
