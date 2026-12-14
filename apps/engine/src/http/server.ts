@@ -49,7 +49,9 @@ import { registerQuestionRoutes } from "./routes/questions";
 import { idParamsSchema, parseInput } from "./schemas";
 import { registerSseRoute } from "./sse";
 import { registerRunCommandRoutes } from "./run-commands";
+import { registerHealthRoutes } from "./routes/health";
 import { systemClock, type Clock } from "../runtime/clock";
+import type { SupervisorHealth } from "../runtime/supervisor";
 
 /**
  * What the composition root may call on the app.
@@ -107,6 +109,18 @@ export interface BuildServerOptions {
    * clock its supervisor leases it under.
    */
   readonly clock?: Clock;
+  /**
+   * This process's supervisor, read per request so `/health` reports the loop as
+   * it is now rather than as it was when the app was built. Absent means this
+   * server runs no work, which the route reports as no supervisor at all.
+   */
+  readonly supervisorHealth?: () => SupervisorHealth | null;
+  /** How long a supervisor may go without a sweep before `/health` says so. */
+  readonly sweepStaleMs?: number;
+  /** How long a run may be silent before `/health` counts it as stalled. */
+  readonly stallAfterMs?: number;
+  /** The write-ahead log size at which `/health` reports the engine unhealthy. */
+  readonly walBytesLimit?: number;
   readonly logger?: FastifyLoggerOptions | false;
 }
 
@@ -409,11 +423,23 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     transaction: (callback) => database.transaction(callback),
   });
 
-  app.get("/health", async () => ({
-    status: "ok",
-    engine: "ready",
-    version: "dev",
-  }));
+  registerHealthRoutes(app, {
+    database,
+    eventBroker,
+    ...(options.supervisorHealth === undefined
+      ? {}
+      : { supervisor: options.supervisorHealth }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.sweepStaleMs === undefined
+      ? {}
+      : { sweepStaleMs: options.sweepStaleMs }),
+    ...(options.stallAfterMs === undefined
+      ? {}
+      : { stallAfterMs: options.stallAfterMs }),
+    ...(options.walBytesLimit === undefined
+      ? {}
+      : { walBytesLimit: options.walBytesLimit }),
+  });
 
   /**
    * The engine's own answer to "can this node start, and if not, which level is empty".

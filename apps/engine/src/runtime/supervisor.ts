@@ -78,6 +78,14 @@ export interface RunSupervisorOptions {
   commandDeliveryTimeoutMs?: number;
   clock?: () => string;
   sleep?: (milliseconds: number) => Promise<void>;
+  /**
+   * How often an idle loop runs its sweep: expired leases, stale commands, and
+   * runs whose provider went silent. It is also the supervisor's own heartbeat —
+   * `GET /health` reads how long ago the last one ran.
+   */
+  idleSweepMs?: number;
+  /** How long a run may produce nothing before the sweep says it stalled. */
+  stallAfterMs?: number;
   onError?: (error: SupervisorError) => void;
   /**
    * Called after a settlement commits, with the card that settled.
@@ -153,6 +161,15 @@ export interface SupervisorError {
   readonly message: string;
 }
 
+/** The liveness `GET /health` reads. Everything here is this process's own. */
+export interface SupervisorHealth {
+  readonly owner: string;
+  readonly running: boolean;
+  readonly active_runs: number;
+  readonly stalled_runs: number;
+  readonly last_sweep_at: string | null;
+}
+
 const DEFAULT_LEASE_MS = 30_000;
 const DEFAULT_HEARTBEAT_MS = 5_000;
 const DEFAULT_MAX_CONCURRENCY = 4;
@@ -162,6 +179,19 @@ const RECOVERY_BATCH_SIZE = 100;
 
 /** The interval the loop waits before re-scanning a queue it found nothing in. */
 const IDLE_SCAN_MS = 100;
+
+/** The sweep that runs when there is nothing to launch: 15 seconds. */
+const DEFAULT_IDLE_SWEEP_MS = 15_000;
+
+/**
+ * How long a provider turn may go silent before the engine says so.
+ *
+ * A turn that is thinking — a long tool call, a large file read — legitimately
+ * produces nothing for a while, so this is well past a normal gap. It is not a
+ * timeout: the run is not killed, because killing it would throw away work that
+ * is probably still happening. It is a fact recorded where a person can see it.
+ */
+const DEFAULT_STALL_AFTER_MS = 120_000;
 
 /** Owns provider execution while the database remains the durable queue. */
 export class RunSupervisor {
@@ -237,6 +267,12 @@ export class RunSupervisor {
 
   private readonly clock: () => string;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly idleSweepMs: number;
+  private readonly stallAfterMs: number;
+  /** When the last idle sweep started, as the engine's clock saw it. */
+  private lastSweepAt: string | null = null;
+  /** Runs already reported stalled, with the newest event id at that moment. */
+  private readonly stalled = new Map<number, number>();
   private readonly onError: (error: SupervisorError) => void;
   private readonly active = new Map<number, ActiveRun>();
   private readonly commandSweep: CommandSweep = { lastSweepMs: 0 };
@@ -322,6 +358,14 @@ export class RunSupervisor {
     this.onSettled = options.onSettled;
     this.clock = options.clock ?? systemClock;
     this.sleep = options.sleep ?? defaultSleep;
+    this.idleSweepMs = positiveInteger(
+      options.idleSweepMs ?? DEFAULT_IDLE_SWEEP_MS,
+      "idleSweepMs",
+    );
+    this.stallAfterMs = positiveInteger(
+      options.stallAfterMs ?? DEFAULT_STALL_AFTER_MS,
+      "stallAfterMs",
+    );
     this.onError = options.onError ?? (() => {});
     this.context = {
       database: this.database,
@@ -387,6 +431,9 @@ export class RunSupervisor {
       throw error;
     }
     if (this.stopping) return;
+    // The first sweep's deadline is now: a health check that read "no sweep ever
+    // happened" would call a freshly booted engine wedged.
+    if (this.lastSweepAt === null) this.lastSweepAt = this.clock();
     this.loopPromise = this.loop();
   }
 
@@ -632,7 +679,12 @@ export class RunSupervisor {
         }
         if (launched || progressed) continue;
       }
-      await this.waitForWork();
+      // A wake is work to do; the timeout is the sweep. Both are the same wait,
+      // because a loop that only ever woke on a write would never notice a lease
+      // that stopped being renewed.
+      if ((await this.waitForWork()) === "sweep" && !this.stopping) {
+        this.sweepIdle();
+      }
     }
   }
 
@@ -679,21 +731,114 @@ export class RunSupervisor {
     this.wakeResolver = null;
   }
 
-  private async waitForWork(): Promise<void> {
+  /** Waits for a write that needs the loop, or for the sweep's deadline. */
+  private async waitForWork(): Promise<"work" | "sweep"> {
     if (this.wakeRequested) {
       this.wakeRequested = false;
-      return;
+      return "work";
     }
-    await new Promise<void>((resolve) => {
-      this.wakeResolver = () => {
-        this.wakeRequested = false;
-        resolve();
-      };
-      if (this.wakeRequested) {
-        this.wakeResolver = null;
-        this.wakeRequested = false;
-        resolve();
+    return Promise.race([
+      new Promise<"work">((resolve) => {
+        this.wakeResolver = () => {
+          this.wakeRequested = false;
+          resolve("work");
+        };
+        if (this.wakeRequested) {
+          this.wakeResolver = null;
+          this.wakeRequested = false;
+          resolve("work");
+        }
+      }),
+      this.sleep(this.idleSweepMs).then(() => "sweep" as const),
+    ]);
+  }
+
+  /**
+   * The loop with nothing to launch: repair what a dead or wedged turn left.
+   *
+   * Three jobs, all of them things that only matter when nobody is pressing
+   * anything. Expired leases are reclaimed, because a lease nobody renews is a
+   * run nobody is working on. Stale command claims are released, because the
+   * answer a person gave must not sit behind a claim from a turn that ended.
+   * And a run that has produced nothing for a long time is written down, because
+   * a silent card and a working card look identical otherwise.
+   */
+  private sweepIdle(): void {
+    this.lastSweepAt = this.clock();
+    try {
+      drainReclaimed(
+        this.context,
+        () => this.queue.reclaimExpired(this.clock(), RECOVERY_BATCH_SIZE),
+        RECOVERY_BATCH_SIZE,
+      );
+    } catch (error) {
+      this.reportError("idle_sweep_leases", error);
+    }
+    try {
+      sweepStaleClaims(this.context, this.commandSweep);
+    } catch (error) {
+      this.reportError("idle_sweep_commands", error);
+    }
+    this.reportStalls();
+  }
+
+  /** Writes `run.stalled` once per silent stretch, never once per sweep. */
+  private reportStalls(): void {
+    const nowMs = Date.parse(this.clock());
+    for (const runId of [...this.stalled.keys()]) {
+      if (!this.active.has(runId)) this.stalled.delete(runId);
+    }
+    if (!Number.isFinite(nowMs)) return;
+
+    for (const item of [...this.active.values()]) {
+      if (item.phase !== "preparing" && item.phase !== "executing") continue;
+      try {
+        const run = this.runs.getRun(item.runId);
+        if (run === null) continue;
+        const row = this.database.sqlite
+          .prepare(
+            "select max(id) as id, max(created_at) as at from events where run_id = ?",
+          )
+          .get(item.runId) as { id: number | null; at: string | null };
+        const lastEventId = row.id ?? 0;
+        const reported = this.stalled.get(item.runId);
+        // Output since the last report: the turn is alive again, and a later
+        // silence is a new fact worth writing down.
+        if (reported !== undefined) {
+          if (lastEventId > reported) this.stalled.delete(item.runId);
+          continue;
+        }
+        // No event at all means nothing has happened for this run since it was
+        // created, which is the case a stall report is for.
+        const lastMs = row.at === null ? Number.NaN : Date.parse(row.at);
+        if (!Number.isFinite(lastMs)) continue;
+        const silentForMs = nowMs - lastMs;
+        if (silentForMs < this.stallAfterMs) continue;
+        const event = this.appendEvent(run, item.node, "run.stalled", {
+          silent_for_ms: silentForMs,
+          phase: item.phase,
+        });
+        this.stalled.set(item.runId, event.id);
+        this.publish(event);
+      } catch (error) {
+        this.reportError("idle_sweep_stall", error, item.runId);
       }
-    });
+    }
+  }
+
+  /**
+   * What `GET /health` reports about this engine.
+   *
+   * The sweep is the heartbeat: a supervisor whose loop is wedged stops sweeping,
+   * and `last_sweep_at` going stale is how a watchdog tells "idle" from "stuck".
+   */
+  get health(): SupervisorHealth {
+    return {
+      owner: this.owner,
+      running: this.started && !this.stopping,
+      active_runs: this.active.size,
+      stalled_runs: this.stalled.size,
+      last_sweep_at: this.lastSweepAt,
+    };
   }
 }

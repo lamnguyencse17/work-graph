@@ -335,6 +335,7 @@ export async function startEngineServer(
       durableCommands,
       questionRunner,
       clock,
+      supervisorHealth: () => supervisor?.health ?? null,
       enqueueRun: (runId) => supervisor?.enqueue(runId),
       cancelRun: async (runId) => (await supervisor?.cancel(runId)) ?? false,
       // Only an adapter this process runs is reported; a disabled one is absent

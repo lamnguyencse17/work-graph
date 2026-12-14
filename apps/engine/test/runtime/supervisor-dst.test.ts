@@ -254,6 +254,11 @@ function supervisorFor(
     owner,
     leaseMs: overrides.leaseMs ?? 2_000,
     heartbeatMs: overrides.heartbeatMs ?? 500,
+    // The sweep is part of the simulation: at the real 15s it would never fire in
+    // a slice this short, and the point of the milliseconds here is that every
+    // deadline — lease, heartbeat, sweep, stall — is reachable.
+    idleSweepMs: 1_000,
+    stallAfterMs: 4_000,
     commandPollMs: 250,
     cancelTimeoutMs: overrides.cancelTimeoutMs ?? 1_000,
     ...(overrides.durableCommands === undefined
