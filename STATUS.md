@@ -30,7 +30,7 @@ and the canvas are two views of it.
 | `pnpm knip`, `pnpm invariants`  | clean                                              | 2B merge, `3458d55`                       |
 | `pnpm check:desktop`            | cargo check, fmt, clippy `-D warnings`, 12 tests   | checkpoint 2, `f6b655c`                   |
 | `pnpm e2e`                      | 15 specs passed, 2.0m                              | checkpoint 2, `fee1636`                   |
-| `pnpm perf`                     | 4 cases passed (board render at 50/100/200 stages) | checkpoint 1, `a3e126e`                   |
+| `pnpm perf`                     | 4 cases passed (board render at 50/100/200 stages) | checkpoint 2, `f6b655c`                   |
 | `pnpm walk:ux`                  | 71 pass, 2 `live`, 0 failed                        | checkpoint 2, `f6b655c`                   |
 | `live:providers`, `live:dialog` | measured 2026-12-08, Claude 2.1.339                | needs authorization: costs provider turns |
 
