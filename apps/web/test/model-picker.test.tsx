@@ -106,3 +106,60 @@ describe("model picker", () => {
     expect(onChange).toHaveBeenCalledWith(null);
   });
 });
+
+describe("model picker keys", () => {
+  it("closes only itself on Escape, so the dialog it was opened in stays up", () => {
+    // The picker lives inside Settings, whose Escape handler is on `document`.
+    // A key that bubbled would close the surface the person is still working in.
+    const closeDialog = vi.fn();
+    document.addEventListener("keydown", closeDialog);
+    render(
+      <ModelPicker
+        label="Model"
+        value={null}
+        models={models}
+        onChange={() => {}}
+        emptyLabel="Profile default"
+        groupFallback="This profile"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Model/ }));
+
+    fireEvent.keyDown(screen.getByLabelText("Search model models"), {
+      key: "Escape",
+    });
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(closeDialog).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", closeDialog);
+  });
+
+  it("walks the options with the arrows, from the field and back to it", () => {
+    render(
+      <ModelPicker
+        label="Model"
+        value={null}
+        models={models}
+        onChange={() => {}}
+        emptyLabel="Profile default"
+        groupFallback="This profile"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Model/ }));
+    const search = screen.getByLabelText("Search model models");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[0]).toHaveFocus();
+
+    fireEvent.keyDown(screen.getAllByRole("option")[0]!, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[1]).toHaveFocus();
+
+    fireEvent.keyDown(screen.getAllByRole("option")[1]!, { key: "ArrowUp" });
+    expect(screen.getAllByRole("option")[0]).toHaveFocus();
+
+    // Up from the first row is the field, so a search can be corrected without
+    // reaching for the mouse.
+    fireEvent.keyDown(screen.getAllByRole("option")[0]!, { key: "ArrowUp" });
+    expect(search).toHaveFocus();
+  });
+});
