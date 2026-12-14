@@ -123,7 +123,7 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `2A` | `feat/v2-2a-shared-contracts` | Merged (`a44d108`, `93368c8`), closed on the branch by `51b10cd` (response + SSE validation) and `9488904` (branded ids) | removed | Yes: 128 / 2,334, e2e 13 |
 | `2B` | `feat/v2-2b-eslint-ci-hooks` | Merged (`37a4d08`, `1a4af6e`, `c8b9427`) into `3458d55` | removed | Yes: 128 / 2,350, `pnpm knip` clean, invariants green |
 | `2C` | `feat/v2-2c-test-depth` | Pending | `../wg-wt-2c` | No |
-| `2D` | `feat/v2-2d-core-ux` | Pending | `../wg-wt-2d` | No |
+| `2D` | `feat/v2-2d-core-ux` | Merged `e1f66f2` | removed | Yes |
 | `2E` | `feat/v2-2e-scoped-approvals` | Pending | `../wg-wt-2e` | No |
 | `3A` | `feat/v2-3a-arch-cleanup` | Pending | `../wg-wt-3a` | No |
 | `3B` | `feat/v2-3b-dst-watchdog` | Pending | `../wg-wt-3b` | No |
