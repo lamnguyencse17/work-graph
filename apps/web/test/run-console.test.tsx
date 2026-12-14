@@ -333,6 +333,22 @@ describe("RunConsole", () => {
     expect(line).toBeVisible();
   });
 
+  it("keeps every attempt reachable, with the newest shown first", () => {
+    // A retry exists because the earlier attempt failed; comparing the two is why
+    // the engine keeps both, so the console must not drop the older one.
+    const older = run({ id: ids.runId(3), attempt: 1, status: "failed" });
+    const newer = run({ id: ids.runId(9), attempt: 2, status: "running" });
+    boardValue = { boardId: "b_1", graph: { runs: [older, newer] } };
+    render(<RunConsole node={node} subscribe={stream([])} />);
+
+    const picker = screen.getByLabelText("Attempt");
+    expect(picker).toHaveValue(String(ids.runId(9)));
+
+    fireEvent.change(picker, { target: { value: String(ids.runId(3)) } });
+
+    expect(screen.getByText("Attempt 1 · failed")).toBeInTheDocument();
+  });
+
   it("shows a tool call's arguments and result when they are asked for", () => {
     // A call that behaved unexpectedly is diagnosed from what it was given and what
     // came back; both are in the row already, one click away.

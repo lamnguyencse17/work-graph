@@ -46,13 +46,18 @@ export function RunConsole({
   readonly subscribe?: StreamSubscriber;
 }) {
   const board = useBoard();
-  const run = (board.graph?.runs ?? [])
+  // Every attempt on this card, newest first: a retried task keeps its history, and a
+  // person comparing a failed attempt with the retry that worked is the reason the
+  // engine stores both.
+  const attempts = (board.graph?.runs ?? [])
     .filter((candidate) => candidate.node_id === node.id)
-    .reduce<Run | null>(
-      (latest, candidate) =>
-        latest === null || candidate.id > latest.id ? candidate : latest,
-      null,
-    );
+    .sort((left, right) => right.id - left.id);
+  // The newest run is what a person arrives for; an older one is chosen deliberately.
+  const [chosenRunId, setChosenRunId] = useState<number | null>(null);
+  const run =
+    attempts.find((candidate) => candidate.id === chosenRunId) ??
+    attempts[0] ??
+    null;
   const [events, setEvents] = useState<Event[]>([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -166,6 +171,27 @@ export function RunConsole({
     <section className="run-console" aria-label="Run console">
       <header className="run-console-header">
         <h3>Run console</h3>
+        {attempts.length > 1 ? (
+          <label className="run-console-attempt">
+            <span>Attempt</span>
+            <select
+              value={run?.id ?? ""}
+              onChange={(event) =>
+                setChosenRunId(
+                  event.currentTarget.value === ""
+                    ? null
+                    : Number(event.currentTarget.value),
+                )
+              }
+            >
+              {attempts.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.attempt} · {candidate.status}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {run === null ? (
           <span className="run-console-meta">No run yet</span>
         ) : (

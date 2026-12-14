@@ -1450,3 +1450,21 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Choosing an attempt: the newest is the default, an older one is deliberate. */
+.run-console-attempt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.run-console-attempt select {
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+}
