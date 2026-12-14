@@ -1328,3 +1328,18 @@
 .handoff-error {
   color: #a61b1b;
 }
+
+/* The rest of a long answer, opened where it was read. */
+.output-more {
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.output-more:hover {
+  border-color: var(--primary);
+}
