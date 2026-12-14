@@ -19,7 +19,7 @@ const createdAt = "2026-11-29T00:00:00.000Z";
 const directories: string[] = [];
 
 /** The same stage row `insertStageNode` writes, for a handler-less connection. */
-function insertStageNodeRaw(handle: Database): void {
+function insertStageNodeRaw(handle: Database.Database): void {
   handle
     .prepare(
       `insert into nodes (id, board_id, kind, title, body, workflow_state, "order", stage_json, retry_policy_json, created_at, updated_at)

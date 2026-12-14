@@ -365,8 +365,14 @@ describe("providerProfileSchema", () => {
     expect(providerProfileSchema.safeParse(payload).success).toBe(true);
   });
 
-  it("rejects an unsupported provider platform", () => {
+  it("accepts an OpenAI-compatible endpoint profile", () => {
     const payload = { ...validProvider(), platform: "openai" };
+
+    expect(providerProfileSchema.parse(payload).platform).toBe("openai");
+  });
+
+  it("rejects a provider platform no adapter declares", () => {
+    const payload = { ...validProvider(), platform: "cursor" };
 
     expect(providerProfileSchema.safeParse(payload).success).toBe(false);
   });

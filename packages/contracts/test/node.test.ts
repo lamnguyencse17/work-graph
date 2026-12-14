@@ -144,8 +144,10 @@ describe("nodeSchema", () => {
     expect(nodeSchema.safeParse(payload).success).toBe(false);
   });
 
-  it("rejects an unsupported executor platform", () => {
-    const payload = { ...validNode(), executor_platform: "openai" };
+  it("rejects an executor platform no adapter declares", () => {
+    // The vocabulary is durable and the engine registers `openai` against it, so
+    // the unknown-slug case has to use one nothing declares.
+    const payload = { ...validNode(), executor_platform: "cursor" };
 
     expect(nodeSchema.safeParse(payload).success).toBe(false);
   });
