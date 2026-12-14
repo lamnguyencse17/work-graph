@@ -32,6 +32,7 @@ import {
   type CloseResult,
 } from "../shared/process";
 import { effortArguments } from "../effort-levels";
+import { HERMES_DESCRIPTOR } from "./descriptor";
 import { hermesChildEnvironment } from "./environment";
 import type { HermesProfileSnapshot } from "./discovery";
 import {
@@ -253,7 +254,7 @@ export class HermesProvider implements RunProvider {
       this.profile.provider,
       // A level the platform does not advertise throws here, before a child
       // exists, so the run is refused rather than run without the setting.
-      ...effortArguments("hermes", this.effort()),
+      ...effortArguments(HERMES_DESCRIPTOR, this.effort()),
       "--toolsets",
       this.resolvedToolsets(),
       // Named skills are a launch argument: a resumed session keeps the policy it

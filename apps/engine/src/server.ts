@@ -2,18 +2,17 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FastifyInstance } from "fastify";
-import type { Run, WorkNode } from "@work-graph/contracts";
+import {
+  isEnvironmentVariableName,
+  type Run,
+  type WorkNode,
+} from "@work-graph/contracts";
 import { closeDatabase, openDatabase, type DatabaseHandle } from "./db/client";
 import { EventBroker } from "./events";
 import { GraphRepository } from "./graph/repository";
 import { buildServer } from "./http/server";
 import { RunQueueRepository } from "./runtime/queue";
-import {
-  MAX_RUN_BUDGET_SECONDS,
-  ProviderRunError,
-  type RunProvider,
-} from "./runtime/provider";
-import { createClaudeProviderFactory } from "./providers/claude/factory";
+import { MAX_RUN_BUDGET_SECONDS, type RunProvider } from "./runtime/provider";
 import { MAX_TURNS_LIMIT as CLAUDE_MAX_TURNS_LIMIT } from "./providers/claude/provider";
 import type { ClaudeRuntimeConfig } from "./providers/claude/factory";
 import { RunSupervisor } from "./runtime/supervisor";
@@ -26,10 +25,14 @@ import { RunCommandService } from "./runs/commands";
 import { RunCommandRepository } from "./runs/commands-repository";
 import { DurableRunCommandService } from "./runs/commands-service";
 import { WorkflowMetadataRepository } from "./workflow/repository";
+import type { HermesRuntimeConfig } from "./providers/hermes/factory";
+import type { OpenAiCompatibleRuntimeConfig } from "./providers/openai-compatible/factory";
 import {
-  createHermesProviderFactory,
-  type HermesRuntimeConfig,
-} from "./providers/hermes/factory";
+  claudeRegistration,
+  hermesRegistration,
+  openAiCompatibleRegistration,
+} from "./providers/adapters";
+import { ProviderRegistry } from "./providers/registry";
 import { createSkillCatalog, type SkillRoot } from "./skills/catalog";
 import { DEFAULT_BROWSER_CDP_URL } from "./http/routes/browser";
 
@@ -46,6 +49,7 @@ export interface EngineConfig {
   readonly workspaceRoot: string;
   readonly hermes?: HermesRuntimeConfig;
   readonly claude?: ClaudeRuntimeConfig;
+  readonly openai?: OpenAiCompatibleRuntimeConfig;
   /**
    * Where this install keeps its skills, when the defaults are not the answer.
    * The lane form offers what the crawl finds, so a test can point it at a
@@ -185,6 +189,35 @@ export function loadEngineConfig(
       "WORK_GRAPH_CLAUDE_MAX_BUDGET_USD must be a positive number of dollars.",
     );
   }
+  // A third adapter, configured the same way as the other two: its own enable
+  // switch, its own knobs, and nothing validated when it is off.
+  const openAiEnabled = env.WORK_GRAPH_OPENAI_ENABLED === "1";
+  const openAiBaseUrl = openAiEnabled
+    ? (env.WORK_GRAPH_OPENAI_BASE_URL ?? "").trim()
+    : "";
+  if (openAiEnabled && openAiBaseUrl === "") {
+    throw new Error(
+      "WORK_GRAPH_OPENAI_BASE_URL must name the endpoint when the OpenAI-compatible adapter is enabled.",
+    );
+  }
+  const openAiRequestTimeoutMs = openAiEnabled
+    ? requireBoundedInt(
+        "WORK_GRAPH_OPENAI_TIMEOUT_SECONDS",
+        env.WORK_GRAPH_OPENAI_TIMEOUT_SECONDS,
+        600,
+        3_600,
+      ) * 1_000
+    : 600_000;
+  const openAiApiKeyEnv = (env.WORK_GRAPH_OPENAI_API_KEY_ENV ?? "").trim();
+  if (
+    openAiEnabled &&
+    openAiApiKeyEnv !== "" &&
+    !isEnvironmentVariableName(openAiApiKeyEnv)
+  ) {
+    throw new Error(
+      "WORK_GRAPH_OPENAI_API_KEY_ENV must name an environment variable, not hold a key.",
+    );
+  }
   const hermesMaxTurns = hermesEnabled
     ? requireBoundedInt(
         "WORK_GRAPH_HERMES_MAX_TURNS",
@@ -223,6 +256,16 @@ export function loadEngineConfig(
             // an approval layer; without it a command tool is withheld.
             unattendedApprovals:
               env.WORK_GRAPH_CLAUDE_UNATTENDED_APPROVALS === "1",
+          },
+        }
+      : {}),
+    ...(openAiEnabled
+      ? {
+          openai: {
+            baseUrl: openAiBaseUrl,
+            apiKeyEnv: openAiApiKeyEnv === "" ? null : openAiApiKeyEnv,
+            requestTimeoutMs: openAiRequestTimeoutMs,
+            version: "openai-compatible-v1",
           },
         }
       : {}),
@@ -316,6 +359,28 @@ export async function startEngineServer(
   // The skills installed on this machine: read from disk for the lane form, and
   // read again per run so a named skill is only sent when this install has it.
   const skillCatalog = createSkillCatalog(config.skillRoots);
+  // One registry, built from the adapters this process is configured to run.
+  // This block is the whole registration surface: a provider is an adapter
+  // module, and nothing else in the tree names a platform.
+  const providers = new ProviderRegistry();
+  if (config.hermes !== undefined) {
+    providers.register(
+      hermesRegistration(
+        { graph, runs, comments, skills: skillCatalog },
+        config.hermes,
+      ),
+    );
+  }
+  if (config.claude !== undefined) {
+    providers.register(
+      claudeRegistration({ graph, runs, comments }, config.claude),
+    );
+  }
+  if (config.openai !== undefined) {
+    providers.register(
+      openAiCompatibleRegistration({ graph, runs, comments }, config.openai),
+    );
+  }
   let supervisor: RunSupervisor | undefined;
   let app: FastifyInstance | undefined;
 
@@ -332,17 +397,19 @@ export async function startEngineServer(
       cancelRun: async (runId) => (await supervisor?.cancel(runId)) ?? false,
       // Only an adapter this process runs is reported; a disabled one is absent
       // rather than an entry that cannot start a run.
+      // A disabled adapter is absent rather than an entry that cannot start a run.
+      providers,
       platforms: {
-        enabled: [
-          ...(config.hermes === undefined ? [] : (["hermes"] as const)),
-          ...(config.claude === undefined ? [] : (["claude"] as const)),
-        ],
+        enabled: providers.platforms(),
         ...(config.hermes === undefined
           ? {}
           : { hermesBinary: config.hermes.binary }),
         ...(config.claude === undefined
           ? {}
           : { claudeBinary: config.claude.binary }),
+        ...(config.openai === undefined
+          ? {}
+          : { endpointBaseUrl: config.openai.baseUrl }),
       },
       // Crawled once per five seconds: the lane form reads it when it opens, and
       // every run reads it to keep only names this install actually has.
@@ -357,33 +424,14 @@ export async function startEngineServer(
     // Composed once: each factory answers only for its own platform and returns
     // null otherwise, so a Claude node never gets a Hermes provider. Building them
     // per run would also re-probe the installed CLI on every run.
-    const hermesFactory =
-      config.hermes === undefined
-        ? null
-        : createHermesProviderFactory(
-            { graph, runs, comments, skills: skillCatalog },
-            config.hermes,
-          );
-    const claudeFactory =
-      config.claude === undefined
-        ? null
-        : createClaudeProviderFactory({ graph, runs, comments }, config.claude);
+    // The registry answers for a run's platform and refuses one nothing
+    // registered. Composed once: each factory answers only for its own platform,
+    // so a Claude node never gets a Hermes provider, and building them per run
+    // would re-probe an installed CLI on every turn.
     const providerFactory = async (input: {
       run: Run;
       node: WorkNode;
-    }): Promise<RunProvider> => {
-      const provider =
-        (await hermesFactory?.(input)) ??
-        (await claudeFactory?.(input)) ??
-        null;
-      if (provider === null) {
-        throw new ProviderRunError("executor_unavailable", "non_retriable", {
-          platform: input.run.platform,
-          reason: "no adapter is registered for this platform",
-        });
-      }
-      return provider;
-    };
+    }): Promise<RunProvider> => providers.create(input);
 
     supervisor = new RunSupervisor({
       database,

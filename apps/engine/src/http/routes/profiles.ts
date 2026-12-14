@@ -8,6 +8,8 @@ import {
   type PlatformsResponse,
   detectPlatforms,
 } from "../../providers/detection";
+import { descriptorOnlyRegistry } from "../../providers/descriptors";
+import type { ProviderRegistry } from "../../providers/registry";
 import {
   assertEffortForPlatform,
   assertReviewerModelKept,
@@ -29,9 +31,16 @@ export function registerProfileRoutes(
     graph: GraphRepository;
     database: DatabaseHandle;
     platforms: PlatformDetectionOptions | undefined;
+    /**
+     * The adapters this process runs; detection probes exactly these. Absent in
+     * a test server that has no adapters, where the shipped declarations are
+     * still what a profile and the picker are checked against.
+     */
+    providers?: ProviderRegistry;
   },
 ): void {
   const { graph, database, platforms } = deps;
+  const providers = deps.providers ?? descriptorOnlyRegistry();
 
   app.get("/api/provider-profiles", async () => ({
     profiles: graph.listProviderProfiles().map(providerProfileView),
@@ -51,7 +60,10 @@ export function registerProfileRoutes(
     if (lastDetection !== null && now - lastDetection.at < detectionTtlMs) {
       return lastDetection.value;
     }
-    const value = await detectPlatforms(platforms);
+    const value = await detectPlatforms(
+      platforms,
+      providers.list().map((provider) => provider.descriptor),
+    );
     lastDetection = { at: now, value };
     return value;
   });
@@ -67,7 +79,11 @@ export function registerProfileRoutes(
       created_at: now,
       updated_at: now,
     });
-    assertEffortForPlatform(candidate.platform, candidate.effort ?? null);
+    assertEffortForPlatform(
+      candidate.platform,
+      candidate.effort ?? null,
+      providers,
+    );
 
     const duplicate = graph
       .listProviderProfiles()
@@ -105,7 +121,11 @@ export function registerProfileRoutes(
       created_at: existing.created_at,
       updated_at: new Date().toISOString(),
     });
-    assertEffortForPlatform(candidate.platform, candidate.effort ?? null);
+    assertEffortForPlatform(
+      candidate.platform,
+      candidate.effort ?? null,
+      providers,
+    );
     if (candidate.role_defaults.worker === null) {
       assertWorkerModelKept(graph, id, null);
     }

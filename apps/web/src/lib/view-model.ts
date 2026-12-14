@@ -1,4 +1,3 @@
-import { PROVIDER_EFFORT_LEVELS } from "@work-graph/contracts";
 import type { Column, Run, StageNode, WorkNode } from "@work-graph/contracts";
 
 export interface ColumnGroup {
@@ -40,8 +39,16 @@ export function isActiveRun(run: Pick<Run, "status">): boolean {
  * already needed the same words: a card that falls back to the platform when no
  * profile is set, and the note that names the executor a live run recorded.
  */
+const PLATFORM_LABELS: Partial<Record<Run["platform"], string>> = {
+  hermes: "Hermes",
+  claude: "Claude Code",
+  openai: "OpenAI-compatible",
+};
+
 export function platformLabel(platform: Run["platform"]): string {
-  return platform === "hermes" ? "Hermes" : "Claude Code";
+  // A platform this build does not know still reads as itself rather than as
+  // another provider's name: the engine's registry is what says which exist.
+  return PLATFORM_LABELS[platform] ?? platform;
 }
 
 /**
@@ -58,13 +65,16 @@ export const PLATFORM_OPTIONS: ReadonlyArray<{
 ];
 
 /**
- * The effort levels each CLI documents in `--help` today. The form offers these
- * until `GET /api/platforms` answers, because that call re-reads the levels and
- * a CLI that grows one must show it without a code change.
+ * The effort levels the form offers before the engine answers. The engine's
+ * registry is the source of truth — `GET /api/platforms` returns each adapter's
+ * own declaration — and this is only the first paint, so a missing entry costs a
+ * moment rather than a wrong list.
  */
 export const DOCUMENTED_EFFORT_LEVELS: Record<Run["platform"], string[]> = {
-  hermes: [...PROVIDER_EFFORT_LEVELS.hermes],
-  claude: [...PROVIDER_EFFORT_LEVELS.claude],
+  hermes: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+  claude: ["low", "medium", "high", "xhigh", "max"],
+  // The endpoint adapter passes no reasoning flag today, so it offers none.
+  openai: [],
 };
 
 export function groupNodesByColumn(

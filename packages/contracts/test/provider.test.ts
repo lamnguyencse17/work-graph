@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { platformSchema } from "../src/scalars";
 import {
   effortForModel,
   effortForRole,
-  PROVIDER_EFFORT_LEVELS,
   providerEffortSchema,
   providerProfileSchema,
   runProviderOutputSchema,
@@ -711,18 +711,16 @@ describe("providerProfileSchema", () => {
     expect(messages).not.toContain(secret);
   });
 
-  it("names a documented level for every platform in one table", () => {
-    // One table serves the engine's refusal, the detection endpoint and the form's
-    // fallback. A level the enum does not know would be refused by the parse before
-    // any adapter saw it, so this catches the pair drifting apart.
-    for (const [platform, levels] of Object.entries(PROVIDER_EFFORT_LEVELS)) {
-      expect(levels.length, platform).toBeGreaterThan(0);
-      for (const level of levels) {
-        expect(
-          providerEffortSchema.safeParse(level).success,
-          `${platform}: ${level}`,
-        ).toBe(true);
-      }
+  it("names every platform as a durable slug the registry can register", () => {
+    // The contract owns the slug vocabulary because it is durable data: a run row
+    // and a profile row carry it, and the database's CHECK constraints are
+    // generated from this enum. Which levels a platform takes is the adapter's
+    // own declaration (see `providers/registry.ts` in the engine), so the two
+    // lists are no longer one table that can drift.
+    expect(platformSchema.options.length).toBeGreaterThan(0);
+    for (const platform of platformSchema.options) {
+      expect(platform).toMatch(/^[a-z][a-z0-9_-]*$/);
+      expect(providerEffortSchema.options.length).toBeGreaterThan(0);
     }
   });
 });

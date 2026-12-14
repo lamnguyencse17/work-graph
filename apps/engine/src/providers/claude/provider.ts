@@ -19,6 +19,7 @@ import {
   type RunProvider,
 } from "../../runtime/provider";
 import { effortArguments } from "../effort-levels";
+import { CLAUDE_DESCRIPTOR } from "./descriptor";
 import { writeLine, writeLineAwaited } from "./stdin";
 import { CLAUDE_CAPABILITIES, type ClaudeCapabilities } from "./discovery";
 import {
@@ -281,7 +282,7 @@ export class ClaudeProvider implements RunProvider {
     // Validated once, here: an argv that cannot be applied is refused before a
     // run is created rather than silently dropped from the command line.
     this.effort = options.effort ?? null;
-    effortArguments("claude", this.effort);
+    effortArguments(CLAUDE_DESCRIPTOR, this.effort);
     this.runBudgetSeconds = options.runBudgetSeconds;
     this.allowedTools = allowedTools;
     this.deniedTools = deniedTools;
@@ -366,7 +367,7 @@ export class ClaudeProvider implements RunProvider {
     if (this.maxBudgetUsd !== null) {
       args.push("--max-budget-usd", String(this.maxBudgetUsd));
     }
-    args.push(...effortArguments("claude", this.effort));
+    args.push(...effortArguments(CLAUDE_DESCRIPTOR, this.effort));
     const sessionId = this.recordedSession(run);
     // The exact recorded id or nothing: never `--continue`, never `latest`.
     if (sessionId !== null) args.push("--resume", sessionId);
