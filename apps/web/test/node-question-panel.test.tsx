@@ -142,6 +142,12 @@ describe("asking beside the card", () => {
       expect(mocks.escalateQuestion).toHaveBeenCalledWith("n_1", "q_1"),
     );
     expect(await screen.findByText(/handed to run 52/)).toBeInTheDocument();
+    // The confirmation renders from the returned question's `escalated_run_id`, and
+    // the button disappears with it, so the same question cannot be handed over
+    // twice while its run is reading the request.
+    expect(
+      screen.queryByRole("button", { name: "Answer with a run" }),
+    ).toBeNull();
   });
 
   it("attaches a dropped screenshot to the question it is asked with", async () => {

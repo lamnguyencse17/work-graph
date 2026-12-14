@@ -1683,3 +1683,139 @@ describe("validateTransition", () => {
     expect(validateTransition(input)).toEqual(validateTransition(input));
   });
 });
+
+describe("validateTransition refusals the mutation report found unreached", () => {
+  it("refuses a node that belongs to another board", () => {
+    const result = validateTransition(
+      makeInput({ node: makeNode({ board_id: ids.boardId("b_02") }) }),
+    );
+
+    expectIssue(result, "run_ownership_mismatch", ["node", "board_id"]);
+  });
+
+  it("refuses a current column that belongs to another board", () => {
+    const result = validateTransition(
+      makeInput({
+        currentColumn: makeColumn(
+          "c_running",
+          "running",
+          { allowed_to: ["review", "ready"] },
+          { board_id: ids.boardId("b_02") },
+        ),
+      }),
+    );
+
+    expectIssue(result, "run_ownership_mismatch", [
+      "currentColumn",
+      "board_id",
+    ]);
+  });
+
+  it("refuses an artifact that belongs to another run", () => {
+    const result = validateTransition(
+      makeInput({ artifacts: [makeArtifact({ run_id: 99 })] }),
+    );
+
+    expect(
+      result.issues.map((entry) => entry.code),
+      "evidence pointing at somebody else's artifact is not evidence",
+    ).toContain("artifact_ownership_mismatch");
+  });
+
+  it("refuses an artifact that is no longer available", () => {
+    const result = validateTransition(
+      makeInput({ artifacts: [makeArtifact({ available: false })] }),
+    );
+
+    expect(result.issues.map((entry) => entry.code)).toContain(
+      "artifact_unavailable",
+    );
+  });
+
+  it("refuses a column whose required check did not pass", () => {
+    const result = validateTransition(
+      makeInput({
+        targetColumn: makeColumn(
+          "c_review",
+          "review",
+          { allowed_from: ["running"], required_checks: ["unit"] },
+          { default_reviewer_profile_id: "pp_reviewer" },
+        ),
+        // A check has to be claimed by the proposal before its stored result is
+        // read; without this the validator reports the check as missing instead.
+        proposal: makeProposal({ completed_checks: ["unit"] }),
+        checks: [makeCheck({ status: "failed" })],
+      }),
+    );
+
+    expect(result.issues.map((entry) => entry.code)).toContain(
+      "required_check_not_passed",
+    );
+  });
+
+  it("asks for human approval when the column requires it and none was requested", () => {
+    const result = validateTransition(
+      makeInput({
+        targetColumn: makeColumn(
+          "c_review",
+          "review",
+          { allowed_from: ["running"], approval_policy: "human_required" },
+          { default_reviewer_profile_id: "pp_reviewer" },
+        ),
+      }),
+    );
+
+    expectIssue(
+      result,
+      "approval_required",
+      ["proposal", "approval_request"],
+      "human approval is required",
+    );
+  });
+
+  it("refuses an approval request whose approver the policy cannot accept", () => {
+    const result = validateTransition(
+      makeInput({
+        targetColumn: makeColumn(
+          "c_review",
+          "review",
+          { allowed_from: ["running"], approval_policy: "human_required" },
+          { default_reviewer_profile_id: "pp_reviewer" },
+        ),
+        proposal: makeProposal({
+          approval_request: { approver: "reviewer", reason: "self review" },
+        }),
+      }),
+    );
+
+    expectIssue(result, "approval_request_mismatch", [
+      "proposal",
+      "approval_request",
+      "approver",
+    ]);
+  });
+
+  it("makes self-approval unreachable, because the run schema refuses both shapes", () => {
+    // `approvalRequestIssues` guards a reviewer run whose `reviewed_run_id` is null or
+    // its own id. Neither can reach the validator: the schema refuses a reviewer run
+    // with no reviewed run, and refuses one pointed at itself. The guard stays as
+    // defence in depth and this case records why it can never be exercised.
+    expect(
+      runSchema.safeParse({
+        ...makeRun(),
+        role: "reviewer",
+        reviewed_run_id: null,
+      }).success,
+      "a reviewer run must name the run it reviewed",
+    ).toBe(false);
+
+    expect(
+      runSchema.safeParse({
+        ...makeRun(),
+        role: "reviewer",
+        reviewed_run_id: 42,
+      }).success,
+      "a reviewer run must not review its own run",
+    ).toBe(false);
+  });
+});

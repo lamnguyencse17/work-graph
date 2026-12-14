@@ -47,10 +47,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Coverage floors arrive with 2C (`@vitest/coverage-v8`); until then this job
-      # runs the same suite `pnpm check` does, so a red test is caught in CI even
-      # while the coverage gate does not exist yet.
-      - run: pnpm test
+      # Coverage floors live in `vitest.config.ts`, measured from this tree and set
+      # one point under it, so this job fails on a real drop in `packages/*/src` or
+      # `apps/engine/src/runtime/` rather than on a number someone liked.
+      - run: pnpm test:coverage
 
   e2e:
     name: end to end
