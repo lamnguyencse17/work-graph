@@ -3118,6 +3118,13 @@ describe("standing approvals", () => {
     expect(String(resolved?.response?.note)).toContain("pnpm test");
     // The provider is unblocked through the same path a person's answer takes.
     expect(fake.commands).toHaveLength(1);
+    // The run's history says what happened: a standing rule answered, not a person.
+    expect(
+      published.filter((event) => event.type === "interaction.auto_approved"),
+    ).toHaveLength(1);
+    expect(
+      published.filter((event) => event.type === "interaction.approved"),
+    ).toHaveLength(0);
 
     fake.release();
     await waitFor(() => runs.getRun(run.id)?.status === "completed");
