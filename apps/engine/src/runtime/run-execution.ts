@@ -20,7 +20,12 @@ import { addMilliseconds, cancelActive, settleRun } from "./run-settlement";
 import { classifySettlement } from "./settlement";
 import { enterRunning } from "./stage-transitions";
 import type { ActiveRun, SupervisorContext } from "./supervisor";
-import { createRunWorkspace, validateRunWorkspace } from "./workspace";
+import { GitWorktreeError, isGitWorktree } from "./git-worktree";
+import {
+  createRunWorkspace,
+  createWorktreeWorkspace,
+  validateRunWorkspace,
+} from "./workspace";
 
 /**
  * One run's turn: the workspace it executes in, the provider it drives, the
@@ -142,6 +147,7 @@ export async function startActive(
     const existing = host.workflow
       .listWorkspaces(item.node.board_id)
       .find((workspace) => workspace.node_id === item.node.id);
+    const workspaceMode = laneWorkspaceMode(host, item.node);
     if (existing !== undefined) {
       validateRunWorkspace({
         workspaceRoot: host.workspaceRoot,
@@ -149,17 +155,36 @@ export async function startActive(
         nodeId: item.node.id,
         path: existing.path,
       });
+      // A lane that opted into isolation must not quietly run in a plain
+      // directory: a pruned worktree looks like a workspace on disk, and a run
+      // that wrote there would report a diff nobody can compare.
+      if (workspaceMode === "git_worktree" && !isGitWorktree(existing.path)) {
+        throw new GitWorktreeError(
+          "not_a_worktree",
+          `The workspace at ${existing.path} is no longer a git worktree, so this lane's workspace_mode cannot be honoured; recreate the workspace or switch the lane back to shared.`,
+        );
+      }
     }
     const workspace =
       existing ??
-      createRunWorkspace({
-        workspaceRoot: host.workspaceRoot,
-        boardId: item.node.board_id,
-        nodeId: item.node.id,
-        runId: run.id,
-        now: host.clock(),
-        store: host.workflow,
-      });
+      (workspaceMode === "git_worktree"
+        ? createWorktreeWorkspace({
+            workspaceRoot: host.workspaceRoot,
+            boardId: item.node.board_id,
+            nodeId: item.node.id,
+            runId: run.id,
+            now: host.clock(),
+            store: host.workflow,
+            repoPath: worktreeRepoPath(host),
+          })
+        : createRunWorkspace({
+            workspaceRoot: host.workspaceRoot,
+            boardId: item.node.board_id,
+            nodeId: item.node.id,
+            runId: run.id,
+            now: host.clock(),
+            store: host.workflow,
+          }));
     if (item.controller.signal.aborted) {
       await cancelActive(host, item);
       return;
@@ -308,6 +333,37 @@ export async function startActive(
 }
 
 class LeaseLostError extends Error {}
+
+/**
+ * Where a node's run does its work, read from its lane.
+ *
+ * A node with no lane is a board-level card and keeps the shared workspace. The
+ * lane's policy is the only source: there is no board default, so a board that
+ * never opted in cannot be isolated by accident.
+ */
+function laneWorkspaceMode(
+  host: SupervisorContext,
+  node: WorkNode,
+): "shared" | "git_worktree" {
+  if (node.stage_node_id === null) return "shared";
+  const lane = host.graph.getStageColumn(node.stage_node_id);
+  return lane?.policy.workspace_mode ?? "shared";
+}
+
+/**
+ * The repository a worktree branch is cut from. Absent configuration is a
+ * refusal, not a fallback: a lane that asked for isolation and silently got a
+ * shared directory would be worse than a run that failed with a reason.
+ */
+function worktreeRepoPath(host: SupervisorContext): string {
+  if (host.worktreeRepoPath === null) {
+    throw new GitWorktreeError(
+      "not_a_repository",
+      "This lane's workspace_mode is git_worktree, but the engine has no WORK_GRAPH_WORKTREE_REPO configured, so there is no repository to branch from.",
+    );
+  }
+  return host.worktreeRepoPath;
+}
 
 function providerExecutionFor(
   host: SupervisorContext,

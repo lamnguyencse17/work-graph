@@ -44,6 +44,12 @@ export interface EngineConfig {
   readonly allowedOrigin: string;
   readonly databasePath: string;
   readonly workspaceRoot: string;
+  /**
+   * The repository a lane with `workspace_mode: "git_worktree"` branches from.
+   * Absent by default: isolation is a setting a person makes, and an install
+   * that names no repository keeps every lane on the shared workspace.
+   */
+  readonly worktreeRepoPath?: string | null;
   readonly hermes?: HermesRuntimeConfig;
   readonly claude?: ClaudeRuntimeConfig;
   /**
@@ -212,6 +218,9 @@ export function loadEngineConfig(
     workspaceRoot: resolve(
       env.WORK_GRAPH_WORKSPACE_ROOT ?? resolve(dataRoot, "workspaces"),
     ),
+    // Unset means a lane that opts into `git_worktree` fails with a message
+    // naming this variable, instead of running somewhere the person did not pick.
+    worktreeRepoPath: emptyToUndefined(env.WORK_GRAPH_WORKTREE_REPO) ?? null,
     ...(claudeEnabled
       ? {
           claude: {
@@ -400,6 +409,7 @@ export async function startEngineServer(
       eventBroker,
       workspaceRoot: config.workspaceRoot,
       versionsRoot: resolve(config.workspaceRoot, "..", "artifact-versions"),
+      worktreeRepoPath: config.worktreeRepoPath ?? null,
       lockPath: resolve(dirname(config.databasePath), "engine.owner"),
       providerFactory,
       onError: (error) => {

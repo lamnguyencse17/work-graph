@@ -229,6 +229,9 @@ export function createDefaultColumns(
       allow_browser: null,
       allow_skills: null,
       allowed_skills: [],
+      // A new board's lanes share the node workspace. Isolation is a grant a
+      // person makes per lane, never a default a template imposes.
+      workspace_mode: "shared",
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,

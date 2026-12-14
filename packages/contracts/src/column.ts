@@ -100,6 +100,15 @@ export const columnPolicySchema = z
      */
     allow_skills: z.boolean().nullable().default(null),
     /**
+     * Where a run in this lane does its work. `shared` (the default) uses the
+     * node's workspace, which every run of the card reuses. `git_worktree` gives
+     * the node its own checkout on `wg/<node-id>`, cut from the configured
+     * repository, so parallel coding tasks cannot edit each other's files and
+     * the run's diff is captured as an artifact. Opt-in per lane: a non-coding
+     * board, or an install with no repository configured, never meets it.
+     */
+    workspace_mode: z.enum(["shared", "git_worktree"]).default("shared"),
+    /**
      * The skills this lane offers its runs, by catalog name. Empty means every
      * skill installed for the adapter. A selection is itself a grant, so it may
      * not sit beside `allow_skills: false`.

@@ -141,6 +141,7 @@ const stageNode = (
         allow_browser: null,
         allow_skills: null,
         allowed_skills: [],
+        workspace_mode: "shared",
       },
       default_executor_profile_id: defaultExecutor,
       default_reviewer_profile_id: null,

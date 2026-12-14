@@ -65,6 +65,7 @@ const stage = {
       allow_browser: null,
       allow_skills: null,
       allowed_skills: [],
+      workspace_mode: "shared",
       advance_on_complete: null,
     },
     default_executor_profile_id: null,
@@ -209,6 +210,7 @@ describe("StageSettingsDialog", () => {
           policy: expect.objectContaining({
             allow_skills: true,
             allowed_skills: ["humanizer"],
+            workspace_mode: "shared",
           }),
         }),
       ),
@@ -241,6 +243,7 @@ describe("StageSettingsDialog", () => {
         policy: {
           ...stage.stage.policy,
           allowed_skills: ["humanizer"],
+          workspace_mode: "shared",
         },
       },
     } as StageNode;
@@ -260,6 +263,7 @@ describe("StageSettingsDialog", () => {
           policy: expect.objectContaining({
             allow_skills: false,
             allowed_skills: [],
+            workspace_mode: "shared",
           }),
         }),
       ),

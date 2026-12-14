@@ -60,6 +60,12 @@ export interface RunSupervisorOptions {
   workspaceRoot: string;
   /** Where each run's copy of a file is kept, so a version is history. */
   versionsRoot?: string;
+  /**
+   * The repository a lane's `git_worktree` workspace mode branches from. Absent
+   * means the mode is unavailable: a lane that opted in fails its run with a
+   * message naming the setting, rather than silently sharing a workspace.
+   */
+  worktreeRepoPath?: string | null;
   provider?: RunProvider;
   providerFactory?: (input: {
     run: Run;
@@ -122,6 +128,8 @@ export interface SupervisorContext {
   readonly eventBroker: EventBroker;
   readonly workspaceRoot: string;
   readonly versionsRoot: string;
+  /** Absent unless the engine was configured with a repository to branch from. */
+  readonly worktreeRepoPath: string | null;
   readonly provider: RunProvider;
   readonly providerFactory: RunSupervisorOptions["providerFactory"] | undefined;
   readonly owner: string;
@@ -175,6 +183,7 @@ export class RunSupervisor {
   private readonly eventBroker: EventBroker;
   private readonly workspaceRoot: string;
   private readonly versionsRoot: string;
+  private readonly worktreeRepoPath: string | null;
   private readonly provider: RunProvider;
   private readonly providerFactory:
     RunSupervisorOptions["providerFactory"] | undefined;
@@ -276,6 +285,7 @@ export class RunSupervisor {
     this.versionsRoot =
       options.versionsRoot ??
       join(options.workspaceRoot, "..", "artifact-versions");
+    this.worktreeRepoPath = options.worktreeRepoPath ?? null;
     this.provider = options.provider ?? new SimulatedProvider();
     this.providerFactory = options.providerFactory;
     this.owner = options.owner ?? `engine_${randomUUID()}`;
@@ -333,6 +343,7 @@ export class RunSupervisor {
       eventBroker: this.eventBroker,
       workspaceRoot: this.workspaceRoot,
       versionsRoot: this.versionsRoot,
+      worktreeRepoPath: this.worktreeRepoPath,
       provider: this.provider,
       providerFactory: this.providerFactory,
       owner: this.owner,

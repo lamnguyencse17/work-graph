@@ -353,6 +353,7 @@ describe("GraphRepository column projection", () => {
         allow_browser: null,
         allow_skills: null,
         allowed_skills: [],
+        workspace_mode: "git_worktree",
       },
       retry_policy: {
         max_attempts: 1,
@@ -390,6 +391,7 @@ describe("GraphRepository column projection", () => {
       approval_policy: "human_required",
       runtime_controlled: true,
       allow_decompose: false,
+      workspace_mode: "git_worktree",
     });
   });
 
