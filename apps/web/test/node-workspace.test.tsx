@@ -374,6 +374,20 @@ describe("NodeWorkspace", () => {
     );
   });
 
+  it("keeps Save changes disabled until the form holds an edit", () => {
+    // A live button on an untouched form asks the reader to re-send what the engine
+    // already has, and leaves them unable to tell whether anything changed.
+    render(<NodeWorkspace node={work} />);
+
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+    fireEvent.change(screen.getByDisplayValue(work.title), {
+      target: { value: "A renamed task" },
+    });
+
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  });
+
   it("offers to delete the task from the inspector, not from the card corner", () => {
     // The delete affordance moved off every card on the board: a mis-aimed click in
     // a corner cost a task, and the corner is where a drag starts.

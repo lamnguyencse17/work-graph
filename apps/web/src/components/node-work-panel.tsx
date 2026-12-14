@@ -150,6 +150,14 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
     retry_policy: node.retry_policy,
   });
   const [pending, setPending] = useState(false);
+  // What the form was filled with, kept so the save button can say whether there is
+  // anything to save. A form whose button is live when nothing changed asks the
+  // reader to re-send data the engine already has, and hides which edits landed.
+  const firstDraft = useRef(draft).current;
+  const criteriaAtOpen = node.acceptance_criteria.join("\n");
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(firstDraft) ||
+    acceptanceCriteriaText !== criteriaAtOpen;
   const profiles = board.profiles.filter(
     (profile) => profile.platform === draft.executor_platform,
   );
@@ -570,7 +578,7 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
           <button
             type="submit"
             className="button primary inspector-save"
-            disabled={pending}
+            disabled={pending || !dirty}
           >
             <Save size={15} /> {pending ? "Saving" : "Save changes"}
           </button>
