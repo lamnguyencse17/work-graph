@@ -151,6 +151,10 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
   });
   const [pending, setPending] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  // What the person asked for while the form held an edit they had not saved. The
+  // action waits here until they say which they meant, so a stray click on a tab
+  // cannot throw away typing.
+  const [pendingLeave, setPendingLeave] = useState<null | (() => void)>(null);
   // What the form was filled with, kept so the save button can say whether there is
   // anything to save. A form whose button is live when nothing changed asks the
   // reader to re-send data the engine already has, and hides which edits landed.
@@ -159,6 +163,18 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
   const dirty =
     JSON.stringify(draft) !== JSON.stringify(firstDraft) ||
     acceptanceCriteriaText !== criteriaAtOpen;
+  /**
+   * Runs a navigation the person asked for, or holds it until they have said what
+   * to do with the edit the form is holding. The held action is the one they asked
+   * for, not a guess at it.
+   */
+  function leave(action: () => void): void {
+    if (!dirty) {
+      action();
+      return;
+    }
+    setPendingLeave(() => action);
+  }
   const profiles = board.profiles.filter(
     (profile) => profile.platform === draft.executor_platform,
   );
@@ -208,7 +224,11 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
         className="node-inspector"
         aria-label={`Workspace for ${node.title}`}
       >
-        <WorkspaceHeader node={node} connections={connections} />
+        <WorkspaceHeader
+          node={node}
+          connections={connections}
+          onClose={() => board.selectNode(null)}
+        />
         <div className="inspector-body">
           <div className="inspector-section-title">Placement</div>
           <p>Between stages</p>
@@ -328,7 +348,11 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
       className="node-inspector"
       aria-label={`Workspace for ${node.title}`}
     >
-      <WorkspaceHeader node={node} connections={connections} />
+      <WorkspaceHeader
+        node={node}
+        connections={connections}
+        onClose={() => leave(() => board.selectNode(null))}
+      />
       {/* A tab bar, as a screen reader has always meant one: one stop in the tab
           order, arrow keys between the tabs, and each panel labelled by the tab that
           owns it. `aria-pressed` on five plain buttons announced five toggles and
@@ -353,7 +377,7 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
               ref={(element) => {
                 tabRefs.current[index] = element;
               }}
-              onClick={() => setTab(entry.id)}
+              onClick={() => leave(() => setTab(entry.id))}
               onKeyDown={(event) => {
                 const last = TABS.length - 1;
                 const next =
@@ -388,6 +412,26 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
           );
         })}
       </div>
+
+      {pendingLeave === null ? null : (
+        <div className="unsaved-warning" role="alert">
+          <span>This task has changes you have not saved.</span>
+          <button type="button" onClick={() => setPendingLeave(null)}>
+            Keep editing
+          </button>
+          <button
+            type="button"
+            className="danger-quiet"
+            onClick={() => {
+              const go = pendingLeave;
+              setPendingLeave(null);
+              go();
+            }}
+          >
+            Discard changes
+          </button>
+        </div>
+      )}
 
       <div
         role="tabpanel"
@@ -645,11 +689,12 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
 function WorkspaceHeader({
   node,
   connections,
+  onClose,
 }: {
   node: WorkNode;
   connections: Edge[];
+  onClose: () => void;
 }) {
-  const board = useBoard();
   const { outgoing, incoming } = partitionEdges(node.id, connections);
   const countLine = dependencyCountLine(outgoing.length, incoming.length);
   return (
@@ -663,7 +708,7 @@ function WorkspaceHeader({
       <button
         type="button"
         className="icon-button"
-        onClick={() => board.selectNode(null)}
+        onClick={onClose}
         aria-label="Close workspace"
       >
         <X size={18} />

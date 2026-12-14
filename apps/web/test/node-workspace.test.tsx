@@ -374,6 +374,61 @@ describe("NodeWorkspace", () => {
     );
   });
 
+  it("holds a tab switch while the form holds an unsaved edit", () => {
+    // A tab click is one keystroke away from the textarea somebody just typed in.
+    render(<NodeWorkspace node={work} />);
+
+    fireEvent.change(screen.getByDisplayValue(work.title), {
+      target: { value: "A renamed task" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Dependencies" }));
+
+    expect(
+      screen.getByText("This task has changes you have not saved."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("keeps the edit when the person chooses to keep editing", () => {
+    render(<NodeWorkspace node={work} />);
+
+    fireEvent.change(screen.getByDisplayValue(work.title), {
+      target: { value: "A renamed task" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Dependencies" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+
+    expect(
+      screen.queryByText("This task has changes you have not saved."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("A renamed task")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("goes where the person asked once they discard the edit", () => {
+    render(<NodeWorkspace node={work} />);
+
+    fireEvent.change(screen.getByDisplayValue(work.title), {
+      target: { value: "A renamed task" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Dependencies" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+
+    expect(
+      screen.queryByText("This task has changes you have not saved."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Dependencies" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("keeps Save changes disabled until the form holds an edit", () => {
     // A live button on an untouched form asks the reader to re-send what the engine
     // already has, and leaves them unable to tell whether anything changed.
