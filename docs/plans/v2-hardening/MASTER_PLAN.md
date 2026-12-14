@@ -151,3 +151,10 @@ left as a silent gap: the bounded auto-retry defaults (`auto_retry`,
 schema default applies to every board, the stage default to the shipped one — and
 artifact relative paths plus one-line summaries need `GraphArtifact` to carry
 them, which is a contract change in `2A` or `2C` territory.
+
+One item arrives at `3B` before it can touch a schema constraint: the engine's
+`migrations/meta/` holds drizzle-kit snapshots `0000`..`0006` only, while
+migrations `0007` onward are hand-written, so `drizzle-kit generate` diffs
+against the `0006` snapshot and cannot be trusted. Decide there whether to
+resume snapshotting from the current head or delete the stale snapshots and take
+a fresh baseline, and do it before changing any constraint.
