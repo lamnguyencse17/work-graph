@@ -13,17 +13,16 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import type { WorkNode } from "@work-graph/contracts";
-import { GripVertical, Plus, Settings2, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBoard } from "./board-context";
 import { ColumnGuide } from "./column-guide";
-import { AddTaskDialog, DeleteTaskDialog } from "./create-dialogs";
+import { AddTaskDialog } from "./create-dialogs";
 import { NodeCard } from "./node-card";
 import { boardDefaultsOf } from "@/lib/board-defaults";
 import { CreateStageDialog } from "./stage-settings";
 import {
   groupWorkNodesByStage,
-  hasRunHistory,
   platformLabel,
   summarizeColumn,
   type StageGroup,
@@ -122,19 +121,11 @@ function CardFace({ node }: { node: WorkNode }) {
  * element: a lane scrolls, so a transform inside it is clipped by the lane's own
  * box and the next column paints straight over the card the person is carrying.
  */
-function DraggableNode({
-  node,
-  onDelete,
-}: {
-  node: WorkNode;
-  onDelete: (node: WorkNode, hasRuns: boolean) => void;
-}) {
+function DraggableNode({ node }: { node: WorkNode }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `node:${node.id}`,
     data: { nodeId: node.id },
   });
-  const board = useBoard();
-
   return (
     <div
       ref={setNodeRef}
@@ -153,16 +144,6 @@ function DraggableNode({
       >
         <GripVertical size={14} aria-hidden="true" />
       </button>
-      <button
-        type="button"
-        className="card-delete"
-        aria-label={`Delete task ${node.title}`}
-        onClick={() =>
-          onDelete(node, hasRunHistory(node, board.graph?.runs ?? []))
-        }
-      >
-        <Trash2 size={14} aria-hidden="true" />
-      </button>
       <CardFace node={node} />
     </div>
   );
@@ -172,12 +153,10 @@ function StageLane({
   group,
   onEdit,
   onAddTask,
-  onDeleteNode,
 }: {
   group: StageGroup;
   onEdit: () => void;
   onAddTask: () => void;
-  onDeleteNode: (node: WorkNode, hasRuns: boolean) => void;
 }) {
   const board = useBoard();
   const stage = group.stage;
@@ -253,7 +232,7 @@ function StageLane({
       ) : null}
       <div className="column-cards">
         {group.nodes.map((node) => (
-          <DraggableNode key={node.id} node={node} onDelete={onDeleteNode} />
+          <DraggableNode key={node.id} node={node} />
         ))}
         {group.nodes.length === 0 ? (
           <div className="column-empty">Drop a node here</div>
@@ -274,13 +253,7 @@ function StageLane({
   );
 }
 
-function BetweenStagesRail({
-  group,
-  onDeleteNode,
-}: {
-  group: StageGroup;
-  onDeleteNode: (node: WorkNode, hasRuns: boolean) => void;
-}) {
+function BetweenStagesRail({ group }: { group: StageGroup }) {
   return (
     <section
       className="board-column interstitial"
@@ -298,7 +271,7 @@ function BetweenStagesRail({
       <div className="column-guide">Work that does not belong to a stage.</div>
       <div className="column-cards">
         {group.nodes.map((node) => (
-          <DraggableNode key={node.id} node={node} onDelete={onDeleteNode} />
+          <DraggableNode key={node.id} node={node} />
         ))}
         {group.nodes.length === 0 ? (
           <div className="column-empty">Work with no stage lands here</div>
@@ -330,10 +303,6 @@ export function BoardView() {
   const board = useBoard();
   const [creatingStage, setCreatingStage] = useState(false);
   const [addingTaskTo, setAddingTaskTo] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<{
-    node: WorkNode;
-    hasRuns: boolean;
-  } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const sensors = useSensors(
@@ -447,22 +416,13 @@ export function BoardView() {
             )}
             {groups.map((group) =>
               group.stage === null ? (
-                <BetweenStagesRail
-                  key="interstitial"
-                  group={group}
-                  onDeleteNode={(node, hasRuns) =>
-                    setPendingDelete({ node, hasRuns })
-                  }
-                />
+                <BetweenStagesRail key="interstitial" group={group} />
               ) : (
                 <StageLane
                   key={group.stage.id}
                   group={group}
                   onEdit={() => board.selectNode(group.stage?.id ?? null)}
                   onAddTask={() => setAddingTaskTo(group.stage?.id ?? null)}
-                  onDeleteNode={(node, hasRuns) =>
-                    setPendingDelete({ node, hasRuns })
-                  }
                 />
               ),
             )}
@@ -493,19 +453,6 @@ export function BoardView() {
           initialStageId={taskStage.id}
           onClose={() => setAddingTaskTo(null)}
           onCreate={board.createNode}
-        />
-      )}
-      {pendingDelete !== null && (
-        <DeleteTaskDialog
-          title={pendingDelete.node.title}
-          hasRuns={pendingDelete.hasRuns}
-          onClose={() => setPendingDelete(null)}
-          onConfirm={() =>
-            board.deleteNode(pendingDelete.node.id, {
-              archive: pendingDelete.hasRuns,
-            })
-          }
-          onPurge={() => board.purgeNode(pendingDelete.node.id)}
         />
       )}
     </>

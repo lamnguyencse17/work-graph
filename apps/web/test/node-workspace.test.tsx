@@ -374,6 +374,19 @@ describe("NodeWorkspace", () => {
     );
   });
 
+  it("offers to delete the task from the inspector, not from the card corner", () => {
+    // The delete affordance moved off every card on the board: a mis-aimed click in
+    // a corner cost a task, and the corner is where a drag starts.
+    boardValue.graph.runs = [];
+    render(<NodeWorkspace node={work} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /delete task/i }));
+
+    expect(
+      screen.getByRole("dialog", { name: "Delete task" }),
+    ).toBeInTheDocument();
+  });
+
   it("keeps interstitial work read-only", () => {
     render(<NodeWorkspace node={{ ...work, stage_node_id: null }} />);
 

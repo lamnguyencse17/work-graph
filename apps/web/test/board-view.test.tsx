@@ -247,6 +247,14 @@ describe("canonical board rendering", () => {
     ).toContain("over");
   });
 
+  it("leaves deleting off the card, so a corner click is not a destructive one", () => {
+    render(<BoardView />);
+
+    expect(
+      screen.queryByRole("button", { name: /delete task/i }),
+    ).not.toBeInTheDocument();
+  });
+
   it("says nothing about a limit on a lane that has none", () => {
     render(<BoardView />);
 

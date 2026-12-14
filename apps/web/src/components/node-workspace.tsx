@@ -2,8 +2,11 @@
 import "@/app/inspector.css";
 
 import type { StageNode, WorkNode } from "@work-graph/contracts";
-import { useEffect, useRef } from "react";
+import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { hasRunHistory } from "@/lib/view-model";
 import { useBoard } from "./board-context";
+import { DeleteTaskDialog } from "./create-dialogs";
 import { InteractionPanel } from "./interaction-panel";
 import { RunConsole } from "./run-console";
 import { NodeStagePanel } from "./node-stage-panel";
@@ -24,6 +27,13 @@ export function NodeWorkspace({ node }: { node: StageNode | WorkNode }) {
   const board = useBoard();
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreTo = useRef<Element | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // A stage node carries no runs of its own; only a card can have history, and
+  // history is what decides between archiving and purging.
+  const hasRuns =
+    node.kind === "stage"
+      ? false
+      : hasRunHistory(node, board.graph?.runs ?? []);
 
   useEffect(() => {
     restoreTo.current = document.activeElement;
@@ -83,8 +93,36 @@ export function NodeWorkspace({ node }: { node: StageNode | WorkNode }) {
           <InteractionPanel node={node} />
           <NodeWorkPanel node={node} />
           <RunConsole node={node} />
+          {/* Deleting a card sits at the bottom of the surface a person opened to
+              look at it. It used to be the top-right corner of every card on the
+              board, where a mis-aimed click cost a task. */}
+          <footer className="inspector-footer">
+            <button
+              type="button"
+              className="danger-quiet"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              Delete task
+            </button>
+          </footer>
         </>
       )}
+      {confirmingDelete ? (
+        <DeleteTaskDialog
+          title={node.title}
+          hasRuns={hasRuns}
+          onClose={() => setConfirmingDelete(false)}
+          onConfirm={async () => {
+            await board.deleteNode(node.id, { archive: hasRuns });
+            board.selectNode(null);
+          }}
+          onPurge={async () => {
+            await board.purgeNode(node.id);
+            board.selectNode(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
