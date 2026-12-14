@@ -52,11 +52,11 @@ An idle state, stdout silence, and process exit are never completion.
 
 ## Prompt and dialog lifecycles
 
-| Stage             | Hermes JSONL                   | Hermes ACP                         | Claude                                               |
-| ----------------- | ------------------------------ | ---------------------------------- | ---------------------------------------------------- |
-| Accepted          | engine command row, `accepted` | engine command row                 | engine command row                                   |
-| Delivered         | claimed, handed to the child   | `session/prompt` written           | stream-json user message written                     |
-| Received          | `run.command.applied`          | reply `stopReason` for that prompt | next-turn `result`, or `--replay-user-messages` echo |
+| Stage             | Hermes JSONL                   | Hermes ACP                         | Claude                                                                                    |
+| ----------------- | ------------------------------ | ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| Accepted          | engine command row, `accepted` | engine command row                 | engine command row                                                                        |
+| Delivered         | claimed, handed to the child   | `session/prompt` written           | stream-json user message written                                                          |
+| Received          | `run.command.applied`          | reply `stopReason` for that prompt | next-turn `result`, or `--replay-user-messages` echo                                      |
 | Dialog resolution | not supported                  | unobserved                         | answered on the permission ask (live); questions, plans and elicitation measured-negative |
 
 A second answer to a resolved dialog is rejected as stale, and a queued prompt must not be written while a dialog is open.
@@ -87,14 +87,14 @@ A live dialog gate, for any adapter that turns a capability on, must prove:
 
 ## Unsupported actions
 
-| Action                  | Hermes JSONL | Hermes ACP | Claude                |
-| ----------------------- | ------------ | ---------- | --------------------- |
-| Steer a running turn    | rejected     | no method  | queued, not in-flight |
-| Answer a permission ask | n/a          | unobserved | answered live on 2.1.339 (MCP prompt tool) |
+| Action                  | Hermes JSONL | Hermes ACP | Claude                                                                                                            |
+| ----------------------- | ------------ | ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| Steer a running turn    | rejected     | no method  | queued, not in-flight                                                                                             |
+| Answer a permission ask | n/a          | unobserved | answered live on 2.1.339 (MCP prompt tool)                                                                        |
 | Answer a question       | n/a          | unobserved | measured-negative: the host prompt tool raises one and cannot answer it (`docs/research/spike-question-shape.md`) |
-| Approve a plan          | n/a          | unobserved | measured-negative: no round trip observed  |
-| MCP elicitation         | n/a          | unobserved | measured-negative: no round trip observed  |
-| Context window          | absent       | unmeasured | absent                |
+| Approve a plan          | n/a          | unobserved | measured-negative: no round trip observed                                                                         |
+| MCP elicitation         | n/a          | unobserved | measured-negative: no round trip observed                                                                         |
+| Context window          | absent       | unmeasured | absent                                                                                                            |
 
 ## Manifest values (machine-checked)
 
@@ -105,24 +105,84 @@ in `apps/engine/src/providers/hermes/discovery.ts` and `CLAUDE_CAPABILITIES` in
 fails the test until this table is updated in the same commit, which is the
 only way the two cannot drift.
 
-| Capability            | hermes | claude |
-| --------------------- | ------ | ------ |
-| streaming             | true   | true   |
-| session_identity      | true   | true   |
-| exact_resume          | true   | true   |
-| resume_fallback       | none   | none   |
-| steering              | false  | false  |
-| mid_run_input         | false  | false  |
-| interrupt             | true   | true   |
-| permission_prompts    | false  | true   |
-| question_prompts      | false  | false  |
-| plan_dialogs          | false  | false  |
-| elicitation           | false  | false  |
-| usage                 | true   | true   |
-| cost                  | false  | false  |
-| context_window        | null   | null   |
-| structured_activity   | true   | true   |
-| access_modes          | workspace_write | workspace_write |
+| Capability          | hermes          | claude          |
+| ------------------- | --------------- | --------------- |
+| streaming           | true            | true            |
+| session_identity    | true            | true            |
+| exact_resume        | true            | true            |
+| resume_fallback     | none            | none            |
+| steering            | false           | false           |
+| mid_run_input       | false           | false           |
+| interrupt           | true            | true            |
+| permission_prompts  | false           | true            |
+| question_prompts    | false           | false           |
+| plan_dialogs        | false           | false           |
+| elicitation         | false           | false           |
+| usage               | true            | true            |
+| cost                | false           | false           |
+| context_window      | null            | null            |
+| structured_activity | true            | true            |
+| access_modes        | workspace_write | workspace_write |
+
+## Differential conformance suite
+
+`apps/engine/test/providers/conformance-suite.ts` holds one suite that every
+adapter runs, stated in adapter-agnostic terms: completion, missing terminal
+record, abort before the terminal record, abort after it, a credential on the
+launch surface refused before any request, an oversized deliverable clipped and
+announced, and environment secrets stripped from what leaves the process. Each
+driver only stages the scenario in its own wire format — a stub child for Claude
+and Hermes, a loopback endpoint for the OpenAI-compatible adapter — so the suite
+asserts facts about settlement, refusal and output rather than internals. Every
+output is parsed by `runProviderOutputSchema` inside the suite, which is the
+parse the engine applies at append.
+
+| Adapter                      | Driver                         | Scenarios passing |
+| ---------------------------- | ------------------------------ | ----------------- |
+| Claude (stream-json)         | `provider-conformance.test.ts` | 7 of 7            |
+| Hermes (oneshot stream-json) | `provider-conformance.test.ts` | 7 of 7            |
+| OpenAI-compatible endpoint   | `openai-conformance.test.ts`   | 7 of 7            |
+
+A provider that fails one scenario fails the suite by that scenario's name; this
+was checked by disabling the Claude credential guard, watching exactly
+`credential_refused` fail, and restoring the file byte-identical.
+
+## OpenAI-compatible endpoint
+
+Added by the provider registry work. **No live endpoint was called**: every
+statement below is what the adapter implements and what the loopback-stub suite
+observed, not what a real Ollama, LM Studio or vLLM instance was measured doing.
+Under the rule at the top of this file, an unmeasured capability is advertised
+as unsupported.
+
+| Capability            | Value              | Basis                                                          |
+| --------------------- | ------------------ | -------------------------------------------------------------- |
+| `transport`           | `http_completions` | one `POST /chat/completions`, no child process, no stream      |
+| `streaming`           | false              | the response is read whole; no SSE parser exists               |
+| `session_identity`    | false              | nothing echoes a session id back to the adapter                |
+| `exact_resume`        | false              | no seam; a retry is a fresh request with the prior summary     |
+| `steering`            | false              | no channel into an in-flight request                           |
+| `mid_run_input`       | false              | same                                                           |
+| `interrupt`           | true               | the request's `AbortSignal`; observed by the suite             |
+| `permission_prompts`  | false              | no tools, so nothing to permit                                 |
+| `question_prompts`    | false              | same                                                           |
+| `plan_dialogs`        | false              | same                                                           |
+| `elicitation`         | false              | same                                                           |
+| `usage`               | true               | `usage` on the reply; omitted fields stay null                 |
+| `cost`                | false              | no price is known for a local model                            |
+| `context_window`      | null               | unmeasured                                                     |
+| `structured_activity` | false              | progress records are the adapter's phases, not provider events |
+| `access_modes`        | `["read_only"]`    | it has no tools, so it cannot write or run anything            |
+
+The adapter takes no effort flag (`effort_levels: []`): no reasoning-effort
+parameter has been observed being honoured over `chat/completions` for these
+endpoints, and offering a level that changes nothing would be a false claim. Its
+`max_concurrency` is 3, a scheduling budget rather than a measurement.
+
+Detection (`detectEndpointPlatform`) reports the base URL from configuration;
+with none configured it reports `source: "not_found"`, which is this adapter's
+"not installed". The model list is read only when the engine is pointed at the
+endpoint, and is never fetched during detection on its own initiative.
 
 ## Fixtures and probes
 

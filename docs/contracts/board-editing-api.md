@@ -19,12 +19,20 @@ here are the ones the screen branches on.
 
 ```jsonc
 { "name": "Release train", "goal": "Ship 1.0",
-  "template": "default" | "scratch",           // omitted means "default"
+  "template": "default" | "scratch" | "software" | "research" | "writing" | "ops", // omitted means "default"
   "stages": [{ "name": "Done", "workflow_state": "done" }] }  // only with template "scratch", optional
 ```
 
 - `default`: six stages, Triage, Ready, Running, Review, Done, Archived, in that order,
   with the policy from `createDefaultColumns`.
+- `software`, `research`, `writing`, `ops`: the four domain boards. Each is the same
+  six-lane workflow machine (`triage`, `ready`, `running`, `review`, `done`, `archived`)
+  with that domain's stage names, guides, required artifacts and required checks. A
+  non-coding board carries no software-engineering check: `research` review asks for
+  `source_list`, `synthesis`, `sources_cited` and `claims_traceable`; `writing` asks for
+  `draft`, `style_check`, `voice_consistency` and `readability`; `ops` asks for
+  `change_log`, `verification_evidence`, `rollback_plan` and `verification_recorded`.
+  `software` review asks for `diff_summary`, `test_result`, `unit` and `typecheck`.
 - `scratch`: one stage named `Done` whose `workflow_state` is `done`, and whose policy
   marks it as the definition of done: `satisfying_states: ["done"]`, every other stage
   may transition into it. If `stages` is supplied it replaces that single stage, and each
@@ -62,7 +70,8 @@ screen to edit a stage's guide in place.
 Everything below is one feature: a board you can construct. Empty states, disabled
 states, confirmations and keyboard paths are part of it, not polish for later.
 
-1. **Board creation** offers template or scratch. The choice is visible before creating,
+1. **Board creation** offers the six templates — Template, Scratch and the four domain
+   boards. The choice is visible before creating,
    and scratch shows the definition-of-done stage it will create with a one-line
    explanation of what that stage means.
 2. **Add stage** is a card-shaped control at the end of the board, always reachable, never
