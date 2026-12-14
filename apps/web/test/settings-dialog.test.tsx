@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   createProfile: vi.fn(),
   updateProfile: vi.fn(),
   deleteProfile: vi.fn(),
+  approvalRules: vi.fn(),
+  grantApprovalRule: vi.fn(),
+  revokeApprovalRule: vi.fn(),
 }));
 
 let boardValue: {
@@ -38,6 +41,17 @@ let boardValue: {
 
 vi.mock("../src/components/board-context", () => ({
   useBoard: () => boardValue,
+}));
+
+vi.mock("../src/lib/api", async (importOriginal) => ({
+  // The tab reads its standing approvals on mount, so this mock supplies them;
+  // anything the dialog itself needs comes from the real module.
+  ...(await importOriginal<Record<string, unknown>>()),
+  api: {
+    approvalRules: vi.fn(async () => ({ live: [], rules: [] })),
+    grantApprovalRule: vi.fn(),
+    revokeApprovalRule: vi.fn(),
+  },
 }));
 
 import { ApiError } from "../src/lib/api";

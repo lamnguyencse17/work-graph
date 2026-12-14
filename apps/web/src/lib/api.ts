@@ -11,6 +11,8 @@ import type {
   UpdateStageInput,
 } from "./types";
 import {
+  approvalRuleResponseSchema,
+  approvalRulesResponseSchema,
   artifactContentSchema,
   boardGraphResponseSchema,
   boardSummarySchema,
@@ -299,6 +301,28 @@ export const api = {
       `/nodes/${encodeURIComponent(nodeId)}/questions/${encodeURIComponent(questionId)}/escalate`,
       escalationResponseSchema,
       {},
+    ),
+  /**
+   * The board's standing approvals. `live` is what takes part in a match;
+   * `rules` includes the revoked ones, because a withdrawn permission is still
+   * part of the record of what this board was allowed to do.
+   */
+  approvalRules: (boardId: string) =>
+    request(
+      `/boards/${encodeURIComponent(boardId)}/approval-rules`,
+      approvalRulesResponseSchema,
+    ),
+  grantApprovalRule: (boardId: string, pattern: string) =>
+    post(
+      `/boards/${encodeURIComponent(boardId)}/approval-rules`,
+      approvalRuleResponseSchema,
+      { pattern },
+    ),
+  revokeApprovalRule: (boardId: string, pattern: string) =>
+    post(
+      `/boards/${encodeURIComponent(boardId)}/approval-rules/revoke`,
+      approvalRuleResponseSchema,
+      { pattern },
     ),
   startRun: (nodeId: string) =>
     post(`/nodes/${encodeURIComponent(nodeId)}/runs`, runResponseSchema, {}),

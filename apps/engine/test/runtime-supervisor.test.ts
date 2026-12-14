@@ -3202,7 +3202,7 @@ describe("standing approvals", () => {
               title: "Bash needs approval",
               prompt: "Claude Code asks to use Bash.",
               options: [],
-              context: { tool_name: "Bash", command },
+              context: { tool_name: "Bash", tool_input: { command } },
             },
           },
         };

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   autoApproval,
+  commandFromAskContext,
   isDestructive,
   patternRefusal,
   prefixCovers,
@@ -88,6 +89,29 @@ describe("autoApproval", () => {
     expect(autoApproval(["pnpm test"], "pnpm test > ~/.bashrc").approved).toBe(
       false,
     );
+  });
+
+  it("reads the command out of the tool input a real ask carries", () => {
+    // The shape a Claude permission ask records: the command lives one level
+    // down, under tool_input. A reader that only looked at the top level would
+    // find nothing and quietly never match a rule.
+    expect(
+      commandFromAskContext({
+        tool_name: "Bash",
+        tool_use_id: "toolu_1",
+        tool_input: { command: "pnpm test --watch" },
+      }),
+    ).toBe("pnpm test --watch");
+    // A tool that takes no command has none to match, and none is invented.
+    expect(
+      commandFromAskContext({ tool_name: "Write", tool_input: {} }),
+    ).toBeNull();
+    expect(
+      commandFromAskContext({
+        tool_name: "Bash",
+        tool_input: { command: "  " },
+      }),
+    ).toBeNull();
   });
 
   it("refuses a destructive command even when a rule names it", () => {

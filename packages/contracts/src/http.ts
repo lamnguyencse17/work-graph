@@ -548,3 +548,33 @@ export const escalationResponseSchema = z.object({
   question: nodeQuestionSchema,
 });
 export const deletedSchema = z.null();
+
+/**
+ * A board's standing approval, as the API reads it back. `revoked_at` is what
+ * separates the rules that take part in a match from the history of permissions
+ * the board has held, and the history is kept on purpose: who granted a standing
+ * permission outlives the grant.
+ */
+export const approvalRuleViewSchema = z
+  .object({
+    id: idSchema,
+    boardId: idSchema,
+    pattern: z.string().min(1),
+    createdBy: idSchema,
+    createdAt: z.string().min(1),
+    revokedBy: idSchema.nullable(),
+    revokedAt: z.string().min(1).nullable(),
+  })
+  .strict();
+export type ApprovalRuleView = z.infer<typeof approvalRuleViewSchema>;
+
+export const approvalRulesResponseSchema = z
+  .object({
+    live: z.array(z.string().min(1)),
+    rules: z.array(approvalRuleViewSchema),
+  })
+  .strict();
+
+export const approvalRuleResponseSchema = z
+  .object({ rule: approvalRuleViewSchema })
+  .strict();

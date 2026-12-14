@@ -99,7 +99,16 @@ export function patternRefusal(pattern: string): string | null {
 export function commandFromAskContext(
   context: Record<string, unknown>,
 ): string | null {
-  const command = context.command;
+  // A provider records the tool's arguments under `tool_input`, which is where a
+  // shell command actually lives (`{tool_name, tool_use_id, tool_input:{command}}`).
+  // Reading a top-level `command` alone would find nothing on a real ask and
+  // quietly never match a rule.
+  const input = context.tool_input;
+  const nested =
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? (input as Record<string, unknown>).command
+      : undefined;
+  const command = nested ?? context.command;
   if (typeof command !== "string") return null;
   const trimmed = command.trim();
   return trimmed.length === 0 ? null : trimmed;

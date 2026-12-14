@@ -1418,3 +1418,20 @@
   background: var(--surface);
   color: var(--ink);
 }
+
+/* Remembering a command is opt-in and set apart from the verdict buttons: a
+   standing permission should not be one stray click away from Approve. */
+.interaction-remember {
+  margin-top: 10px;
+}
+
+.interaction-remember code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-soft);
+  font-size: 11px;
+}
+
+.interaction-remember-hint {
+  margin-top: 2px;
+}
