@@ -15,7 +15,12 @@ import { EventBroker } from "../src/events";
 import { GraphRepository } from "../src/graph/repository";
 import { RunQueueRepository } from "../src/runtime/queue";
 import type { RunProvider, RunProviderOutput } from "../src/runtime/provider";
-import { RunSupervisor, type SupervisorError } from "../src/runtime/supervisor";
+import {
+  RunSupervisor,
+  type SupervisorContext,
+  type SupervisorError,
+} from "../src/runtime/supervisor";
+import { writeTerminal as writeTerminalIn } from "../src/runtime/run-settlement";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
 import * as ids from "./support/ids";
@@ -97,6 +102,11 @@ interface TerminalWriteLike {
  * No public entry point can settle one run twice, so the last-line guard is
  * exercised directly: it is what stops a second settlement from appending a
  * second terminal event to a run that already ended.
+ *
+ * The guard moved with the refactor from a `RunSupervisor` private method to
+ * `runtime/run-settlement`'s exported `writeTerminal`, which takes the
+ * supervisor's own context. The assertion is unchanged; only the address of the
+ * surface it exercises moved.
  */
 function writeTerminal(
   supervisor: RunSupervisor,
@@ -104,14 +114,13 @@ function writeTerminal(
   node: WorkNode,
   command: Record<string, unknown>,
 ): TerminalWriteLike | null {
-  const internal = supervisor as unknown as {
-    writeTerminal(
-      current: Run,
-      node: WorkNode,
-      command: Record<string, unknown>,
-    ): TerminalWriteLike | null;
-  };
-  return internal.writeTerminal(current, node, command);
+  const internal = supervisor as unknown as { context: SupervisorContext };
+  return writeTerminalIn(
+    internal.context,
+    current,
+    node,
+    command as unknown as Parameters<typeof writeTerminalIn>[3],
+  );
 }
 
 const directories: string[] = [];
