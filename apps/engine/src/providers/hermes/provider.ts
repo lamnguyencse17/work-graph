@@ -14,6 +14,7 @@ import {
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import {
+  containsCredentialValue,
   intIdSchema,
   type ProviderRuntimeSnapshot,
   type Run,
@@ -237,25 +238,6 @@ export class HermesProvider implements RunProvider {
     const directory = runDirectory(this.rawRoot, run.id);
     const briefPath = join(directory, "brief.txt");
     const rawPath = join(directory, "stream.jsonl");
-    try {
-      writeFileSync(briefPath, brief, { mode: 0o600, flag: "wx" });
-    } catch {
-      throw new ProviderRunError("invalid_raw_root", "non_retriable");
-    }
-    let rawFd: number;
-    try {
-      rawFd = openSync(
-        rawPath,
-        constants.O_WRONLY |
-          constants.O_CREAT |
-          constants.O_EXCL |
-          (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-    } catch {
-      throw new ProviderRunError("invalid_raw_root", "non_retriable");
-    }
-
     const args = [
       "--profile",
       this.profile.name,
@@ -298,6 +280,34 @@ export class HermesProvider implements RunProvider {
     ];
     if (run.provider_session_id !== null) {
       args.push("--resume", run.provider_session_id);
+    }
+    // The argv is the last surface before a child exists, and a command line is
+    // readable by any process on this machine. Checked here, before the brief and
+    // the raw transcript are written, so a refused turn leaves nothing behind -
+    // and the refusal names no value, because the run record is durable.
+    if (args.some((argument) => containsCredentialValue(argument))) {
+      throw new ProviderRunError("provider_argv_rejected", "non_retriable", {
+        message:
+          "The provider arguments carried a credential-shaped value, so the turn was refused before the process started.",
+      });
+    }
+    try {
+      writeFileSync(briefPath, brief, { mode: 0o600, flag: "wx" });
+    } catch {
+      throw new ProviderRunError("invalid_raw_root", "non_retriable");
+    }
+    let rawFd: number;
+    try {
+      rawFd = openSync(
+        rawPath,
+        constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_EXCL |
+          (constants.O_NOFOLLOW ?? 0),
+        0o600,
+      );
+    } catch {
+      throw new ProviderRunError("invalid_raw_root", "non_retriable");
     }
 
     const controller = new AbortController();
@@ -414,14 +424,18 @@ export class HermesProvider implements RunProvider {
       if (spawnError !== null) {
         throw new ProviderRunError("provider_start_failed", "non_retriable");
       }
-      if (controller.signal.aborted) {
-        throw new ProviderRunError(
-          timedOut ? "provider_timeout" : "provider_interrupted",
-          "retriable",
-        );
+      if (timedOut) {
+        throw new ProviderRunError("provider_timeout", "retriable");
       }
+      // The terminal record is read before the caller's signal: a cancel that
+      // lost the race with a finished turn must not rewrite it as interrupted.
+      // A genuinely cancelled turn has no terminal record (the child is
+      // signalled), so the abort check below is still what reports it - and
+      // `failActive` settles an aborted controller as cancelled either way.
       if (terminal === null) {
-        throw new ProviderRunError("invalid_provider_stream", "non_retriable");
+        throw controller.signal.aborted
+          ? new ProviderRunError("provider_interrupted", "retriable")
+          : new ProviderRunError("invalid_provider_stream", "non_retriable");
       }
       if (
         terminal.exitCode !== 0 ||
