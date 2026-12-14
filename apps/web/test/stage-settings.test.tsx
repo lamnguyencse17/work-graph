@@ -102,6 +102,27 @@ afterEach(() => {
 });
 
 describe("StageSettingsDialog", () => {
+  it("groups the lane's settings under four named sections", () => {
+    // Fifteen fields in one column is a form nobody reads: the four sections are what
+    // a person scans to find the one thing they came to change.
+    render(<StageSettingsDialog stage={stage} onClose={vi.fn()} />);
+
+    const headings = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent?.trim());
+
+    expect(headings.slice(0, 4)).toEqual([
+      "The lane",
+      "Flow",
+      "The gate",
+      "Behaviour",
+    ]);
+    // Every field is inside one of them, not loose in the form.
+    for (const label of ["Title", "Approval", "WIP limit", "Browser access"]) {
+      expect(screen.getByLabelText(label).closest("section")).not.toBeNull();
+    }
+  });
+
   it("saves stage policy edits through the stage update action", async () => {
     const onClose = vi.fn();
     render(<StageSettingsDialog stage={stage} onClose={onClose} />);
