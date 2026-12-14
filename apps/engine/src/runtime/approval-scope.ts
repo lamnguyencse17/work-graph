@@ -1,3 +1,5 @@
+import { approvalScopeSchema, type ApprovalScope } from "@work-graph/contracts";
+
 /**
  * Scoped approval rules: what a stored command prefix may stand in for.
  *
@@ -9,13 +11,11 @@
  * a rule at all.
  */
 
-/** Where an approval answer applies. `once` is what an answer always meant. */
-export const approvalScopeSchema = [
-  "once",
-  "this_run",
-  "board_prefix",
-] as const;
-export type ApprovalScope = (typeof approvalScopeSchema)[number];
+/**
+ * Where an approval answer applies. The vocabulary is the contract's, so the
+ * engine cannot grow a scope the wire format does not carry.
+ */
+export { approvalScopeSchema, type ApprovalScope };
 
 /**
  * Commands no rule may auto-approve, however it was written. A stored prefix is
