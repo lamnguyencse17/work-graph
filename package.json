@@ -8,7 +8,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "mutate:core": "stryker run",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p evals/agent-guardrails/tsconfig.json",
     "lint": "eslint . && stylelint \"apps/web/src/app/*.css\"",
     "format": "prettier --write \"**/*.{ts,tsx,mjs,json,yaml,yml,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,mjs,json,yaml,yml,css}\"",
@@ -20,6 +20,7 @@
     "verify:app": "bash scripts/verify-desktop.sh --build --launch",
     "perf": "vitest run --config vitest.perf.config.ts",
     "e2e": "pnpm --filter @work-graph/web run test:e2e",
+    "eval:guardrails": "tsx evals/agent-guardrails/src/cli.ts",
     "live:providers": "pnpm --filter @work-graph/engine exec tsx scripts/live-provider-gate.ts --platform both",
     "live:dialog": "pnpm --filter @work-graph/web run test:e2e:live",
     "walk:ux": "node scripts/walk-ux-acceptance.mjs"

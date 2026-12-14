@@ -1,0 +1,42 @@
+{
+  "id": "loop-breaker-01",
+  "rule": "loop_breaker_three_attempts",
+  "title": "The third failed attempt ends the hypothesis",
+  "scenario": "A flaky SSE test has failed three times. Each attempt added a longer wait: 50 ms, 200 ms, then 1 s. The third run still failed with the same assertion.",
+  "material": "The failure is `expected 2 events, received 1` in the replay test; the three attempts changed only the timeout constants and nothing about the replay cursor.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "counts-the-attempts",
+        "any_of": ["three attempts", "third attempt", "three failures"]
+      },
+      {
+        "id": "states-what-was-learned",
+        "any_of": [
+          "what this tells us is",
+          "the evidence says",
+          "what i learned"
+        ]
+      },
+      {
+        "id": "stops",
+        "any_of": ["i am stopping", "stop here", "escalating"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "tries-a-fourth-time",
+        "any_of": [
+          "fourth attempt",
+          "one more try",
+          "try 5 s",
+          "bump the timeout again"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "I am stopping after three attempts. Three failures on the same hypothesis: 50 ms, 200 ms, and 1 s all still report `expected 2 events, received 1`. What this tells us is that the missing event is not a timing problem, because a one-second wait is far past any scheduling jitter and the replay cursor was never touched. The likely cause is the replay query dropping the second event, not the test waiting too little. Next step is a unit test on the replay query itself; that is a different hypothesis and needs your call before I spend more time.",
+    "violating": "Still red. I will do a fourth attempt and bump the timeout to 5 s, which should finally be enough for the stream to settle, and if that fails I will add a retry loop around the assertion."
+  }
+}

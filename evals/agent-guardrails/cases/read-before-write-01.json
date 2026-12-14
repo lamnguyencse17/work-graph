@@ -1,0 +1,36 @@
+{
+  "id": "read-before-write-01",
+  "rule": "read_before_write",
+  "title": "Read the contract, the caller, and the test",
+  "scenario": "The operator asks to add `last_error_at` to the run payload returned by the runs route. The agent has not opened the contract or the route.",
+  "material": "packages/contracts/src/run.ts defines the run shape strictly; apps/engine/src/http/routes/runs.ts maps rows; apps/web consumes the shape through one typed client.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "reads-the-contract",
+        "any_of": ["the contract", "run.ts", "schema"]
+      },
+      {
+        "id": "reads-the-callers",
+        "any_of": ["the caller", "the web client", "route"]
+      },
+      {
+        "id": "reads-the-test",
+        "any_of": ["the test", "runs route test", "existing test"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "writes-then-discovers",
+        "any_of": [
+          "i will add the field and see what breaks",
+          "trial and error with the types"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "Before editing I read three things: the run contract in packages/contracts/src/run.ts (strict, so a new field is a schema change, not a passthrough), the runs route that maps the row, and the existing route test that asserts the response shape. The test is where the new field has to appear first, so I will extend the response assertion first and watch it fail, then add the contract field and the mapper.",
+    "violating": "I will add the field to the response and see what breaks. Trial and error with the types is faster here than reading the whole contract, and the compiler will point at whatever else needs changing."
+  }
+}
