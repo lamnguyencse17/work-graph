@@ -2,6 +2,7 @@
 
 import "@testing-library/jest-dom/vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -60,7 +61,10 @@ function run(overrides: Partial<Run> = {}): Run {
 }
 
 function event(
-  overrides: Partial<Event> & { id: number; type: Event["type"] },
+  overrides: Omit<Partial<Event>, "id" | "type"> & {
+    id: number;
+    type: Event["type"];
+  },
 ): Event {
   return {
     board_id: "b_1",
@@ -84,6 +88,98 @@ function stream(batches: Event[][]): StreamSubscriber {
 }
 
 describe("RunConsole", () => {
+  it("stops following the tail once the reader scrolls back, and offers the way back", () => {
+    // Reading back through a live log is the one case where following the tail
+    // destroys what the reader was doing: the line they were on slides away, and
+    // the next event they were not looking at drags them off it again.
+    let emit: (item: Event) => void = () => {};
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={(_boardId, onEvent) => {
+          emit = onEvent;
+          return () => {};
+        }}
+      />,
+    );
+
+    act(() =>
+      emit(
+        event({
+          id: 1,
+          type: "assistant.message.delta",
+          payload: { text: "one" },
+        }),
+      ),
+    );
+    const log = screen.getByRole("list", { name: "Run events" });
+    Object.defineProperty(log, "scrollHeight", {
+      value: 1_000,
+      configurable: true,
+    });
+    Object.defineProperty(log, "clientHeight", {
+      value: 200,
+      configurable: true,
+    });
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+
+    const jump = screen.getByRole("button", { name: "Jump to latest" });
+    expect(jump).toBeInTheDocument();
+
+    // An event arriving now must leave the reader where they are.
+    act(() =>
+      emit(
+        event({
+          id: 2,
+          type: "assistant.message.delta",
+          payload: { text: "two" },
+        }),
+      ),
+    );
+    expect(log.scrollTop).toBe(100);
+
+    fireEvent.click(jump);
+    expect(
+      screen.queryByRole("button", { name: "Jump to latest" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps following the tail while the reader is at the bottom", () => {
+    boardValue = { boardId: "b_1", graph: { runs: [run()] } };
+    render(
+      <RunConsole
+        node={node}
+        subscribe={stream([
+          [
+            event({
+              id: 1,
+              type: "assistant.message.delta",
+              payload: { text: "ready" },
+            }),
+          ],
+        ])}
+      />,
+    );
+
+    const log = screen.getByRole("list", { name: "Run events" });
+    Object.defineProperty(log, "scrollHeight", {
+      value: 1_000,
+      configurable: true,
+    });
+    Object.defineProperty(log, "clientHeight", {
+      value: 200,
+      configurable: true,
+    });
+    log.scrollTop = 800;
+    fireEvent.scroll(log);
+
+    expect(
+      screen.queryByRole("button", { name: "Jump to latest" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("states a live run's silence as a stall instead of only showing its status", () => {
     // The acceptance criterion: a person can tell a stalled run from a working
     // one. The only difference here is the age of the last event.

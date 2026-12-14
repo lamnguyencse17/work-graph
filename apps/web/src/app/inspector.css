@@ -1379,3 +1379,41 @@
   background: transparent;
   color: var(--ink);
 }
+
+/* A run in flight, marked on the tab that shows it. */
+.tab-live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  vertical-align: middle;
+  animation: tab-live-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-live-dot {
+    animation: none;
+  }
+}
+
+@keyframes tab-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The way back to a tail the reader scrolled away from. */
+.run-console-jump {
+  position: sticky;
+  bottom: 0;
+  align-self: flex-end;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 4px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}

@@ -2,6 +2,9 @@
 
 import type { Event, Run, WorkNode } from "@work-graph/contracts";
 import { useEffect, useRef, useState } from "react";
+
+/** How far from the bottom counts as "still reading the tail". */
+const TAIL_THRESHOLD_PX = 40;
 import { ApiError, api } from "../lib/api";
 import {
   appliedCommandId,
@@ -79,12 +82,28 @@ export function RunConsole({
   const entries = buildConsoleEntries(runEvents);
   const summary = consoleSummary(runEvents);
   // The log follows its own tail: a run that keeps reporting has to keep being
-  // readable without scrolling, or the console hides the newest line.
+  // readable without scrolling, or the console hides the newest line. Reading back
+  // through the log is the exception — once the reader has scrolled more than 40px
+  // from the bottom they are reading history, and yanking them forward loses the
+  // line they were on.
   const entryCount = entries.length;
+  const [following, setFollowing] = useState(true);
   useEffect(() => {
     const log = logRef.current;
+    if (log === null || !following) return;
+    log.scrollTop = log.scrollHeight;
+  }, [entryCount, following]);
+  function onLogScroll(): void {
+    const log = logRef.current;
+    if (log === null) return;
+    const distance = log.scrollHeight - log.scrollTop - log.clientHeight;
+    setFollowing(distance <= TAIL_THRESHOLD_PX);
+  }
+  function jumpToLatest(): void {
+    setFollowing(true);
+    const log = logRef.current;
     if (log !== null) log.scrollTop = log.scrollHeight;
-  }, [entryCount]);
+  }
   // A live run re-renders on its own so the silence it reports keeps counting;
   // a finished one does not, because its quiet is the outcome rather than a sign.
   const logRef = useRef<HTMLOListElement | null>(null);
@@ -206,6 +225,7 @@ export function RunConsole({
               className="run-console-timeline"
               aria-label="Run events"
               ref={logRef}
+              onScroll={onLogScroll}
             >
               {entries.map((entry) =>
                 entry.kind === "tool" ? (
@@ -243,6 +263,16 @@ export function RunConsole({
                 ),
               )}
             </ol>
+          )}
+
+          {following || entryCount === 0 ? null : (
+            <button
+              type="button"
+              className="run-console-jump"
+              onClick={jumpToLatest}
+            >
+              Jump to latest
+            </button>
           )}
 
           <div className="run-console-controls">

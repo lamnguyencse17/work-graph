@@ -374,6 +374,22 @@ describe("NodeWorkspace", () => {
     );
   });
 
+  it("opens the run console from its own tab, not stacked under the form", () => {
+    // The console is where a person goes to watch work happen; under the overview
+    // form it was a second scrollbar inside the inspector.
+    render(<NodeWorkspace node={work} />);
+
+    expect(
+      screen.queryByRole("region", { name: "Run console" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Run" }));
+
+    expect(
+      screen.getByRole("region", { name: "Run console" }),
+    ).toBeInTheDocument();
+  });
+
   it("holds a tab switch while the form holds an unsaved edit", () => {
     // A tab click is one keystroke away from the textarea somebody just typed in.
     render(<NodeWorkspace node={work} />);

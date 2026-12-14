@@ -8,7 +8,6 @@ import { hasRunHistory } from "@/lib/view-model";
 import { useBoard } from "./board-context";
 import { DeleteTaskDialog } from "./create-dialogs";
 import { InteractionPanel } from "./interaction-panel";
-import { RunConsole } from "./run-console";
 import { NodeStagePanel } from "./node-stage-panel";
 import { NodeWorkPanel } from "./node-work-panel";
 
@@ -92,7 +91,6 @@ export function NodeWorkspace({ node }: { node: StageNode | WorkNode }) {
               this node was opened from the attention inbox. */}
           <InteractionPanel node={node} />
           <NodeWorkPanel node={node} />
-          <RunConsole node={node} />
           {/* Deleting a card sits at the bottom of the surface a person opened to
               look at it. It used to be the top-right corner of every card on the
               board, where a mis-aimed click cost a task. */}

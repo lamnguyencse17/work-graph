@@ -19,6 +19,7 @@ import { ErrorList } from "./error-list";
 import { HumanActionNotice } from "./human-action-notice";
 import { StageOverrideFields } from "./stage-override-fields";
 import type { UpdateNodeInput } from "@/lib/types";
+import { RunConsole } from "./run-console";
 import { api, type ExecutorResolution } from "@/lib/api";
 import {
   isTerminalRunStatus,
@@ -34,7 +35,7 @@ import { describeRunReadiness } from "@/lib/run-readiness";
 export function NodeWorkPanel({ node }: { node: WorkNode }) {
   const board = useBoard();
   const [tab, setTab] = useState<
-    "overview" | "thread" | "artifacts" | "output" | "dependencies"
+    "overview" | "thread" | "artifacts" | "output" | "run" | "dependencies"
   >("overview");
   // The request being written, and the copies quoted into it, live here rather
   // than in the thread panel: a tab switch unmounts its panel, and text a person
@@ -200,6 +201,14 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
       (edge) =>
         edge.source_node_id === node.id || edge.target_node_id === node.id,
     ) ?? [];
+  // Whether the card has a run in flight. The Run tab says so with a dot, because a
+  // run that is working is the one fact a person opens this surface to check.
+  const latestRunIsLive =
+    shownRun !== null &&
+    (shownRun.status === "running" ||
+      shownRun.status === "queued" ||
+      shownRun.status === "completing");
+
   // The strip's views, in order. Only a view whose number is already in hand carries
   // a count: the thread and artifact panels fetch their own contents, and a badge
   // that guessed at them would be worse than no badge.
@@ -207,11 +216,13 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
     id: typeof tab;
     label: string;
     count?: () => number;
+    live?: boolean;
   }> = [
     { id: "overview", label: "Overview" },
     { id: "thread", label: "Thread" },
     { id: "artifacts", label: "Artifacts" },
     { id: "output", label: "Output" },
+    { id: "run", label: "Run", live: latestRunIsLive },
     {
       id: "dependencies",
       label: "Dependencies",
@@ -403,6 +414,13 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
               }}
             >
               {entry.label}
+              {entry.live === true ? (
+                <span
+                  className="tab-live-dot"
+                  title="A run is working"
+                  aria-hidden="true"
+                />
+              ) : null}
               {count === null || count === 0 ? null : (
                 <span className="tab-count" aria-hidden="true">
                   {count}
@@ -452,6 +470,8 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
         ) : null}
 
         {tab === "output" ? <NodeOutputPanel node={node} /> : null}
+
+        {tab === "run" ? <RunConsole node={node} /> : null}
 
         {tab === "overview" ? (
           <form
