@@ -19,6 +19,7 @@ import { ErrorList } from "./error-list";
 import { HumanActionNotice } from "./human-action-notice";
 import { StageOverrideFields } from "./stage-override-fields";
 import type { UpdateNodeInput } from "@/lib/types";
+import { RunConsole } from "./run-console";
 import { api, type ExecutorResolution } from "@/lib/api";
 import {
   isTerminalRunStatus,
@@ -34,7 +35,7 @@ import { describeRunReadiness } from "@/lib/run-readiness";
 export function NodeWorkPanel({ node }: { node: WorkNode }) {
   const board = useBoard();
   const [tab, setTab] = useState<
-    "overview" | "thread" | "artifacts" | "output" | "dependencies"
+    "overview" | "thread" | "artifacts" | "output" | "run" | "dependencies"
   >("overview");
   // The request being written, and the copies quoted into it, live here rather
   // than in the thread panel: a tab switch unmounts its panel, and text a person
@@ -150,6 +151,31 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
     retry_policy: node.retry_policy,
   });
   const [pending, setPending] = useState(false);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  // What the person asked for while the form held an edit they had not saved. The
+  // action waits here until they say which they meant, so a stray click on a tab
+  // cannot throw away typing.
+  const [pendingLeave, setPendingLeave] = useState<null | (() => void)>(null);
+  // What the form was filled with, kept so the save button can say whether there is
+  // anything to save. A form whose button is live when nothing changed asks the
+  // reader to re-send data the engine already has, and hides which edits landed.
+  const firstDraft = useRef(draft).current;
+  const criteriaAtOpen = node.acceptance_criteria.join("\n");
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(firstDraft) ||
+    acceptanceCriteriaText !== criteriaAtOpen;
+  /**
+   * Runs a navigation the person asked for, or holds it until they have said what
+   * to do with the edit the form is holding. The held action is the one they asked
+   * for, not a guess at it.
+   */
+  function leave(action: () => void): void {
+    if (!dirty) {
+      action();
+      return;
+    }
+    setPendingLeave(() => action);
+  }
   const profiles = board.profiles.filter(
     (profile) => profile.platform === draft.executor_platform,
   );
@@ -175,13 +201,45 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
       (edge) =>
         edge.source_node_id === node.id || edge.target_node_id === node.id,
     ) ?? [];
+  // Whether the card has a run in flight. The Run tab says so with a dot, because a
+  // run that is working is the one fact a person opens this surface to check.
+  const latestRunIsLive =
+    shownRun !== null &&
+    (shownRun.status === "running" ||
+      shownRun.status === "queued" ||
+      shownRun.status === "completing");
+
+  // The strip's views, in order. Only a view whose number is already in hand carries
+  // a count: the thread and artifact panels fetch their own contents, and a badge
+  // that guessed at them would be worse than no badge.
+  const TABS: Array<{
+    id: typeof tab;
+    label: string;
+    count?: () => number;
+    live?: boolean;
+  }> = [
+    { id: "overview", label: "Overview" },
+    { id: "thread", label: "Thread" },
+    { id: "artifacts", label: "Artifacts" },
+    { id: "output", label: "Output" },
+    { id: "run", label: "Run", live: latestRunIsLive },
+    {
+      id: "dependencies",
+      label: "Dependencies",
+      count: () => connections.length,
+    },
+  ];
   if (policy === null) {
     return (
       <aside
         className="node-inspector"
         aria-label={`Workspace for ${node.title}`}
       >
-        <WorkspaceHeader node={node} connections={connections} />
+        <WorkspaceHeader
+          node={node}
+          connections={connections}
+          onClose={() => board.selectNode(null)}
+        />
         <div className="inspector-body">
           <div className="inspector-section-title">Placement</div>
           <p>Between stages</p>
@@ -301,285 +359,349 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
       className="node-inspector"
       aria-label={`Workspace for ${node.title}`}
     >
-      <WorkspaceHeader node={node} connections={connections} />
+      <WorkspaceHeader
+        node={node}
+        connections={connections}
+        onClose={() => leave(() => board.selectNode(null))}
+      />
+      {/* A tab bar, as a screen reader has always meant one: one stop in the tab
+          order, arrow keys between the tabs, and each panel labelled by the tab that
+          owns it. `aria-pressed` on five plain buttons announced five toggles and
+          gave the reader no way to know which view was showing. */}
       <div
         className="inspector-tabs"
-        role="group"
+        role="tablist"
         aria-label="Node workspace views"
       >
-        <button
-          type="button"
-          aria-pressed={tab === "overview"}
-          onClick={() => setTab("overview")}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "thread"}
-          onClick={() => setTab("thread")}
-        >
-          Thread
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "artifacts"}
-          onClick={() => setTab("artifacts")}
-        >
-          Artifacts
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "output"}
-          onClick={() => setTab("output")}
-        >
-          Output
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "dependencies"}
-          onClick={() => setTab("dependencies")}
-        >
-          Dependencies
-        </button>
-      </div>
-
-      {tab === "thread" ? (
-        <NodeThreadPanel
-          node={node}
-          draft={request}
-          onDraftChange={setRequest}
-        />
-      ) : null}
-
-      {tab === "artifacts" ? (
-        <NodeArtifactsPanel node={node} onQuote={quoteIntoRequest} />
-      ) : null}
-
-      {tab === "output" ? <NodeOutputPanel node={node} /> : null}
-
-      {tab === "overview" ? (
-        <form
-          className="inspector-body"
-          onSubmit={(event) => {
-            void save(event);
-          }}
-        >
-          <label>
-            Title
-            <input
-              value={draft.title ?? ""}
-              onChange={(event) =>
-                setDraft({ ...draft, title: event.currentTarget.value })
-              }
-              required
-            />
-          </label>
-          <label>
-            Goal
-            <textarea
-              rows={4}
-              value={draft.body ?? ""}
-              onChange={(event) =>
-                setDraft({ ...draft, body: event.currentTarget.value })
-              }
-            />
-          </label>
-          <div className="inspector-section-title">Stage policy</div>
-          {stage ? (
-            <div className="policy-summary">
-              <strong>Inherited from {stage.title}</strong>
-              <span>
-                WIP limit: {stage.stage.policy.wip_limit ?? "unlimited"}
-              </span>
-              <span>
-                Maximum attempts: {inherited.retryPolicy.max_attempts}
-              </span>
-              <span>Executor: {inherited.profile?.name ?? "unassigned"}</span>
-              <span>Reviewer: {inherited.reviewer?.name ?? "unassigned"}</span>
-            </div>
-          ) : (
-            <p>Stage policy is unavailable for this node.</p>
-          )}
-          {executorChangeNote === null ? null : (
-            <p className="muted" role="note">
-              {executorChangeNote}
-            </p>
-          )}
-          <HumanActionNotice node={node} run={shownRun} />
-          <section className="run-launch" aria-labelledby={runHeadingId}>
-            <div className="inspector-section-title" id={runHeadingId}>
-              Run
-            </div>
-            {checkingResolution ? (
-              <p className="run-state-line" role="status">
-                Checking whether this task can run…
-              </p>
-            ) : readiness.ready && readiness.executorLabel !== null ? (
-              <p className="run-executor">
-                Executor: {readiness.executorLabel}
-              </p>
-            ) : null}
-            <div className="run-launch-row">
-              <button
-                type="button"
-                className="button primary"
-                disabled={
-                  checkingResolution ||
-                  !readiness.ready ||
-                  starting ||
-                  liveRun !== null
-                }
-                title={
-                  liveRun !== null
-                    ? `Run #${liveRun.id} is still going`
-                    : checkingResolution
-                      ? "Checking whether this task can run"
-                      : (readiness.reason ?? undefined)
-                }
-                aria-busy={checkingResolution || undefined}
-                aria-describedby={
-                  checkingResolution || readiness.reason === null
-                    ? undefined
-                    : runReasonId
-                }
-                onClick={() => void startRun()}
-              >
-                <Play size={15} aria-hidden="true" />
-                {liveRun !== null ? "Running…" : starting ? "Starting…" : "Run"}
-              </button>
-              {shownRun === null ? null : (
-                <span className="run-state-line" role="status">
-                  Run #{shownRun.id} · {shownRun.status}
+        {TABS.map((entry, index) => {
+          const selected = tab === entry.id;
+          const count = entry.count?.() ?? null;
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              id={`node-tab-${entry.id}`}
+              aria-selected={selected}
+              aria-controls={`node-tabpanel-${entry.id}`}
+              tabIndex={selected ? 0 : -1}
+              ref={(element) => {
+                tabRefs.current[index] = element;
+              }}
+              onClick={() => leave(() => setTab(entry.id))}
+              onKeyDown={(event) => {
+                const last = TABS.length - 1;
+                const next =
+                  event.key === "ArrowRight"
+                    ? index === last
+                      ? 0
+                      : index + 1
+                    : event.key === "ArrowLeft"
+                      ? index === 0
+                        ? last
+                        : index - 1
+                      : event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? last
+                          : null;
+                if (next === null) return;
+                const target = TABS[next];
+                if (target === undefined) return;
+                event.preventDefault();
+                setTab(target.id);
+                tabRefs.current[next]?.focus();
+              }}
+            >
+              {entry.label}
+              {entry.live === true ? (
+                <span
+                  className="tab-live-dot"
+                  title="A run is working"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {count === null || count === 0 ? null : (
+                <span className="tab-count" aria-hidden="true">
+                  {count}
                 </span>
               )}
-            </div>
-            {checkingResolution || readiness.reason === null ? null : (
-              <p className="run-reason" id={runReasonId}>
-                {readiness.reason}
-                {readiness.nextAction === null
-                  ? null
-                  : ` ${readiness.nextAction}`}
+            </button>
+          );
+        })}
+      </div>
+
+      {pendingLeave === null ? null : (
+        <div className="unsaved-warning" role="alert">
+          <span>This task has changes you have not saved.</span>
+          <button type="button" onClick={() => setPendingLeave(null)}>
+            Keep editing
+          </button>
+          <button
+            type="button"
+            className="danger-quiet"
+            onClick={() => {
+              const go = pendingLeave;
+              setPendingLeave(null);
+              go();
+            }}
+          >
+            Discard changes
+          </button>
+        </div>
+      )}
+
+      <div
+        role="tabpanel"
+        id={`node-tabpanel-${tab}`}
+        aria-labelledby={`node-tab-${tab}`}
+        className="inspector-panel"
+      >
+        {tab === "thread" ? (
+          <NodeThreadPanel
+            node={node}
+            draft={request}
+            onDraftChange={setRequest}
+          />
+        ) : null}
+
+        {tab === "artifacts" ? (
+          <NodeArtifactsPanel node={node} onQuote={quoteIntoRequest} />
+        ) : null}
+
+        {tab === "output" ? <NodeOutputPanel node={node} /> : null}
+
+        {tab === "run" ? <RunConsole node={node} /> : null}
+
+        {tab === "overview" ? (
+          <form
+            className="inspector-body"
+            onSubmit={(event) => {
+              void save(event);
+            }}
+          >
+            <label>
+              Title
+              <input
+                value={draft.title ?? ""}
+                onChange={(event) =>
+                  setDraft({ ...draft, title: event.currentTarget.value })
+                }
+                required
+              />
+            </label>
+            <label>
+              Goal
+              <textarea
+                rows={4}
+                value={draft.body ?? ""}
+                onChange={(event) =>
+                  setDraft({ ...draft, body: event.currentTarget.value })
+                }
+              />
+            </label>
+            <div className="inspector-section-title">Stage policy</div>
+            {stage ? (
+              <div className="policy-summary">
+                <strong>Inherited from {stage.title}</strong>
+                <span>
+                  WIP limit: {stage.stage.policy.wip_limit ?? "unlimited"}
+                </span>
+                <span>
+                  Maximum attempts: {inherited.retryPolicy.max_attempts}
+                </span>
+                <span>Executor: {inherited.profile?.name ?? "unassigned"}</span>
+                <span>
+                  Reviewer: {inherited.reviewer?.name ?? "unassigned"}
+                </span>
+              </div>
+            ) : (
+              <p>Stage policy is unavailable for this node.</p>
+            )}
+            {executorChangeNote === null ? null : (
+              <p className="muted" role="note">
+                {executorChangeNote}
               </p>
             )}
-            {checkReport === null ? null : (
-              <>
-                <ErrorList report={checkReport} />
+            <HumanActionNotice node={node} run={shownRun} />
+            <section className="run-launch" aria-labelledby={runHeadingId}>
+              <div className="inspector-section-title" id={runHeadingId}>
+                Run
+              </div>
+              {checkingResolution ? (
+                <p className="run-state-line" role="status">
+                  Checking whether this task can run…
+                </p>
+              ) : readiness.ready && readiness.executorLabel !== null ? (
+                <p className="run-executor">
+                  Executor: {readiness.executorLabel}
+                </p>
+              ) : null}
+              <div className="run-launch-row">
                 <button
                   type="button"
-                  className="button secondary"
-                  onClick={() => void checkResolution()}
-                >
-                  Check again
-                </button>
-              </>
-            )}
-            {startReport === null ? null : <ErrorList report={startReport} />}
-          </section>
-          {retryOffer === null ? null : (
-            <button
-              type="button"
-              className="button secondary"
-              disabled={retrying}
-              onClick={() => void retryOnCurrentExecutor(retryOffer)}
-            >
-              {retrying
-                ? "Starting a new run…"
-                : `Retry run #${retryOffer.run.id} on ${platformLabel(
-                    retryOffer.platform,
-                  )}`}
-            </button>
-          )}
-          {stage && !overridePolicy ? (
-            <button
-              type="button"
-              className="button secondary"
-              onClick={enableOverride}
-            >
-              Override stage policy
-            </button>
-          ) : null}
-          {stage && overridePolicy ? (
-            <StageOverrideFields
-              draft={draft}
-              onChange={(patch) =>
-                setDraft((current) => ({ ...current, ...patch }))
-              }
-              profiles={profiles}
-              reviewerProfiles={reviewerProfiles}
-              models={models}
-              inheritedRetryPolicy={inherited.retryPolicy}
-              onUseInherited={useInheritedPolicy}
-            />
-          ) : null}
-          {stage ? (
-            <>
-              <div className="inspector-section-title">Triage pickup</div>
-              <label>
-                Decomposition
-                <select
-                  value={
-                    draft.allow_decompose_override === null ||
-                    draft.allow_decompose_override === undefined
-                      ? "inherit"
-                      : draft.allow_decompose_override
-                        ? "allow"
-                        : "refuse"
+                  className="button primary"
+                  disabled={
+                    checkingResolution ||
+                    !readiness.ready ||
+                    starting ||
+                    liveRun !== null
                   }
-                  onChange={(event) => {
-                    const next = event.currentTarget.value;
-                    setDraft((current) => ({
-                      ...current,
-                      allow_decompose_override:
-                        next === "inherit" ? null : next === "allow",
-                    }));
-                  }}
+                  title={
+                    liveRun !== null
+                      ? `Run #${liveRun.id} is still going`
+                      : checkingResolution
+                        ? "Checking whether this task can run"
+                        : (readiness.reason ?? undefined)
+                  }
+                  aria-busy={checkingResolution || undefined}
+                  aria-describedby={
+                    checkingResolution || readiness.reason === null
+                      ? undefined
+                      : runReasonId
+                  }
+                  onClick={() => void startRun()}
                 >
-                  <option value="inherit">
-                    Inherit from {stage.title} (
-                    {(stage.stage.policy.allow_decompose ??
-                    board.graph?.board?.allow_decompose ??
-                    false)
-                      ? "allowed"
-                      : "forbidden"}
-                    )
-                  </option>
-                  <option value="allow">
-                    Allowed — the pickup may split this card
-                  </option>
-                  <option value="refuse">Refused — keep it one card</option>
-                </select>
-              </label>
-              <p className="field-hint">
-                A card the pickup may split becomes the fan-in: every child
-                blocks it, and it closes after they do.
-              </p>
-            </>
-          ) : null}
-          <div className="inspector-section-title">Acceptance criteria</div>
-          <label>
-            One criterion per line
-            <textarea
-              rows={4}
-              value={acceptanceCriteriaText}
-              onChange={(event) =>
-                setAcceptanceCriteriaText(event.currentTarget.value)
-              }
-            />
-          </label>
-          <button
-            type="submit"
-            className="button primary inspector-save"
-            disabled={pending}
-          >
-            <Save size={15} /> {pending ? "Saving" : "Save changes"}
-          </button>
-        </form>
-      ) : null}
+                  <Play size={15} aria-hidden="true" />
+                  {liveRun !== null
+                    ? "Running…"
+                    : starting
+                      ? "Starting…"
+                      : "Run"}
+                </button>
+                {shownRun === null ? null : (
+                  <span className="run-state-line" role="status">
+                    Run #{shownRun.id} · {shownRun.status}
+                  </span>
+                )}
+              </div>
+              {checkingResolution || readiness.reason === null ? null : (
+                <p className="run-reason" id={runReasonId}>
+                  {readiness.reason}
+                  {readiness.nextAction === null
+                    ? null
+                    : ` ${readiness.nextAction}`}
+                </p>
+              )}
+              {checkReport === null ? null : (
+                <>
+                  <ErrorList report={checkReport} />
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => void checkResolution()}
+                  >
+                    Check again
+                  </button>
+                </>
+              )}
+              {startReport === null ? null : <ErrorList report={startReport} />}
+            </section>
+            {retryOffer === null ? null : (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={retrying}
+                onClick={() => void retryOnCurrentExecutor(retryOffer)}
+              >
+                {retrying
+                  ? "Starting a new run…"
+                  : `Retry run #${retryOffer.run.id} on ${platformLabel(
+                      retryOffer.platform,
+                    )}`}
+              </button>
+            )}
+            {stage && !overridePolicy ? (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={enableOverride}
+              >
+                Override stage policy
+              </button>
+            ) : null}
+            {stage && overridePolicy ? (
+              <StageOverrideFields
+                draft={draft}
+                onChange={(patch) =>
+                  setDraft((current) => ({ ...current, ...patch }))
+                }
+                profiles={profiles}
+                reviewerProfiles={reviewerProfiles}
+                models={models}
+                inheritedRetryPolicy={inherited.retryPolicy}
+                onUseInherited={useInheritedPolicy}
+              />
+            ) : null}
+            {stage ? (
+              <>
+                <div className="inspector-section-title">Triage pickup</div>
+                <label>
+                  Decomposition
+                  <select
+                    value={
+                      draft.allow_decompose_override === null ||
+                      draft.allow_decompose_override === undefined
+                        ? "inherit"
+                        : draft.allow_decompose_override
+                          ? "allow"
+                          : "refuse"
+                    }
+                    onChange={(event) => {
+                      const next = event.currentTarget.value;
+                      setDraft((current) => ({
+                        ...current,
+                        allow_decompose_override:
+                          next === "inherit" ? null : next === "allow",
+                      }));
+                    }}
+                  >
+                    <option value="inherit">
+                      Inherit from {stage.title} (
+                      {(stage.stage.policy.allow_decompose ??
+                      board.graph?.board?.allow_decompose ??
+                      false)
+                        ? "allowed"
+                        : "forbidden"}
+                      )
+                    </option>
+                    <option value="allow">
+                      Allowed — the pickup may split this card
+                    </option>
+                    <option value="refuse">Refused — keep it one card</option>
+                  </select>
+                </label>
+                <p className="field-hint">
+                  A card the pickup may split becomes the fan-in: every child
+                  blocks it, and it closes after they do.
+                </p>
+              </>
+            ) : null}
+            <div className="inspector-section-title">Acceptance criteria</div>
+            <label>
+              One criterion per line
+              <textarea
+                rows={4}
+                value={acceptanceCriteriaText}
+                onChange={(event) =>
+                  setAcceptanceCriteriaText(event.currentTarget.value)
+                }
+              />
+            </label>
+            <button
+              type="submit"
+              className="button primary inspector-save"
+              disabled={pending || !dirty}
+            >
+              <Save size={15} /> {pending ? "Saving" : "Save changes"}
+            </button>
+          </form>
+        ) : null}
 
-      {tab === "dependencies" ? (
-        <Dependencies node={node} connections={connections} />
-      ) : null}
+        {tab === "dependencies" ? (
+          <Dependencies node={node} connections={connections} />
+        ) : null}
+      </div>
     </aside>
   );
 }
@@ -587,11 +709,12 @@ export function NodeWorkPanel({ node }: { node: WorkNode }) {
 function WorkspaceHeader({
   node,
   connections,
+  onClose,
 }: {
   node: WorkNode;
   connections: Edge[];
+  onClose: () => void;
 }) {
-  const board = useBoard();
   const { outgoing, incoming } = partitionEdges(node.id, connections);
   const countLine = dependencyCountLine(outgoing.length, incoming.length);
   return (
@@ -605,7 +728,7 @@ function WorkspaceHeader({
       <button
         type="button"
         className="icon-button"
-        onClick={() => board.selectNode(null)}
+        onClick={onClose}
         aria-label="Close workspace"
       >
         <X size={18} />

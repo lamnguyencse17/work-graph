@@ -1,0 +1,79 @@
+/*
+ * The stage settings form: what a lane offers the runs that pass through it.
+ * Extracted from inspector.css when the form became four sections, so the
+ * sheet a person edits while changing a lane is the sheet that styles it.
+ */
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.settings-section:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.settings-section > .inspector-section-title {
+  margin: 0;
+}
+
+.settings-section-note {
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.stage-skills {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.stage-skills legend {
+  padding: 0;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stage-skill-list {
+  max-height: 220px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+
+.stage-skill-list li + li {
+  margin-top: 4px;
+}
+
+.stage-skill-list .checkbox-label {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.stage-skill-source {
+  margin-left: auto;
+  color: var(--slate);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.stage-skill-description {
+  margin: 0 0 0 24px;
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.4;
+}

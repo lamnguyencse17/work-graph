@@ -1,15 +1,7 @@
 "use client";
 
 import type { WorkNode, Run } from "@work-graph/contracts";
-import {
-  AlertCircle,
-  Bot,
-  CheckCircle2,
-  GitPullRequest,
-  RotateCcw,
-  Split,
-  UserCheck,
-} from "lucide-react";
+import { AlertCircle, Bot, CheckCircle2, Split, UserCheck } from "lucide-react";
 import { humanActionLabel, humanActionNote } from "@/lib/human-action";
 
 /**
@@ -35,6 +27,26 @@ function advancePending(
     run_id: typeof note.run_id === "number" ? note.run_id : run.id,
   };
 }
+
+/**
+ * A run state as a reader would say it out loud. The wire value is written for
+ * machines (`waiting_approval`), and a card that prints it asks the person looking
+ * at the board to translate.
+ */
+const RUN_LABELS: Record<Run["status"], string> = {
+  queued: "Queued",
+  starting: "Starting",
+  running: "Running",
+  completing: "Finishing",
+  review: "In review",
+  waiting_input: "Needs input",
+  waiting_approval: "Needs approval",
+  paused: "Paused",
+  completed: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  reclaimed: "Reclaimed",
+};
 
 export function NodeCard({
   node,
@@ -71,18 +83,13 @@ export function NodeCard({
   return (
     <button
       type="button"
-      className={`node-card ${selected ? "selected" : ""} ${waiting ? "waiting" : ""}`}
+      className={`node-card ${selected ? "selected" : ""} ${waiting ? "waiting" : ""} ${
+        active ? "active" : ""
+      } ${failed ? "failed" : ""}`}
       onClick={onSelect}
       data-node-id={node.id}
       aria-pressed={selected}
     >
-      <span className="node-card-topline">
-        {waiting ? (
-          <AlertCircle size={15} aria-label="Needs attention" />
-        ) : null}
-        {failed ? <RotateCcw size={15} aria-label="Retry available" /> : null}
-        {active ? <span className="activity-dot" aria-label="Active" /> : null}
-      </span>
       <span className="node-title" title={node.title}>
         {node.title}
       </span>
@@ -106,9 +113,11 @@ export function NodeCard({
             </span>
           ) : null}
         </span>
-        <span className="model-label">
-          {node.model_override ?? "default model"}
-        </span>
+        {/* The model only earns a line when it was chosen: "default model" is the
+            absence of a decision, and an idle card repeats it on every node. */}
+        {node.model_override === null ? null : (
+          <span className="model-label">{node.model_override}</span>
+        )}
       </span>
       <span className="node-card-footer">
         {canDecompose ? (
@@ -124,21 +133,23 @@ export function NodeCard({
           <span>
             <UserCheck size={13} /> Reviewer required
           </span>
-        ) : (
-          <span>
-            <GitPullRequest size={13} /> no reviewer assigned
+        ) : null}
+        {run === null ? null : (
+          <span
+            className={`run-state ${failed ? "failed" : waiting ? "waiting" : active ? "active" : ""}`}
+          >
+            {failed ? (
+              <AlertCircle size={12} aria-label="Retry available" />
+            ) : waiting ? (
+              <AlertCircle size={12} aria-label="Needs attention" />
+            ) : run.status === "completed" ? (
+              <CheckCircle2 size={12} />
+            ) : active ? (
+              <span className="activity-dot" aria-label="Active" />
+            ) : null}
+            {RUN_LABELS[run.status]}
           </span>
         )}
-        <span
-          className={`run-state ${failed ? "failed" : waiting ? "waiting" : active ? "active" : ""}`}
-        >
-          {failed ? (
-            <AlertCircle size={12} />
-          ) : run?.status === "completed" ? (
-            <CheckCircle2 size={12} />
-          ) : null}
-          {run?.status ?? "no run"}
-        </span>
       </span>
       {handoff === null ? null : (
         <span

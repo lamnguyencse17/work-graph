@@ -13,17 +13,16 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import type { WorkNode } from "@work-graph/contracts";
-import { GripVertical, Plus, Settings2, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBoard } from "./board-context";
 import { ColumnGuide } from "./column-guide";
-import { AddTaskDialog, DeleteTaskDialog } from "./create-dialogs";
+import { AddTaskDialog } from "./create-dialogs";
 import { NodeCard } from "./node-card";
 import { boardDefaultsOf } from "@/lib/board-defaults";
 import { CreateStageDialog } from "./stage-settings";
 import {
   groupWorkNodesByStage,
-  hasRunHistory,
   platformLabel,
   summarizeColumn,
   type StageGroup,
@@ -122,44 +121,28 @@ function CardFace({ node }: { node: WorkNode }) {
  * element: a lane scrolls, so a transform inside it is clipped by the lane's own
  * box and the next column paints straight over the card the person is carrying.
  */
-function DraggableNode({
-  node,
-  onDelete,
-}: {
-  node: WorkNode;
-  onDelete: (node: WorkNode, hasRuns: boolean) => void;
-}) {
+function DraggableNode({ node }: { node: WorkNode }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `node:${node.id}`,
     data: { nodeId: node.id },
   });
-  const board = useBoard();
-
   return (
     <div
       ref={setNodeRef}
       className={`draggable-node ${isDragging ? "dragging" : ""}`}
-      // The whole card starts a drag; the grip keeps the keyboard affordance and
-      // a visible target. The sensor's 6px distance keeps a click a click.
-      {...listeners}
     >
+      {/* The drag sensor sits on the grip, not on the card: a touch that starts on
+          the card body is a scroll of the lane, and a vertical swipe used to pick
+          the card up instead of moving the list. The grip keeps `attributes`, so
+          the keyboard affordance is unchanged. */}
       <button
         type="button"
         className="drag-handle"
         aria-label={`Drag ${node.title}`}
         {...attributes}
+        {...listeners}
       >
         <GripVertical size={14} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="card-delete"
-        aria-label={`Delete task ${node.title}`}
-        onClick={() =>
-          onDelete(node, hasRunHistory(node, board.graph?.runs ?? []))
-        }
-      >
-        <Trash2 size={14} aria-hidden="true" />
       </button>
       <CardFace node={node} />
     </div>
@@ -170,12 +153,10 @@ function StageLane({
   group,
   onEdit,
   onAddTask,
-  onDeleteNode,
 }: {
   group: StageGroup;
   onEdit: () => void;
   onAddTask: () => void;
-  onDeleteNode: (node: WorkNode, hasRuns: boolean) => void;
 }) {
   const board = useBoard();
   const stage = group.stage;
@@ -210,6 +191,19 @@ function StageLane({
         </div>
         <div className="column-meta">
           <span>{nodeCountLabel(summary.total)}</span>
+          {/* A lane with a limit says how full it is, in the place the person
+              already looks to see how many cards it holds. Over the limit is the
+              number the limit exists to show, so it is marked rather than hidden. */}
+          {stage.stage.policy.wip_limit === null ? null : (
+            <span
+              className={`wip-count ${
+                summary.total > stage.stage.policy.wip_limit ? "over" : ""
+              }`}
+              title={`This lane is limited to ${stage.stage.policy.wip_limit} cards`}
+            >
+              {summary.total} / {stage.stage.policy.wip_limit}
+            </span>
+          )}
           <div className="column-summary" aria-label="Column status summary">
             {summary.active > 0 ? (
               <span className="active">{summary.active} active</span>
@@ -238,7 +232,7 @@ function StageLane({
       ) : null}
       <div className="column-cards">
         {group.nodes.map((node) => (
-          <DraggableNode key={node.id} node={node} onDelete={onDeleteNode} />
+          <DraggableNode key={node.id} node={node} />
         ))}
         {group.nodes.length === 0 ? (
           <div className="column-empty">Drop a node here</div>
@@ -259,13 +253,7 @@ function StageLane({
   );
 }
 
-function BetweenStagesRail({
-  group,
-  onDeleteNode,
-}: {
-  group: StageGroup;
-  onDeleteNode: (node: WorkNode, hasRuns: boolean) => void;
-}) {
+function BetweenStagesRail({ group }: { group: StageGroup }) {
   return (
     <section
       className="board-column interstitial"
@@ -283,7 +271,7 @@ function BetweenStagesRail({
       <div className="column-guide">Work that does not belong to a stage.</div>
       <div className="column-cards">
         {group.nodes.map((node) => (
-          <DraggableNode key={node.id} node={node} onDelete={onDeleteNode} />
+          <DraggableNode key={node.id} node={node} />
         ))}
         {group.nodes.length === 0 ? (
           <div className="column-empty">Work with no stage lands here</div>
@@ -315,10 +303,6 @@ export function BoardView() {
   const board = useBoard();
   const [creatingStage, setCreatingStage] = useState(false);
   const [addingTaskTo, setAddingTaskTo] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<{
-    node: WorkNode;
-    hasRuns: boolean;
-  } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const sensors = useSensors(
@@ -355,6 +339,9 @@ export function BoardView() {
   }, [measureEdges]);
 
   const [carried, setCarried] = useState<WorkNode | null>(null);
+  // A move the engine will refuse, said where the move was attempted. Opening the
+  // task instead would be a different action than the one the person took.
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   function dragEnd(event: DragEndEvent) {
     setCarried(null);
@@ -376,7 +363,11 @@ export function BoardView() {
     )
       return;
     if (node.last_run_id === null) {
-      board.selectNode(node.id);
+      // A transition is judged against a run, so a task that has never run has no
+      // evidence to move on. Say that hours earlier than the engine's refusal would.
+      setRefusal(
+        `${node.title} has not run yet. Start a run on it before moving it — a move records which run it was judged by.`,
+      );
       return;
     }
     void board
@@ -421,6 +412,14 @@ export function BoardView() {
           onDragCancel={() => setCarried(null)}
           onDragEnd={dragEnd}
         >
+          {refusal === null ? null : (
+            <div className="board-refusal" role="status">
+              <span>{refusal}</span>
+              <button type="button" onClick={() => setRefusal(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="board-view" aria-label="Kanban board" ref={scroller}>
             {hasStages ? null : (
               <div className="board-empty">
@@ -432,22 +431,13 @@ export function BoardView() {
             )}
             {groups.map((group) =>
               group.stage === null ? (
-                <BetweenStagesRail
-                  key="interstitial"
-                  group={group}
-                  onDeleteNode={(node, hasRuns) =>
-                    setPendingDelete({ node, hasRuns })
-                  }
-                />
+                <BetweenStagesRail key="interstitial" group={group} />
               ) : (
                 <StageLane
                   key={group.stage.id}
                   group={group}
                   onEdit={() => board.selectNode(group.stage?.id ?? null)}
                   onAddTask={() => setAddingTaskTo(group.stage?.id ?? null)}
-                  onDeleteNode={(node, hasRuns) =>
-                    setPendingDelete({ node, hasRuns })
-                  }
                 />
               ),
             )}
@@ -478,19 +468,6 @@ export function BoardView() {
           initialStageId={taskStage.id}
           onClose={() => setAddingTaskTo(null)}
           onCreate={board.createNode}
-        />
-      )}
-      {pendingDelete !== null && (
-        <DeleteTaskDialog
-          title={pendingDelete.node.title}
-          hasRuns={pendingDelete.hasRuns}
-          onClose={() => setPendingDelete(null)}
-          onConfirm={() =>
-            board.deleteNode(pendingDelete.node.id, {
-              archive: pendingDelete.hasRuns,
-            })
-          }
-          onPurge={() => board.purgeNode(pendingDelete.node.id)}
         />
       )}
     </>

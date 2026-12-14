@@ -75,7 +75,7 @@ test("draws no card and no edge for a work node's dependency", async ({
   await createNode(page, "Downstream work");
 
   const workspace = await openInspector(page, "Upstream work");
-  await workspace.getByRole("button", { name: "Dependencies" }).click();
+  await workspace.getByRole("tab", { name: "Dependencies" }).click();
   await workspace.getByLabel("Target node").selectOption({
     label: "Downstream work",
   });

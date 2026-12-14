@@ -1,6 +1,6 @@
 # UX acceptance walk
 
-Recorded by `pnpm walk:ux` at `1d6b6b3` on 2026-12-14T03:04:40.518Z.
+Recorded by `pnpm walk:ux` at `14dc163` on 2026-12-14T04:25:54.191Z.
 
 Each row below is a criterion from `docs/ux-acceptance.md` and the verdict the cited
 case produced in this run. `pass` means the named case ran and passed; `missing` means
@@ -39,7 +39,7 @@ Verdicts: 71 pass, 2 live.
 | Visibility | A question's answer arrives on the board stream, and the row is what is read | pass | announces the answer on the board stream, and the row is what is read, asks, then reads the answer when the stream says it settled, ignores a settled frame for another card |
 | Visibility | A question's answer is stored with the model that gave it, or the reason it failed | pass | accepts the question, answers it, and stores the answer with the row, returns the row, not a blocking request, so a slow model cannot hold the connection, refuses a second question while one is open, shows the answer with the model that gave it, reports a question that could not be answered |
 | Visibility | A follow-up shows in the running lane while it executes, then back where it started | pass | shows the card in Running while the provider is executing, carries a follow-up into Running and puts it back where it started, leaves the card where it is when the lane does not name Running |
-| Visibility | A card names the reviewer that resolves, not the flag | pass | names the reviewer that resolves even when the card's own flag is off, says no reviewer is assigned when none resolves |
+| Visibility | A card names the reviewer that resolves, not the flag | pass | names the reviewer that resolves even when the card's own flag is off, says nothing about a reviewer when none resolves and none is required |
 | Visibility | A request read by a run that never concluded reads as waiting, not delivered | pass | says a request was read by a run that never concluded, and keeps it waiting, hands the request back when the run that read it was cancelled |
 | Visibility | An interrupt is reported as a sent cancellation, never as a command id | pass | presents a sent interrupt as a cancellation, not as a stored command, maps an interrupt to cancellation without recording a command |
 | Visibility | A card takes a request as an appended comment, with author, time, and the run that read it | pass | says which run read a request and which one is still waiting, keeps every request in the order it was written |

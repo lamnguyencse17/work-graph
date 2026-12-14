@@ -119,10 +119,22 @@
   color: var(--ink);
 }
 
-.inspector-tabs button[aria-pressed="true"] {
+.inspector-tabs button[aria-selected="true"] {
   background: rgb(86 69 212 / 10%);
   color: var(--primary);
   font-weight: 650;
+}
+
+/* A count on a tab is a number to glance at, not a word to read: it sits after the
+   label in the lighter weight the label already has. */
+.tab-count {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--slate);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .inspector-body {
@@ -1243,56 +1255,6 @@
  * skill name, bounded and scrollable, so a machine with a hundred skills still
  * leaves the save button reachable.
  */
-.stage-skills {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.stage-skills legend {
-  padding: 0;
-  color: var(--slate);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.stage-skill-list {
-  max-height: 220px;
-  margin: 0;
-  padding: 6px;
-  overflow-y: auto;
-  list-style: none;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-}
-
-.stage-skill-list li + li {
-  margin-top: 4px;
-}
-
-.stage-skill-list .checkbox-label {
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.stage-skill-source {
-  margin-left: auto;
-  color: var(--slate);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.stage-skill-description {
-  margin: 0 0 0 24px;
-  color: var(--slate);
-  font-size: 11px;
-  line-height: 1.4;
-}
 
 /* The sign-in hand-off: a person's turn, stated on the card's run panel. */
 .handoff-notice {
@@ -1327,4 +1289,132 @@
 
 .handoff-error {
   color: #a61b1b;
+}
+
+/* The rest of a long answer, opened where it was read. */
+.output-more {
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.output-more:hover {
+  border-color: var(--primary);
+}
+
+/* A held navigation, said plainly in the strip where the navigation started. */
+.unsaved-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.unsaved-warning span {
+  margin-right: auto;
+  color: var(--ink);
+}
+
+.unsaved-warning button {
+  padding: 4px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+}
+
+/* A run in flight, marked on the tab that shows it. */
+.tab-live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  vertical-align: middle;
+  animation: tab-live-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-live-dot {
+    animation: none;
+  }
+}
+
+@keyframes tab-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The way back to a tail the reader scrolled away from. */
+.run-console-jump {
+  position: sticky;
+  bottom: 0;
+  align-self: flex-end;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 4px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}
+
+/* A row's moment, in the column that keeps the log's left edge straight. */
+.run-console-at {
+  margin-right: var(--space-2);
+  color: var(--slate);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.run-console-tool summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.run-console-tool-payload {
+  margin: var(--space-1) 0 var(--space-2) 0;
+  padding: var(--space-2);
+  border-left: 2px solid var(--hairline);
+  font-size: 12px;
+}
+
+.run-console-tool-payload dt {
+  color: var(--slate);
+  font-weight: 600;
+}
+
+.run-console-tool-payload dd {
+  margin: 0 0 var(--space-2) 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Choosing an attempt: the newest is the default, an older one is deliberate. */
+.run-console-attempt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.run-console-attempt select {
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
 }

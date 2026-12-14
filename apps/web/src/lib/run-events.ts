@@ -238,9 +238,26 @@ export function formatSilence(ms: number): string {
 }
 
 export type ConsoleEntry =
-  | { readonly kind: "tool"; readonly key: string; readonly pair: ToolPair }
-  | { readonly kind: "text"; readonly key: string; readonly text: string }
-  | { readonly kind: "event"; readonly key: string; readonly event: Event };
+  | {
+      readonly kind: "tool";
+      readonly key: string;
+      readonly pair: ToolPair;
+      /** When the call was launched. */
+      readonly at: string;
+    }
+  | {
+      readonly kind: "text";
+      readonly key: string;
+      readonly text: string;
+      /** When the paragraph began; a sentence has no single moment of its own. */
+      readonly at: string;
+    }
+  | {
+      readonly kind: "event";
+      readonly key: string;
+      readonly event: Event;
+      readonly at: string;
+    };
 
 /**
  * What the console reads. A provider streams its prose one token at a time, and
@@ -256,6 +273,7 @@ export function buildConsoleEntries(events: readonly Event[]): ConsoleEntry[] {
         kind: "tool",
         key: `tool_${entry.pair.tool_call_id}`,
         pair: entry.pair,
+        at: entry.pair.started.created_at,
       });
       continue;
     }
@@ -266,6 +284,7 @@ export function buildConsoleEntries(events: readonly Event[]): ConsoleEntry[] {
         kind: "event",
         key: `event_${entry.event.id}`,
         event: entry.event,
+        at: entry.event.created_at,
       });
       continue;
     }
@@ -275,6 +294,7 @@ export function buildConsoleEntries(events: readonly Event[]): ConsoleEntry[] {
         kind: "text",
         key: last.key,
         text: `${last.text}${text}`,
+        at: last.at,
       };
       continue;
     }
@@ -282,6 +302,7 @@ export function buildConsoleEntries(events: readonly Event[]): ConsoleEntry[] {
       kind: "text",
       key: `event_${entry.event.id}`,
       text,
+      at: entry.event.created_at,
     });
   }
   return entries;

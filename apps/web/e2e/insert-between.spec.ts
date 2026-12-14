@@ -20,7 +20,7 @@ test("inserting on a dependency creates interstitial work without a stage", asyn
   await createNode(page, "Third node");
 
   const workspace = await openInspector(page, "First node");
-  await workspace.getByRole("button", { name: "Dependencies" }).click();
+  await workspace.getByRole("tab", { name: "Dependencies" }).click();
   await workspace.getByLabel("Target node").selectOption({
     label: "Third node",
   });

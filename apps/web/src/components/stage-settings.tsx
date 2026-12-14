@@ -1,4 +1,5 @@
 "use client";
+import "@/app/settings.css";
 
 import {
   useEffect,
@@ -403,268 +404,314 @@ export function StageSettingsForm({
         void submit(event);
       }}
     >
-      <label>
-        Title
-        <input
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
-          required
-          data-dialog-initial-focus
-        />
-      </label>
-      <label>
-        Workflow state
-        <input
-          value={workflowState}
-          onChange={(event) => setWorkflowState(event.currentTarget.value)}
-          required
-        />
-      </label>
-      <label>
-        Order
-        <input
-          type="number"
-          min={0}
-          value={order}
-          onChange={(event) => setOrder(event.currentTarget.value)}
-          required
-        />
-      </label>
-      <label>
-        Description
-        <textarea
-          value={description}
-          onChange={(event) => setDescription(event.currentTarget.value)}
-          rows={3}
-        />
-      </label>
-      <label>
-        Guide
-        <textarea
-          value={guide}
-          onChange={(event) => setGuide(event.currentTarget.value)}
-          rows={3}
-          required
-        />
-      </label>
-      <label>
-        Allowed from (comma separated)
-        <input
-          value={allowedFrom}
-          onChange={(event) => setAllowedFrom(event.currentTarget.value)}
-        />
-      </label>
-      <label>
-        Allowed to (comma separated)
-        <input
-          value={allowedTo}
-          onChange={(event) => setAllowedTo(event.currentTarget.value)}
-        />
-      </label>
-      <label>
-        Entry criteria (one per line)
-        <textarea
-          value={entryCriteria}
-          onChange={(event) => setEntryCriteria(event.currentTarget.value)}
-          rows={3}
-        />
-      </label>
-      <label>
-        Exit criteria (one per line)
-        <textarea
-          value={exitCriteria}
-          onChange={(event) => setExitCriteria(event.currentTarget.value)}
-          rows={3}
-        />
-      </label>
-      <label>
-        Required artifacts (one per line)
-        <textarea
-          value={requiredArtifacts}
-          onChange={(event) => setRequiredArtifacts(event.currentTarget.value)}
-          rows={2}
-        />
-      </label>
-      <label>
-        Required checks (one per line)
-        <textarea
-          value={requiredChecks}
-          onChange={(event) => setRequiredChecks(event.currentTarget.value)}
-          rows={2}
-        />
-      </label>
-      <label>
-        Approval
-        <select
-          value={approvalPolicy}
-          onChange={(event) =>
-            setApprovalPolicy(
-              event.currentTarget
-                .value as typeof stage.stage.policy.approval_policy,
-            )
-          }
-        >
-          <option value="none">None — a run settles on its own</option>
-          <option value="human_required">A person approves</option>
-          <option value="reviewer_required">
-            A separate reviewer approves
-          </option>
-          {stage.stage.policy.approval_condition === null ? null : (
-            <option value="conditional">Approved when a condition holds</option>
-          )}
-        </select>
-      </label>
-      <p className="field-hint">
-        {stage.stage.policy.approval_condition === null
-          ? "Artifacts and checks a run must produce before this stage accepts it; leaving them empty asks for nothing."
-          : `Conditional on ${stage.stage.policy.approval_condition.fact} ${stage.stage.policy.approval_condition.operator} ${JSON.stringify(stage.stage.policy.approval_condition.value)}. Changing the policy away from conditional removes it.`}
-      </p>
-      <label>
-        When a run completes, move to
-        <select
-          value={advanceOnComplete}
-          onChange={(event) => setAdvanceOnComplete(event.currentTarget.value)}
-        >
-          <option value="">Stay in this stage</option>
-          {advanceTargets.map((state) => (
-            <option key={state} value={state}>
-              {stateName(state)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="field-hint">
-        A lane that exists to do one thing says where its finished cards go.
-        Only states this stage is allowed to move to are offered.
-      </p>
-      <label>
-        WIP limit
-        <input
-          type="number"
-          min={1}
-          value={wipLimit}
-          onChange={(event) => setWipLimit(event.currentTarget.value)}
-        />
-      </label>
-      <label>
-        Decomposition
-        <select
-          value={allowDecompose}
-          onChange={(event) =>
-            setAllowDecompose(
-              event.currentTarget.value as "inherit" | "allow" | "refuse",
-            )
-          }
-        >
-          <option value="inherit">
-            Inherit from the board ({boardDefault ? "allowed" : "forbidden"})
-          </option>
-          <option value="allow">Allowed — a pickup may split its cards</option>
-          <option value="refuse">Forbidden — cards stay whole</option>
-        </select>
-      </label>
-      <p className="field-hint">
-        A card on this lane may be split into children by its pickup run. A
-        card&apos;s own answer wins over the lane&apos;s, and the lane wins over
-        the board&apos;s.
-      </p>
-      <label>
-        Browser access
-        <select
-          value={allowBrowser}
-          onChange={(event) =>
-            setAllowBrowser(event.currentTarget.value as AccessChoice)
-          }
-        >
-          <option value="inherit">Inherit from the executor profile</option>
-          <option value="allow">Allowed — runs may browse</option>
-          <option value="deny">Forbidden — no browser</option>
-        </select>
-      </label>
-      <p className="field-hint">
-        A lane that researches grants the browser itself; a lane that reads and
-        writes code can refuse one a profile would otherwise offer. A tool the
-        profile denies stays denied.
-      </p>
-      <label>
-        Skill access
-        <select
-          value={allowSkills}
-          onChange={(event) =>
-            setAllowSkills(event.currentTarget.value as AccessChoice)
-          }
-        >
-          <option value="inherit">Inherit from the executor profile</option>
-          <option value="allow">Allowed — runs may use skills</option>
-          <option value="deny">Forbidden — no skills</option>
-        </select>
-      </label>
-      {allowSkills === "deny" ? (
-        <p className="field-hint">
-          This lane refuses skills, so it names none.
+      <section className="settings-section" aria-labelledby="stage-lane">
+        <h3 className="inspector-section-title" id="stage-lane">
+          The lane
+        </h3>
+        <p className="settings-section-note">
+          What the lane is called, and what its cards are told before they
+          start.
         </p>
-      ) : (
-        <fieldset className="stage-skills">
-          <legend>Skills this lane offers</legend>
-          <p className="field-hint">
-            Crawled from this machine&apos;s skill folders. Leave every box
-            clear to offer all of them; ticking a skill narrows the lane to
-            those.
-          </p>
+        <label>
+          Title
           <input
-            aria-label="Filter skills"
-            placeholder="Filter by name or description"
-            value={skillFilter}
-            onChange={(event) => setSkillFilter(event.currentTarget.value)}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+            required
+            data-dialog-initial-focus
           />
-          {visibleSkills.length === 0 ? (
+        </label>
+        <label>
+          Workflow state
+          <input
+            value={workflowState}
+            onChange={(event) => setWorkflowState(event.currentTarget.value)}
+            required
+          />
+        </label>
+        <label>
+          Order
+          <input
+            type="number"
+            min={0}
+            value={order}
+            onChange={(event) => setOrder(event.currentTarget.value)}
+            required
+          />
+        </label>
+        <label>
+          Description
+          <textarea
+            value={description}
+            onChange={(event) => setDescription(event.currentTarget.value)}
+            rows={3}
+          />
+        </label>
+        <label>
+          Guide
+          <textarea
+            value={guide}
+            onChange={(event) => setGuide(event.currentTarget.value)}
+            rows={3}
+            required
+          />
+        </label>
+      </section>
+      <section className="settings-section" aria-labelledby="stage-flow">
+        <h3 className="inspector-section-title" id="stage-flow">
+          Flow
+        </h3>
+        <p className="settings-section-note">
+          Which states may enter this lane, and what a card must satisfy to
+          leave it.
+        </p>
+        <label>
+          Allowed from (comma separated)
+          <input
+            value={allowedFrom}
+            onChange={(event) => setAllowedFrom(event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Allowed to (comma separated)
+          <input
+            value={allowedTo}
+            onChange={(event) => setAllowedTo(event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Entry criteria (one per line)
+          <textarea
+            value={entryCriteria}
+            onChange={(event) => setEntryCriteria(event.currentTarget.value)}
+            rows={3}
+          />
+        </label>
+        <label>
+          Exit criteria (one per line)
+          <textarea
+            value={exitCriteria}
+            onChange={(event) => setExitCriteria(event.currentTarget.value)}
+            rows={3}
+          />
+        </label>
+      </section>
+      <section className="settings-section" aria-labelledby="stage-gate">
+        <h3 className="inspector-section-title" id="stage-gate">
+          The gate
+        </h3>
+        <p className="settings-section-note">
+          What a run must produce, and who has to accept it, before this lane
+          takes it.
+        </p>
+        <label>
+          Required artifacts (one per line)
+          <textarea
+            value={requiredArtifacts}
+            onChange={(event) =>
+              setRequiredArtifacts(event.currentTarget.value)
+            }
+            rows={2}
+          />
+        </label>
+        <label>
+          Required checks (one per line)
+          <textarea
+            value={requiredChecks}
+            onChange={(event) => setRequiredChecks(event.currentTarget.value)}
+            rows={2}
+          />
+        </label>
+        <label>
+          Approval
+          <select
+            value={approvalPolicy}
+            onChange={(event) =>
+              setApprovalPolicy(
+                event.currentTarget
+                  .value as typeof stage.stage.policy.approval_policy,
+              )
+            }
+          >
+            <option value="none">None — a run settles on its own</option>
+            <option value="human_required">A person approves</option>
+            <option value="reviewer_required">
+              A separate reviewer approves
+            </option>
+            {stage.stage.policy.approval_condition === null ? null : (
+              <option value="conditional">
+                Approved when a condition holds
+              </option>
+            )}
+          </select>
+        </label>
+        <p className="field-hint">
+          {stage.stage.policy.approval_condition === null
+            ? "Artifacts and checks a run must produce before this stage accepts it; leaving them empty asks for nothing."
+            : `Conditional on ${stage.stage.policy.approval_condition.fact} ${stage.stage.policy.approval_condition.operator} ${JSON.stringify(stage.stage.policy.approval_condition.value)}. Changing the policy away from conditional removes it.`}
+        </p>
+      </section>
+      <section className="settings-section" aria-labelledby="stage-behaviour">
+        <h3 className="inspector-section-title" id="stage-behaviour">
+          Behaviour
+        </h3>
+        <p className="settings-section-note">
+          What happens to a card that finishes here, and what its run may reach
+          for.
+        </p>
+        <label>
+          When a run completes, move to
+          <select
+            value={advanceOnComplete}
+            onChange={(event) =>
+              setAdvanceOnComplete(event.currentTarget.value)
+            }
+          >
+            <option value="">Stay in this stage</option>
+            {advanceTargets.map((state) => (
+              <option key={state} value={state}>
+                {stateName(state)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="field-hint">
+          A lane that exists to do one thing says where its finished cards go.
+          Only states this stage is allowed to move to are offered.
+        </p>
+        <label>
+          WIP limit
+          <input
+            type="number"
+            min={1}
+            value={wipLimit}
+            onChange={(event) => setWipLimit(event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Decomposition
+          <select
+            value={allowDecompose}
+            onChange={(event) =>
+              setAllowDecompose(
+                event.currentTarget.value as "inherit" | "allow" | "refuse",
+              )
+            }
+          >
+            <option value="inherit">
+              Inherit from the board ({boardDefault ? "allowed" : "forbidden"})
+            </option>
+            <option value="allow">
+              Allowed — a pickup may split its cards
+            </option>
+            <option value="refuse">Forbidden — cards stay whole</option>
+          </select>
+        </label>
+        <p className="field-hint">
+          A card on this lane may be split into children by its pickup run. A
+          card&apos;s own answer wins over the lane&apos;s, and the lane wins
+          over the board&apos;s.
+        </p>
+        <label>
+          Browser access
+          <select
+            value={allowBrowser}
+            onChange={(event) =>
+              setAllowBrowser(event.currentTarget.value as AccessChoice)
+            }
+          >
+            <option value="inherit">Inherit from the executor profile</option>
+            <option value="allow">Allowed — runs may browse</option>
+            <option value="deny">Forbidden — no browser</option>
+          </select>
+        </label>
+        <p className="field-hint">
+          A lane that researches grants the browser itself; a lane that reads
+          and writes code can refuse one a profile would otherwise offer. A tool
+          the profile denies stays denied.
+        </p>
+        <label>
+          Skill access
+          <select
+            value={allowSkills}
+            onChange={(event) =>
+              setAllowSkills(event.currentTarget.value as AccessChoice)
+            }
+          >
+            <option value="inherit">Inherit from the executor profile</option>
+            <option value="allow">Allowed — runs may use skills</option>
+            <option value="deny">Forbidden — no skills</option>
+          </select>
+        </label>
+        {allowSkills === "deny" ? (
+          <p className="field-hint">
+            This lane refuses skills, so it names none.
+          </p>
+        ) : (
+          <fieldset className="stage-skills">
+            <legend>Skills this lane offers</legend>
             <p className="field-hint">
-              {rows.length === 0
-                ? "No skills were found on this machine."
-                : "No skill matches that filter."}
+              Crawled from this machine&apos;s skill folders. Leave every box
+              clear to offer all of them; ticking a skill narrows the lane to
+              those.
             </p>
-          ) : (
-            <ul className="stage-skill-list">
-              {visibleSkills.map((row) => (
-                <li key={row.name}>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={selectedSkills.includes(row.name)}
-                      onChange={(event) =>
-                        toggleSkill(row.name, event.currentTarget.checked)
-                      }
-                    />
-                    <span className="stage-skill-name">{row.name}</span>
-                    <span className="stage-skill-source">
-                      {row.sources.join(" · ")}
-                    </span>
-                  </label>
-                  {row.description === "" ? null : (
-                    <p className="stage-skill-description">{row.description}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </fieldset>
-      )}
-      <ProfileSelects
-        executorId={executorId}
-        reviewerId={reviewerId}
-        onExecutorChange={setExecutorId}
-        onReviewerChange={setReviewerId}
-      />
-      <label>
-        Maximum attempts
-        <input
-          type="number"
-          min={0}
-          value={maxAttempts}
-          onChange={(event) => setMaxAttempts(event.currentTarget.value)}
-          required
+            <input
+              aria-label="Filter skills"
+              placeholder="Filter by name or description"
+              value={skillFilter}
+              onChange={(event) => setSkillFilter(event.currentTarget.value)}
+            />
+            {visibleSkills.length === 0 ? (
+              <p className="field-hint">
+                {rows.length === 0
+                  ? "No skills were found on this machine."
+                  : "No skill matches that filter."}
+              </p>
+            ) : (
+              <ul className="stage-skill-list">
+                {visibleSkills.map((row) => (
+                  <li key={row.name}>
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={selectedSkills.includes(row.name)}
+                        onChange={(event) =>
+                          toggleSkill(row.name, event.currentTarget.checked)
+                        }
+                      />
+                      <span className="stage-skill-name">{row.name}</span>
+                      <span className="stage-skill-source">
+                        {row.sources.join(" · ")}
+                      </span>
+                    </label>
+                    {row.description === "" ? null : (
+                      <p className="stage-skill-description">
+                        {row.description}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </fieldset>
+        )}
+        <ProfileSelects
+          executorId={executorId}
+          reviewerId={reviewerId}
+          onExecutorChange={setExecutorId}
+          onReviewerChange={setReviewerId}
         />
-      </label>
+        <label>
+          Maximum attempts
+          <input
+            type="number"
+            min={0}
+            value={maxAttempts}
+            onChange={(event) => setMaxAttempts(event.currentTarget.value)}
+            required
+          />
+        </label>
+      </section>
       <footer className="dialog-actions">
         {onCancel ? (
           <button type="button" className="button secondary" onClick={onCancel}>

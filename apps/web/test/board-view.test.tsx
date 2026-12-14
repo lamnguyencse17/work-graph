@@ -105,6 +105,7 @@ const stageNode = (
   title: string,
   order: number,
   defaultExecutor: string | null = null,
+  wipLimit: number | null = null,
 ): StageNode =>
   ({
     id,
@@ -133,7 +134,7 @@ const stageNode = (
         approval_policy: "none" as const,
         approval_condition: null,
         executor_override: null,
-        wip_limit: null,
+        wip_limit: wipLimit,
         runtime_controlled: false,
         advance_on_complete: null,
         allow_decompose: null,
@@ -223,6 +224,44 @@ describe("board edges", () => {
 });
 
 describe("canonical board rendering", () => {
+  it("shows how full a limited lane is, and marks it once it is over", () => {
+    // A limit nobody can see is a rule the operator meets as a refusal. The count
+    // sits in the header row that already answers "how many cards are here".
+    activeGraph = {
+      ...graph,
+      stage_nodes: [stageNode("s_todo", "To do", 0, "profile_1", 2)],
+      work_nodes: [
+        workNode("n_placed", "Placed work", "s_todo"),
+        workNode("n_second", "Second task", "s_todo"),
+        workNode("n_third", "Third task", "s_todo"),
+      ],
+    };
+    render(<BoardView />);
+
+    const lane = screen.getByRole("region", { name: "To do" });
+    const count = within(lane).getByText("3 / 2");
+    expect(count).toBeInTheDocument();
+    expect(
+      count.className,
+      "over the limit is the fact the limit exists to show",
+    ).toContain("over");
+  });
+
+  it("leaves deleting off the card, so a corner click is not a destructive one", () => {
+    render(<BoardView />);
+
+    expect(
+      screen.queryByRole("button", { name: /delete task/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says nothing about a limit on a lane that has none", () => {
+    render(<BoardView />);
+
+    const lane = screen.getByRole("region", { name: "To do" });
+    expect(within(lane).queryByText(/\d+ \/ \d+/)).not.toBeInTheDocument();
+  });
+
   it("renders stage lanes in order and null-stage work in the Between stages rail", () => {
     render(<BoardView />);
 

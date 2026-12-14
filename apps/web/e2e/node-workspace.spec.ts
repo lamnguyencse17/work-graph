@@ -36,5 +36,9 @@ test("discloses inherited stage policy and gates work overrides", async ({
     .getByRole("button", { name: "Use inherited policy" })
     .click();
   await expect(workWorkspace.getByLabel("Platform")).toHaveCount(0);
-  await workWorkspace.getByRole("button", { name: "Save changes" }).click();
+  // The override was reverted, so the form is back to where it opened and holds
+  // nothing to save: a Save that fires here would be an empty write.
+  await expect(
+    workWorkspace.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
 });

@@ -262,6 +262,18 @@
   min-height: 18px;
 }
 
+/* How full a limited lane is, in the row that already answers "how many cards".
+   Over the limit is the fact the limit exists to surface, so it is coloured. */
+.wip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--slate);
+}
+
+.wip-count.over {
+  color: var(--error);
+  font-weight: 600;
+}
+
 .board-column {
   display: flex;
   /* Shrinks from its 292px basis before the board scrolls, so the lanes that
@@ -563,6 +575,20 @@
   color: var(--slate);
 }
 
+/* The grip is the only way to start a drag, so it stays present rather than
+   disappearing on idle cards; it rests faint and comes up when the card is under
+   the pointer or the keyboard focus is inside it. */
+.drag-handle {
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}
+
+.draggable-node:hover .drag-handle,
+.draggable-node:focus-within .drag-handle,
+.drag-handle:focus-visible {
+  opacity: 1;
+}
+
 .drag-handle:active {
   cursor: grabbing;
 }
@@ -596,6 +622,16 @@
 
 .node-card.waiting {
   border-left: 3px solid var(--warning);
+}
+
+/* The card's state, readable from the edge of the board without reading the text:
+   a card being worked on is marked, and a failed one is marked differently. */
+.node-card.active {
+  border-left: 3px solid var(--primary);
+}
+
+.node-card.failed {
+  border-left: 3px solid var(--error);
 }
 
 .node-card-topline,
@@ -1196,4 +1232,28 @@
 
 .board-view::-webkit-scrollbar-thumb:hover {
   background: var(--steel);
+}
+
+/* A refused move, said on the board where the move happened. */
+.board-refusal {
+  position: sticky;
+  left: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--warning-tint, var(--surface));
+  font-size: 13px;
+}
+
+.board-refusal button {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
 }

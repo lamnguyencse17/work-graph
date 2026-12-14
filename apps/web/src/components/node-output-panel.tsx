@@ -60,7 +60,7 @@ export function NodeOutputPanel({ node }: { node: WorkNode }) {
           {newestFirst.map(({ run, stage, answer }, index) => {
             const body =
               answer.final_text === null ? null : (
-                <pre className="output-text">{clip(answer.final_text)}</pre>
+                <AnswerText text={answer.final_text} />
               );
             const reason =
               run.status === "failed" && run.retry_reason !== null ? (
@@ -162,8 +162,30 @@ function retryReasonOf(reason: string): string {
 
 const ANSWER_LIMIT = 2_000;
 
-function clip(text: string): string {
-  return text.length <= ANSWER_LIMIT
-    ? text
-    : `${text.slice(0, ANSWER_LIMIT)}\n\n… ${text.length - ANSWER_LIMIT} more characters in this run's console.`;
+/**
+ * An answer read at the length it was written. The panel used to clip at 2,000
+ * characters and send the reader to the console to see the rest; the rest is the
+ * part worth reading when an answer overshoots, so it opens in place instead.
+ */
+function AnswerText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const hidden = text.length - ANSWER_LIMIT;
+
+  if (text.length <= ANSWER_LIMIT || expanded) {
+    return <pre className="output-text">{text}</pre>;
+  }
+
+  return (
+    <>
+      <pre className="output-text">{text.slice(0, ANSWER_LIMIT)}</pre>
+      <button
+        type="button"
+        className="output-more"
+        onClick={() => setExpanded(true)}
+      >
+        Show full answer ({hidden} more{" "}
+        {hidden === 1 ? "character" : "characters"})
+      </button>
+    </>
+  );
 }
