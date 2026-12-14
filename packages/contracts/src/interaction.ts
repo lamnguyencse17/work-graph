@@ -94,6 +94,16 @@ const responseMetaShape = {
 };
 
 /**
+ * How far an approval reaches. `once` is what an approval always meant: this
+ * ask, and the next one asks again. `this_run` extends it to the rest of the run
+ * that asked, and `board_prefix` remembers the command for the board, which is a
+ * standing permission and therefore a separate, audited record rather than a
+ * property of one answer.
+ */
+export const approvalScopeSchema = z.enum(["once", "this_run", "board_prefix"]);
+export type ApprovalScope = z.infer<typeof approvalScopeSchema>;
+
+/**
  * Answers and notes are free-form text, so a credential pasted into either
  * one is caught by value instead of by field name.
  */

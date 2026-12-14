@@ -20,6 +20,7 @@ import {
   type ProviderInteractionPayload,
   type RetryPolicy,
   type Run,
+  type JsonValue,
   RUN_COMMAND_ANSWER_INVALID_CODE,
   RUN_COMMAND_CONTINUATION_LIMIT_CODE,
   RUN_COMMAND_INTERACTION_MISMATCH_CODE,
@@ -27,6 +28,7 @@ import {
   type RunCommandFailureCode,
 } from "@work-graph/contracts";
 import {
+  approvalRequired,
   classifyRetry,
   isTransitionAllowed,
   type RetryClassification,
@@ -36,6 +38,11 @@ import type { CommentRepository } from "../comments/repository";
 import type { DatabaseHandle } from "../db/client";
 import type { EventBroker } from "../events";
 import { registerRunArtifacts } from "./artifacts";
+import {
+  ApprovalRulesRepository,
+  STANDING_APPROVAL_ACTOR,
+} from "./approval-rules";
+import { autoApproval, commandFromAskContext } from "./approval-scope";
 import {
   parseHumanAction,
   stripHumanMarker,
@@ -1478,6 +1485,48 @@ export class RunSupervisor {
     return run.lease_expires_at > this.clock();
   }
 
+  /**
+   * Answers an approval the board has already granted, on the person's behalf.
+   *
+   * The rule is a standing permission, so the answer is recorded as one: the
+   * note names the pattern that covered the command, which is what a reader of
+   * the run's history needs to tell an automatic approval from a click. An ask
+   * with no command, or a command no rule covers, is left waiting — silence, not
+   * a refusal, because only a person can refuse.
+   */
+  private submitStandingApproval(
+    run: Run,
+    request: ProviderInteractionPayload,
+    interactionId: string,
+  ): void {
+    if (request.type !== "approval") return;
+    const command = commandFromAskContext(request.request.context);
+    if (command === null) return;
+
+    const node = this.requireNode(run.node_id);
+    const patterns = new ApprovalRulesRepository(this.database).livePatterns(
+      node.board_id,
+    );
+    const decision = autoApproval(patterns, command);
+    if (!decision.approved) return;
+
+    this.durableCommands.submit(run.id, {
+      kind: "answer",
+      // The interaction id is the ask's identity, so a replayed provider record
+      // cannot approve the same dialog twice.
+      idempotency_key: `standing_approval_${interactionId}`,
+      payload: {
+        interaction_id: interactionId,
+        response: {
+          approved: true,
+          answer: null,
+          note: `Approved automatically by this board's standing rule: ${decision.pattern}`,
+          responded_by: STANDING_APPROVAL_ACTOR,
+        },
+      },
+    });
+  }
+
   private answerRefusal(
     command: Extract<RunCommand, { kind: "answer" }>,
   ): RunCommandFailureCode | null {
@@ -1630,6 +1679,10 @@ export class RunSupervisor {
         status:
           request.type === "approval" ? "waiting_approval" : "waiting_input",
       });
+      // A board's standing approval answers for the person. It is submitted in
+      // the same transaction as the wait, so the run cannot sit blocked behind a
+      // permission the board already granted.
+      this.submitStandingApproval(current, request, interactionId);
       return appended;
     });
     // Published only once the transaction committed, like every other event
@@ -1895,7 +1948,10 @@ export class RunSupervisor {
         .listColumns(node.board_id)
         .find((column) => column.workflow_state === RUNNING_STATE);
       if (target === undefined || target.id === current.id) return;
-      if (!this.engineMayEnter(target)) return;
+      // Starting work is not finishing it: a conditional lane's conditions are
+      // about what a run produced, and a run that has not started has produced
+      // nothing. Only a lane that asks nobody is entered here.
+      if (target.policy.approval_policy !== "none") return;
 
       this.inTransaction(() => {
         this.runs.recordTransition({
@@ -2024,12 +2080,82 @@ export class RunSupervisor {
    */
   /**
    * The engine may move a card on its own only into a lane that asks nobody. A
-   * lane that demands approval is entered by a person's proposal, and a
-   * conditional approval is treated as demanding one because the engine has no
-   * facts to answer it with.
+   * lane that demands approval is entered by a person's proposal.
+   *
+   * A conditional lane is the one case the engine can settle itself, and only
+   * from facts it holds: the checks the run recorded and the artifacts it left.
+   * A condition the run cannot satisfy stays a person's decision — the card
+   * parks rather than the engine guessing at an approval nobody gave.
    */
-  private engineMayEnter(column: Column): boolean {
-    return column.policy.approval_policy === "none";
+  private engineMayEnter(target: Column, run: Run, node: WorkNode): boolean {
+    switch (target.policy.approval_policy) {
+      case "none":
+        return true;
+      case "conditional":
+        // The lane names a condition as well as requirements, and both have to
+        // hold: a run that met every check still waits when the lane's own
+        // condition is the thing that asks for a person.
+        return (
+          this.runSatisfies(target, run, node) &&
+          !approvalRequired(target, this.conditionalFacts(node))
+        );
+      case "human_required":
+      case "reviewer_required":
+        return false;
+    }
+  }
+
+  /**
+   * What this card can say about itself, in the vocabulary a lane's condition
+   * names. These are the same two facts the transition route builds, because a
+   * condition has to mean the same thing whether the engine or a person is
+   * reading it — two vocabularies would let a card be advanced here and refused
+   * there.
+   */
+  private conditionalFacts(node: WorkNode): Map<string, JsonValue> {
+    const facts = new Map<string, JsonValue>();
+    const lastRun = node.last_run_id;
+    facts.set(
+      "review_decision_recorded",
+      typeof lastRun === "number" &&
+        this.comments?.hasAnswerForRun(lastRun) === true,
+    );
+    facts.set(
+      "completion_evidence_recorded",
+      this.workflow
+        .listArtifacts({ nodeId: node.id })
+        .some((artifact) => artifact.status === "available"),
+    );
+    return facts;
+  }
+
+  /**
+   * Whether this run met the conditions the lane names. Every required check
+   * must have passed — a skipped check is not a passed one, and a check the run
+   * never ran is not evidence of anything — and every required artifact must
+   * exist for this run.
+   */
+  private runSatisfies(target: Column, run: Run, node: WorkNode): boolean {
+    const passed = new Set(
+      this.workflow
+        .listCheckResults(run.id)
+        .filter((check) => check.status === "passed")
+        .map((check) => check.name),
+    );
+    if (!target.policy.required_checks.every((name) => passed.has(name))) {
+      return false;
+    }
+
+    const produced = new Set(
+      this.workflow
+        .listArtifacts({ nodeId: node.id })
+        .filter(
+          (artifact) =>
+            artifact.run_id === run.id && artifact.status === "available",
+        )
+        .map((artifact) => artifact.name),
+    );
+    return target.policy.required_artifacts.every((name) => produced.has(name));
   }
 
   /**
@@ -2081,7 +2207,7 @@ export class RunSupervisor {
         .listColumns(node.board_id)
         .find((column) => column.workflow_state === targetState);
       if (target === undefined || target.id === current.id) return;
-      if (!this.engineMayEnter(target)) {
+      if (!this.engineMayEnter(target, run, node)) {
         this.noteAdvancePending(run, node, current, target);
         return;
       }

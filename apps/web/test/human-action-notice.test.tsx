@@ -86,9 +86,14 @@ describe("the human hand-off", () => {
     expect(
       screen.getByText(/read the code from the authenticator app/),
     ).toBeVisible();
-    // Nothing to open, so no button: a card that offered one would send the
-    // person to a page that never asked them for anything.
-    expect(screen.queryByRole("button")).toBeNull();
+    // Nothing to open, so nothing that opens: a card that offered a page would
+    // send the person somewhere that never asked them for anything. The resume
+    // press stays, because the step is still the thing standing between the run
+    // and its work.
+    expect(screen.queryByRole("button", { name: /Open the page/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Done, resume task" }),
+    ).toBeVisible();
   });
 
   it("shows nothing once a later run exists", () => {
@@ -133,5 +138,76 @@ describe("the human hand-off", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /did not answer at http:\/\/127\.0\.0\.1:9222/,
     );
+  });
+
+  it("writes the note that the step is done before it starts the run", async () => {
+    const order: string[] = [];
+    const postComment = vi
+      .spyOn(api, "postComment")
+      .mockImplementation(async () => {
+        order.push("comment");
+        return {} as Awaited<ReturnType<typeof api.postComment>>;
+      });
+    const startRun = vi.spyOn(api, "startRun").mockImplementation(async () => {
+      order.push("run");
+      return {} as Awaited<ReturnType<typeof api.startRun>>;
+    });
+
+    render(
+      <HumanActionNotice
+        node={card({
+          run_id: 7,
+          kind: "login",
+          url: "https://app.example.com/login",
+          host: "app.example.com",
+          instruction: "sign in as the reporting user",
+        })}
+        run={run(7)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Done, resume task" }));
+
+    // The note has to be there before the run compiles its brief, or the next
+    // attempt starts at a wall the person has already taken down.
+    await waitFor(() => expect(startRun).toHaveBeenCalledWith("n_handoff"));
+    expect(order).toEqual(["comment", "run"]);
+    expect(postComment).toHaveBeenCalledWith(
+      "n_handoff",
+      expect.stringMatching(/completed the external step: sign-in needed/),
+    );
+    expect(
+      await screen.findByText(/Resumed\. The next run reads the note/),
+    ).toBeVisible();
+  });
+
+  it("says nothing was resumed when starting the run fails", async () => {
+    vi.spyOn(api, "postComment").mockResolvedValue(
+      {} as Awaited<ReturnType<typeof api.postComment>>,
+    );
+    vi.spyOn(api, "startRun").mockRejectedValue(
+      new Error("This node already has a live run."),
+    );
+
+    render(
+      <HumanActionNotice
+        node={card({
+          run_id: 7,
+          kind: "login",
+          url: null,
+          host: null,
+          instruction: "",
+        })}
+        run={run(7)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Done, resume task" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /already has a live run/,
+    );
+    // A resume that did not happen must not read as one that did.
+    expect(screen.queryByText(/Resumed\. The next run reads/)).toBeNull();
   });
 });

@@ -31,6 +31,7 @@ import { RunRepository } from "../runs/repository";
 import { RunCommandError, RunCommandService } from "../runs/commands";
 import { RunCommandRepository } from "../runs/commands-repository";
 import { DurableRunCommandService } from "../runs/commands-service";
+import { ApprovalRulesRepository } from "../runtime/approval-rules";
 import { WorkflowMetadataRepository } from "../workflow/repository";
 import {
   engineError,
@@ -52,6 +53,7 @@ import {
 import type { SkillEntry } from "../skills/catalog";
 import { registerArtifactRoutes } from "./routes/artifacts";
 import { registerCommentRoutes } from "./routes/comments";
+import { registerApprovalRuleRoutes } from "./routes/approval-rules";
 import { registerQuestionRoutes } from "./routes/questions";
 import {
   boardCreateSchema,
@@ -567,6 +569,10 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
 
   registerArtifactRoutes(app, { graph, workflow, runs });
   registerCommentRoutes(app, { graph, comments });
+  registerApprovalRuleRoutes(app, {
+    graph,
+    rules: new ApprovalRulesRepository(database),
+  });
   if (options.questionRunner !== undefined) {
     registerQuestionRoutes(app, {
       graph,

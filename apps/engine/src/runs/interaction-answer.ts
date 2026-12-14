@@ -3,6 +3,7 @@ import {
   type Interaction,
   type JsonRecord,
 } from "@work-graph/contracts";
+import { STANDING_APPROVAL_ACTOR } from "../runtime/approval-rules";
 
 /**
  * An answer that cannot be read as a resolution of its interaction. Distinct
@@ -80,13 +81,26 @@ export function resolveAnswerInteraction(
   });
 }
 
-/** The event that announces a resolved interaction, keyed by its new status. */
+/**
+ * The event that announces a resolved interaction, keyed by its new status.
+ *
+ * An approval a standing rule gave is announced as its own event rather than as
+ * a person's: the run's history is the record of who decided what, and an
+ * automatic approval recorded as `interaction.approved` would read as a click
+ * nobody made.
+ */
 export function interactionResolvedEventType(
   interaction: Interaction,
-): "interaction.answered" | "interaction.approved" | "interaction.rejected" {
+):
+  | "interaction.answered"
+  | "interaction.approved"
+  | "interaction.auto_approved"
+  | "interaction.rejected" {
   switch (interaction.status) {
     case "approved":
-      return "interaction.approved";
+      return interaction.response?.responded_by === STANDING_APPROVAL_ACTOR
+        ? "interaction.auto_approved"
+        : "interaction.approved";
     case "rejected":
       return "interaction.rejected";
     case "answered":

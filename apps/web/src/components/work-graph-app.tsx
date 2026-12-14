@@ -122,6 +122,19 @@ function Shell() {
           onAcknowledge={(runId) =>
             setAcknowledgedRunIds((current) => [...current, runId])
           }
+          onApproveAdvances={(advances) => {
+            for (const item of advances) {
+              if (item.advance_to_state === null) continue;
+              // Each card is moved on its own proposal, with the state its own
+              // lane named: a batch is a shortcut through the clicks, not a
+              // shortcut through the validation a single move gets.
+              void board.transitionNode(item.node_id, {
+                run_id: item.run_id,
+                proposed_state: item.advance_to_state,
+                summary: `Advanced from the attention inbox after run ${item.run_id} completed.`,
+              });
+            }
+          }}
         />
         <div className="sidebar-footer">
           <span className="local-indicator">

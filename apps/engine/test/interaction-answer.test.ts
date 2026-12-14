@@ -90,6 +90,24 @@ describe("resolveAnswerInteraction", () => {
     expect(interactionResolvedEventType(rejected)).toBe("interaction.rejected");
   });
 
+  it("announces an approval a standing rule gave as its own event", () => {
+    // The event is how the history tells a click from a stored permission; an
+    // automatic approval recorded as a person's would be a decision nobody made.
+    const auto = resolveAnswerInteraction(
+      waiting("approval"),
+      {
+        approved: true,
+        responded_by: "board_standing_rule",
+        note: "Approved automatically by this board's standing rule: pnpm test",
+      },
+      NOW,
+    );
+    expect(auto.status).toBe("approved");
+    expect(interactionResolvedEventType(auto)).toBe(
+      "interaction.auto_approved",
+    );
+  });
+
   it("records which reviewer run approved", () => {
     const resolved = resolveAnswerInteraction(
       waiting("approval"),

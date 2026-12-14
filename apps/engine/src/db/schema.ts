@@ -847,6 +847,39 @@ export const commentReads = sqliteTable(
   ],
 );
 
+/**
+ * A command an operator approved for a whole board. The row is the standing
+ * permission itself, which is why it is audited: who gave it, when, and — after
+ * revocation — who took it back. A revoked row stays so the history of the
+ * permission survives it, and only live rows take part in a match.
+ */
+export const approvalRules = sqliteTable(
+  "approval_rules",
+  {
+    id: text("id").primaryKey(),
+    boardId: text("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
+    pattern: text("pattern").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    revokedBy: text("revoked_by"),
+    revokedAt: text("revoked_at"),
+  },
+  (table) => [
+    // One live rule per pattern per board: a second identical approval would be
+    // a permission recorded twice, and revoking one copy would leave the other.
+    uniqueIndex("approval_rules_live_pattern_idx")
+      .on(table.boardId, table.pattern)
+      .where(sql`${table.revokedAt} is null`),
+    index("approval_rules_board_idx").on(table.boardId, table.createdAt),
+    check(
+      "approval_rules_created_at_check",
+      sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+  ],
+);
+
 export const schema = {
   providerProfiles,
   boards,
@@ -864,4 +897,5 @@ export const schema = {
   runRetryLinks,
   nodeComments,
   commentReads,
+  approvalRules,
 };

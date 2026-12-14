@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { ApprovalRuleView } from "@work-graph/contracts";
 import { useBoard } from "../board-context";
 import { ErrorList } from "../error-list";
 import { describeError, type ErrorReport } from "@/lib/errors";
@@ -17,6 +19,144 @@ function commonValue(values: readonly string[]): string {
   if (values.length === 0) return "";
   const [first, ...rest] = values;
   return rest.every((value) => value === first) ? (first ?? "") : "";
+}
+
+/**
+ * What this board has been told not to stop for.
+ *
+ * The list is the whole record, revoked rules included: an operator asking "what
+ * has this board been allowed to do" needs the grants that were withdrawn as much
+ * as the ones that stand, or a permission they revoked looks like one that never
+ * existed.
+ */
+export function ApprovalRules({ boardId }: { readonly boardId: string }) {
+  const [rules, setRules] = useState<readonly ApprovalRuleView[]>([]);
+  const [live, setLive] = useState<readonly string[]>([]);
+  const [pattern, setPattern] = useState("");
+  const [pending, setPending] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const loaded = await api.approvalRules(boardId);
+      setRules(loaded.rules);
+      setLive(loaded.live);
+    } catch (error) {
+      setReport(
+        error instanceof ApiError
+          ? error.message
+          : "The board's standing approvals could not be read.",
+      );
+    }
+  }, [boardId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function run(work: () => Promise<unknown>): Promise<void> {
+    setPending(true);
+    setReport(null);
+    try {
+      await work();
+      await load();
+    } catch (error) {
+      // The engine's sentence is carried through: it names what a rule may be
+      // ("a single command, no wildcards"), which is what the person needs.
+      setReport(
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error && error.message !== ""
+            ? error.message
+            : "The standing approval could not be changed.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="settings-section" aria-labelledby="board-approvals">
+      <h3 className="inspector-section-title" id="board-approvals">
+        Standing approvals
+      </h3>
+      <p className="settings-section-note">
+        Commands this board does not stop for. The engine refuses a rule that
+        names a wildcard, chains two commands, or does something destructive.
+      </p>
+      {rules.length === 0 ? (
+        <p className="field-hint">
+          Nothing is approved in advance. Every command a run needs is asked
+          once.
+        </p>
+      ) : (
+        <ul className="approval-rule-list">
+          {rules.map((rule) => {
+            const revoked = rule.revokedAt !== null;
+            return (
+              <li key={rule.id} className={revoked ? "revoked" : undefined}>
+                <code>{rule.pattern}</code>
+                <span className="approval-rule-state">
+                  {revoked ? "Revoked" : "Live"}
+                </span>
+                {revoked ? null : (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={pending}
+                    onClick={() =>
+                      void run(() =>
+                        api.revokeApprovalRule(boardId, rule.pattern),
+                      )
+                    }
+                  >
+                    Revoke
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <label>
+        Approve a command in advance
+        <input
+          value={pattern}
+          placeholder="pnpm test"
+          onChange={(event) => setPattern(event.currentTarget.value)}
+        />
+      </label>
+      <p className="field-hint">
+        One command, exactly as a run would type it. A rule covers the command
+        and its arguments, and nothing after a separator.
+      </p>
+      <button
+        type="button"
+        className="button secondary"
+        disabled={pending || pattern.trim().length === 0}
+        onClick={() =>
+          void run(async () => {
+            await api.grantApprovalRule(boardId, pattern.trim());
+            setPattern("");
+          })
+        }
+      >
+        {pending ? "Working…" : "Approve this command"}
+      </button>
+      {live.length === 0 ? null : (
+        <p className="field-hint" role="status">
+          {live.length === 1
+            ? "1 command is approved in advance."
+            : `${live.length} commands are approved in advance.`}
+        </p>
+      )}
+      {report === null ? null : (
+        <p className="field-hint handoff-error" role="alert">
+          {report}
+        </p>
+      )}
+    </section>
+  );
 }
 
 export function BoardTab({ onClose }: { onClose: () => void }) {
@@ -196,6 +336,7 @@ export function BoardTab({ onClose }: { onClose: () => void }) {
           or an attempt limit to.
         </p>
       ) : null}
+      <ApprovalRules boardId={current.id} />
       {report === null ? null : <ErrorList report={report} />}
       <footer className="dialog-actions">
         <button type="button" className="button secondary" onClick={onClose}>

@@ -100,6 +100,9 @@ const BOARD_STATE_EVENTS: Readonly<Record<Event["type"], boolean>> = {
   "interaction.requested": true,
   "interaction.answered": true,
   "interaction.approved": true,
+  // An approval a standing rule gave is state for the same reason a person's is:
+  // the run leaves waiting and the card has to be told.
+  "interaction.auto_approved": true,
   "interaction.rejected": true,
   "interaction.expired": true,
   "interaction.cancelled": true,

@@ -85,6 +85,7 @@ describe("deriveAttention", () => {
         retry_reason: null,
         request_title: "Pick a storage engine",
         request_prompt: "Should workflow metadata live in SQLite?",
+        advance_to_state: null,
       },
     ]);
   });
@@ -386,5 +387,61 @@ describe("deriveAttention", () => {
       "failed_retriable",
       "completed_unseen",
     ]);
+  });
+
+  it("reports a card the engine parked at a gate as ready to advance", () => {
+    const items = derive({
+      runs: [run({ id: ids.runId(4), node_id: ids.nodeId("n_parked") })],
+      interactions: [],
+      nodes: [
+        {
+          id: "n_parked",
+          kind: "work",
+          title: "Review the schema",
+          metadata: {
+            advance_pending: {
+              run_id: 4,
+              from_stage: "c_todo",
+              from_title: "Todo",
+              to_state: "review",
+              to_stage: "c_review",
+              to_title: "Review",
+              reason: "approval_required",
+            },
+          },
+        } as unknown as WorkNode,
+      ],
+    });
+
+    // The move is the only thing left, so the item carries the destination the
+    // lane named: an inbox that invented one would be proposing a move the board
+    // never allowed.
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "advance_pending",
+      node_id: "n_parked",
+      node_title: "Review the schema",
+      run_id: 4,
+      advance_to_state: "review",
+    });
+  });
+
+  it("says nothing about a card whose advance note is malformed", () => {
+    const items = derive({
+      runs: [],
+      interactions: [],
+      nodes: [
+        {
+          id: "n_broken",
+          kind: "work",
+          title: "Broken note",
+          metadata: { advance_pending: { run_id: "4" } },
+        } as unknown as WorkNode,
+      ],
+    });
+
+    // A note that cannot be read is not evidence of a waiting move; inventing one
+    // would put a card in the inbox nobody can act on.
+    expect(items).toEqual([]);
   });
 });

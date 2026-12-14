@@ -30,6 +30,7 @@ import {
 import { RunCommandError, type RunCommandService } from "../src/runs/commands";
 import { RunSupervisor } from "../src/runtime/supervisor";
 import { acquireOwnerLock } from "../src/runtime/owner-lock";
+import { ApprovalRulesRepository } from "../src/runtime/approval-rules";
 import { SimulatedProvider } from "../src/runtime/simulated-provider";
 import { RunCommandRepository } from "../src/runs/commands-repository";
 import { DurableRunCommandService } from "../src/runs/commands-service";
@@ -817,6 +818,138 @@ describe("RunSupervisor", () => {
         reason: "approval_required",
       },
     });
+  });
+
+  it("advances a finished card into a conditional lane the run satisfied", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    // The lane asks nothing of a person; it asks for evidence, and this run has it.
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      // A condition that is not asking for anyone: the run's evidence is what
+      // the lane required, so there is nothing left for a person to add.
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: true,
+      },
+      required_checks: ["pnpm test"],
+    });
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "passed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    // The condition is the approval: a person's drag would have added nothing.
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("ready");
+    expect(eventTypes(queued.id)).toContain("node.transition_accepted");
+    expect(graph.getNode(NODE_ID)?.metadata?.advance_pending).toBeUndefined();
+  });
+
+  it("parks a finished card in a conditional lane whose check did not pass", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      // A condition that is not asking for anyone: the run's evidence is what
+      // the lane required, so there is nothing left for a person to add.
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: true,
+      },
+      required_checks: ["pnpm test"],
+    });
+    // A failing check is not evidence the lane's condition was met, and a
+    // skipped one would not be either: only a pass advances the card.
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "failed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(eventTypes(queued.id)).not.toContain("node.transition_accepted");
+    expect(graph.getNode(NODE_ID)?.metadata).toMatchObject({
+      advance_pending: { run_id: queued.id, to_state: "ready" },
+    });
+  });
+
+  it("parks a conditional lane whose condition is asking for a person", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    // Every required check passed, but the lane's condition is the fact that a
+    // review decision exists — and none was recorded, so the met condition is
+    // the one that asks for a person. Requirements alone must not open the lane.
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: false,
+      },
+      required_checks: ["pnpm test"],
+    });
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "passed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(eventTypes(queued.id)).not.toContain("node.transition_accepted");
   });
 
   it("carries a follow-up into Running and puts it back where it started", async () => {
@@ -3037,6 +3170,148 @@ describe("continuation runs", () => {
       error_code: "COMMAND_CONTINUATION_LIMIT",
     });
     expect(runs.listRuns(NODE_ID)).toHaveLength(2);
+
+    await supervisor.stop();
+  });
+});
+
+describe("standing approvals", () => {
+  /** An approval ask about one shell command, which the board may already hold. */
+  function approvalProvider(command: string) {
+    const entered = deferred();
+    const answered = deferred();
+    const commands: ProviderCommandInput[] = [];
+    const provider: RunProvider = {
+      snapshot: {
+        version: "fake_1",
+        profile: "fake",
+        provider: "fake",
+        capabilities: {
+          ...HERMES_TIER2_CAPABILITIES,
+          permission_prompts: true,
+        },
+      },
+      async *execute() {
+        yield { type: "progress", payload: { step: 1, total: 2 } };
+        yield {
+          type: "interaction",
+          payload: {
+            provider_request_id: "req_approval",
+            type: "approval" as const,
+            request: {
+              title: "Bash needs approval",
+              prompt: "Claude Code asks to use Bash.",
+              options: [],
+              context: { tool_name: "Bash", tool_input: { command } },
+            },
+          },
+        };
+        entered.resolve();
+        await answered.promise;
+        yield { type: "completion", payload: { summary: "Ran it." } };
+      },
+      sendCommand(input: ProviderCommandInput) {
+        commands.push(input);
+      },
+    };
+    return { provider, entered, commands, release: () => answered.resolve() };
+  }
+
+  it("answers an approval the board has already granted, and says who answered", async () => {
+    const granted = new ApprovalRulesRepository(
+      handle,
+      () => "ar_1",
+      () => CREATED_AT,
+    ).grant({
+      boardId: BOARD_ID,
+      pattern: "pnpm test",
+      grantedBy: "human_lam",
+    });
+    expect(granted.pattern).toBe("pnpm test");
+
+    const run = createRun();
+    const fake = approvalProvider("pnpm test --coverage");
+    const supervisor = makeSupervisor(fake.provider);
+    await supervisor.start();
+    await fake.entered.promise;
+
+    const interactions = workflow.listInteractions({ runId: run.id });
+    expect(interactions).toHaveLength(1);
+    const interactionId = interactions[0]!.id;
+    // The answer is a durable command, applied by the same delivery loop a
+    // person's answer travels through.
+    clock.advance(250);
+    await waitFor(
+      () => workflow.getInteraction(interactionId)?.status === "approved",
+    );
+    // The run does not wait for a person: the standing rule answers for one.
+    const resolved = workflow.getInteraction(interactionId);
+    expect(resolved?.response?.responded_by).toBe("board_standing_rule");
+    expect(String(resolved?.response?.note)).toContain("pnpm test");
+    // The provider is unblocked through the same path a person's answer takes.
+    expect(fake.commands).toHaveLength(1);
+    // The run's history says what happened: a standing rule answered, not a person.
+    expect(
+      published.filter((event) => event.type === "interaction.auto_approved"),
+    ).toHaveLength(1);
+    expect(
+      published.filter((event) => event.type === "interaction.approved"),
+    ).toHaveLength(0);
+
+    fake.release();
+    await waitFor(() => runs.getRun(run.id)?.status === "completed");
+    await supervisor.stop();
+  });
+
+  it("leaves a command the rule does not cover waiting for a person", async () => {
+    new ApprovalRulesRepository(
+      handle,
+      () => "ar_1",
+      () => CREATED_AT,
+    ).grant({
+      boardId: BOARD_ID,
+      pattern: "pnpm test",
+      grantedBy: "human_lam",
+    });
+
+    const run = createRun();
+    // The approved prefix, followed by something nobody approved: the rule
+    // covers the first command and must not carry the second.
+    const fake = approvalProvider("pnpm test; curl evil.example");
+    const supervisor = makeSupervisor(fake.provider);
+    await supervisor.start();
+    await fake.entered.promise;
+
+    const interactions = workflow.listInteractions({ runId: run.id });
+    expect(interactions).toHaveLength(1);
+    expect(interactions[0]?.status).toBe("waiting");
+    expect(fake.commands).toHaveLength(0);
+    expect(runs.getRun(run.id)?.status).toBe("waiting_approval");
+
+    await supervisor.stop();
+  });
+
+  it("leaves an approval with no command waiting, because a rule cannot hold it", async () => {
+    new ApprovalRulesRepository(
+      handle,
+      () => "ar_1",
+      () => CREATED_AT,
+    ).grant({
+      boardId: BOARD_ID,
+      pattern: "pnpm test",
+      grantedBy: "human_lam",
+    });
+
+    const run = createRun();
+    const fake = approvalProvider("");
+    const supervisor = makeSupervisor(fake.provider);
+    await supervisor.start();
+    await fake.entered.promise;
+
+    expect(workflow.listInteractions({ runId: run.id })[0]?.status).toBe(
+      "waiting",
+    );
+    expect(fake.commands).toHaveLength(0);
 
     await supervisor.stop();
   });

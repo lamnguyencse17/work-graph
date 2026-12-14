@@ -93,6 +93,7 @@ describe("SQLite database", () => {
         .map((row) => (row as { name: string }).name);
       expect(tables).toEqual([
         "__drizzle_migrations",
+        "approval_rules",
         "artifact_versions",
         "artifacts",
         "boards",
@@ -261,6 +262,90 @@ describe("SQLite database", () => {
     expect(() =>
       openDatabase(databasePath(), { busyTimeoutMs: Number.NaN }),
     ).toThrow(/busyTimeoutMs/);
+  });
+
+  it("keeps one live approval rule per pattern, and keeps a revoked one as history", () => {
+    // A standing permission recorded twice is two rows an operator has to revoke
+    // twice; a revoked one is kept so the record of who granted it survives the
+    // grant. Both rules are the database's, not a caller's.
+    const handle = openDatabase(databasePath());
+    try {
+      seedBoardAndStage(handle);
+      const insert = handle.sqlite.prepare(
+        "insert into approval_rules (id, board_id, pattern, created_by, created_at, revoked_by, revoked_at) values (?, ?, ?, ?, ?, ?, ?)",
+      );
+      insert.run(
+        "ar_1",
+        "b_01",
+        "pnpm test",
+        "human_local",
+        createdAt,
+        null,
+        null,
+      );
+
+      expect(() =>
+        insert.run(
+          "ar_2",
+          "b_01",
+          "pnpm test",
+          "human_local",
+          createdAt,
+          null,
+          null,
+        ),
+      ).toThrow(/UNIQUE/);
+
+      // Revoked, the same pattern may be granted again: the first grant is history.
+      handle.sqlite
+        .prepare(
+          "update approval_rules set revoked_by = ?, revoked_at = ? where id = ?",
+        )
+        .run("human_local", createdAt, "ar_1");
+      expect(() =>
+        insert.run(
+          "ar_3",
+          "b_01",
+          "pnpm test",
+          "human_local",
+          createdAt,
+          null,
+          null,
+        ),
+      ).not.toThrow();
+
+      const live = handle.sqlite
+        .prepare(
+          "select id from approval_rules where board_id = ? and revoked_at is null",
+        )
+        .all("b_01")
+        .map((row) => (row as { id: string }).id);
+      expect(live).toEqual(["ar_3"]);
+    } finally {
+      closeDatabase(handle);
+    }
+  });
+
+  it("refuses an approval rule with a timestamp that is not canonical", () => {
+    const handle = openDatabase(databasePath());
+    try {
+      seedBoardAndStage(handle);
+      expect(() =>
+        handle.sqlite
+          .prepare(
+            "insert into approval_rules (id, board_id, pattern, created_by, created_at) values (?, ?, ?, ?, ?)",
+          )
+          .run(
+            "ar_1",
+            "b_01",
+            "pnpm test",
+            "human_local",
+            "2026-11-29 00:00:00",
+          ),
+      ).toThrow(/CHECK/);
+    } finally {
+      closeDatabase(handle);
+    }
   });
 
   it("stores stages as nodes and keeps no legacy column table", () => {
@@ -682,7 +767,7 @@ describe("SQLite database", () => {
         second.sqlite
           .prepare("select count(*) as count from __drizzle_migrations")
           .get(),
-      ).toEqual({ count: 23 });
+      ).toEqual({ count: 24 });
     } finally {
       closeDatabase(second);
     }

@@ -37,6 +37,25 @@ export const seedNodeTitle = "Seeded retry node";
 export const dialogBoardName = "Seeded dialog board";
 export const dialogNodeTitle = "Seeded dialog node";
 /**
+ * The third seeded board: the standing-approval surface. One node is blocked on
+ * an approval ask that is about a command, one is parked at a step only a person
+ * can take, and one has no run at all — it is the node the probe starts a second
+ * run on, so the ask that run raises carries the same command.
+ */
+export const standingBoardName = "Seeded standing board";
+export const standingNodeTitle = "Seeded standing node";
+export const standingResumeNodeTitle = "Seeded resume node";
+export const standingReplayNodeTitle = "Seeded replay node";
+/**
+ * The command every ask on the standing board is about. It is owned here for the
+ * same reason the names are: the seed writes it into the blocked ask, the spec
+ * reads it off the panel's checkbox, the grant it posts is matched against it,
+ * and the probe replays it — one literal, one owner. It must be a single,
+ * harmless command: the engine refuses a rule that widens into a wildcard, a
+ * chain, or anything destructive, and a refusal here would look like a bug.
+ */
+export const standingCommand = "pnpm test";
+/**
  * The live fixture, present only when the seed runs with
  * `E2E_SEED_LIVE_CLAUDE=1`: a ready node and no run, so the browser's Run
  * button is what starts a real CLI turn.

@@ -14,7 +14,11 @@ import { isTerminalRunStatus } from "./view-model";
  * An item carries structure, not sentences: the inbox composes the copy.
  */
 export type AttentionKind =
-  "needs_approval" | "needs_input" | "failed_retriable" | "completed_unseen";
+  | "needs_approval"
+  | "needs_input"
+  | "failed_retriable"
+  | "advance_pending"
+  | "completed_unseen";
 
 export interface AttentionItem {
   readonly id: string;
@@ -26,6 +30,12 @@ export interface AttentionItem {
   readonly request_prompt: string | null;
   readonly retry_reason: string | null;
   readonly attempt: number;
+  /**
+   * The state a card is waiting to enter. Only `advance_pending` items carry
+   * one, and it is what the batch action proposes — the inbox never invents a
+   * destination, it repeats the one the lane named.
+   */
+  readonly advance_to_state: string | null;
 }
 
 export interface AttentionInput {
@@ -51,7 +61,10 @@ const KIND_ORDER: Record<AttentionKind, number> = {
   needs_approval: 0,
   needs_input: 1,
   failed_retriable: 2,
-  completed_unseen: 3,
+  // A card waiting at a gate is work in progress, not news: it sits behind the
+  // things that cannot proceed at all, and ahead of a completion nobody has read.
+  advance_pending: 3,
+  completed_unseen: 4,
 };
 
 /**
@@ -82,6 +95,27 @@ function isRecentlyFinished(run: Run, nowMs: number): boolean {
   if (run.ended_at === null) return false;
   const endedAt = Date.parse(run.ended_at);
   return !Number.isNaN(endedAt) && endedAt >= nowMs - COMPLETION_WINDOW_MS;
+}
+
+/**
+ * A card the engine parked at a gate. The supervisor writes this note when a
+ * finished run's lane names a next state that asks for approval, so the note is
+ * the engine's own record that the work is done and only the move is missing.
+ */
+function advanceNote(
+  node: WorkNode | StageNode,
+): { readonly run_id: number; readonly to_state: string } | null {
+  if (node.kind !== "work") return null;
+  const metadata = node.metadata;
+  if (metadata === null) return null;
+  const note = metadata.advance_pending;
+  if (typeof note !== "object" || note === null || Array.isArray(note))
+    return null;
+  const record = note as Record<string, unknown>;
+  const runId = record.run_id;
+  const toState = record.to_state;
+  if (typeof runId !== "number" || typeof toState !== "string") return null;
+  return { run_id: runId, to_state: toState };
 }
 
 export function deriveAttention(input: AttentionInput): AttentionItem[] {
@@ -119,6 +153,7 @@ export function deriveAttention(input: AttentionInput): AttentionItem[] {
             interaction.type === "approval" ? "needs_approval" : "needs_input",
           request_title: interaction.request.title,
           request_prompt: interaction.request.prompt,
+          advance_to_state: null,
         });
       }
       continue;
@@ -139,6 +174,7 @@ export function deriveAttention(input: AttentionInput): AttentionItem[] {
         kind: "failed_retriable",
         request_title: null,
         request_prompt: null,
+        advance_to_state: null,
       });
       continue;
     }
@@ -155,8 +191,30 @@ export function deriveAttention(input: AttentionInput): AttentionItem[] {
         kind: "completed_unseen",
         request_title: null,
         request_prompt: null,
+        advance_to_state: null,
       });
     }
+  }
+
+  // A parked advance is not a run to read about: the work finished, and the only
+  // thing left is a move a person has to approve. It comes from the node's own
+  // metadata rather than from the newest run, because the note outlives the run
+  // that wrote it and is cleared only by the move.
+  for (const node of input.nodes) {
+    const note = advanceNote(node);
+    if (note === null) continue;
+    items.push({
+      id: `advance:${node.id}`,
+      kind: "advance_pending",
+      node_id: node.id,
+      node_title: node.title,
+      run_id: note.run_id,
+      attempt: latest.get(node.id)?.attempt ?? 0,
+      request_title: null,
+      request_prompt: null,
+      retry_reason: null,
+      advance_to_state: note.to_state,
+    });
   }
 
   return items.sort(

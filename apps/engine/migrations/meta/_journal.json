@@ -162,6 +162,13 @@
       "when": 1796201303000,
       "tag": "0022_node_questions_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796201304000,
+      "tag": "0023_approval_rules",
+      "breakpoints": true
     }
   ]
 }
