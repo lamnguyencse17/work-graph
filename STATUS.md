@@ -15,7 +15,19 @@ and the canvas are two views of it.
   lint, guardrail plugins, `pnpm invariants`, `knip`, hooks); 2C merged (`1d6b6b3`,
   test depth, coverage and mutation gates), 2D (`e1f66f2`, graph and inspector
   craft) and 2E (`f6b655c`, scoped approvals, conditional advance, attention
-  batch, browser proof) all merged and closed. Phase 3 has not started.
+  batch, browser proof) all merged and closed.
+- Phase 3 in progress: 3A merged at `d90b79f` (supervisor split 2,676 -> 688,
+  `http/server.ts` 918 -> 475, zero `as unknown as`, Column/Stage dual model
+  retired; 139 files / 2,471 tests unchanged, e2e 15) and 3D merged at `d7ee222`
+  (command palette, URL state, keyboard fixes, graph controls, Tauri overlay
+  title bar; 140 files / 2,507 tests, e2e 30, walk 80 pass with 2 `live`).
+  3B, 3C and 3E are running. Two 3A findings are open by decision, not by
+  oversight: seven pre-existing engine files still exceed the plan's 700-line
+  cap (`normalize.ts` 1,085, `workflow/repository.ts` 1,047,
+  `graph/repository.ts` 1,012, `db/schema.ts` 900, `runs/repository.ts` 895,
+  `queue.ts` 880, `providers/claude/provider.ts` 782), and `Column` survives as
+  the shape `@work-graph/workflow` evaluates policy over, because deleting the
+  type means changing `packages/workflow`, outside 3A's ownership.
 - Phase 1 is complete: 1A docs, 1B static gates, 1C runtime and lifecycle, 1D
   auto-flow and briefs, 1E CSS and attention. Checkpoint 1 gates ran against
   `a3e126e`.
@@ -24,7 +36,7 @@ and the canvas are two views of it.
 
 | Gate                            | Result                                             | When                                      |
 | ------------------------------- | -------------------------------------------------- | ----------------------------------------- |
-| `pnpm check`                    | 135 files, 2,471 tests, exit 0                     | 2E merge, `f6b655c`                       |
+| `pnpm check`                    | 140 files, 2,507 tests, exit 0                     | 3D merge, `d7ee222`                       |
 | `pnpm test:coverage`            | 91.94 / 86.1 / 96.22 / 94.16, floors 91/85/96/93   | checkpoint 2, `f6b655c`                   |
 | `pnpm mutate:core`              | 78.73 (1719 killed, 358 survived, 116 no-cov)      | checkpoint 2, `f6b655c`                   |
 | `pnpm knip`, `pnpm invariants`  | clean                                              | 2B merge, `3458d55`                       |
