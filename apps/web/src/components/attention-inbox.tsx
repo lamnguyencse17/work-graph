@@ -9,6 +9,13 @@ export interface AttentionInboxProps {
   readonly items: readonly AttentionItem[];
   readonly onSelect: (nodeId: string) => void;
   readonly onAcknowledge: (runId: number) => void;
+  /**
+   * Approve every parked advance at once. The items carry the destination the
+   * lane named, so the batch proposes what a person would have proposed by
+   * dragging each card — it cannot move a card anywhere the board did not
+   * already allow.
+   */
+  readonly onApproveAdvances: (items: readonly AttentionItem[]) => void;
 }
 
 /** Copy lives with the surface that renders it, not with the derivation. */
@@ -32,6 +39,11 @@ function describe(item: AttentionItem): {
         headline: `Retry available: ${item.node_title}`,
         detail:
           item.retry_reason ?? "The run stopped and can be retried from here.",
+      };
+    case "advance_pending":
+      return {
+        headline: `Ready to advance: ${item.node_title}`,
+        detail: `Its run finished. The lane waits for approval to enter ${item.advance_to_state ?? "the next state"}.`,
       };
     case "completed_unseen":
       return {
@@ -88,11 +100,13 @@ export function AttentionInbox({
   items,
   onSelect,
   onAcknowledge,
+  onApproveAdvances,
   sectionRef,
 }: AttentionInboxProps & {
   /** Focus target for the collapsed-rail bell; the panel is not focusable otherwise. */
   readonly sectionRef?: Ref<HTMLElement>;
 }) {
+  const advances = items.filter((item) => item.kind === "advance_pending");
   return (
     <section
       className="attention-inbox"
@@ -107,6 +121,21 @@ export function AttentionInbox({
           {items.length === 1 ? "1 item" : `${items.length} items`}
         </span>
       </div>
+      {advances.length === 0 ? null : (
+        <div className="attention-batch">
+          {/* One press for the whole backlog: a person who has read three
+              finished cards should not have to drag each one to the same lane. */}
+          <button
+            type="button"
+            className="button secondary attention-batch-approve"
+            onClick={() => onApproveAdvances(advances)}
+          >
+            {advances.length === 1
+              ? "Approve ready advance"
+              : `Approve ${advances.length} ready advances`}
+          </button>
+        </div>
+      )}
       {items.length === 0 ? (
         <p className="attention-empty">Nothing needs a human right now.</p>
       ) : (

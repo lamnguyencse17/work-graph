@@ -22,6 +22,7 @@ function item(overrides: Partial<AttentionItem> = {}): AttentionItem {
     retry_reason: null,
     request_title: "Pick a storage engine",
     request_prompt: "Should workflow metadata live in SQLite?",
+    advance_to_state: null,
     ...overrides,
   };
 }
@@ -29,7 +30,12 @@ function item(overrides: Partial<AttentionItem> = {}): AttentionItem {
 describe("AttentionInbox", () => {
   it("says nothing needs a human when the list is empty", () => {
     render(
-      <AttentionInbox items={[]} onSelect={vi.fn()} onAcknowledge={vi.fn()} />,
+      <AttentionInbox
+        items={[]}
+        onSelect={vi.fn()}
+        onAcknowledge={vi.fn()}
+        onApproveAdvances={vi.fn()}
+      />,
     );
 
     expect(screen.getByText("Nothing needs a human right now.")).toBeVisible();
@@ -41,6 +47,7 @@ describe("AttentionInbox", () => {
         items={[item()]}
         onSelect={vi.fn()}
         onAcknowledge={vi.fn()}
+        onApproveAdvances={vi.fn()}
       />,
     );
 
@@ -70,6 +77,7 @@ describe("AttentionInbox", () => {
         ]}
         onSelect={vi.fn()}
         onAcknowledge={vi.fn()}
+        onApproveAdvances={vi.fn()}
       />,
     );
 
@@ -86,6 +94,7 @@ describe("AttentionInbox", () => {
         items={[item()]}
         onSelect={onSelect}
         onAcknowledge={vi.fn()}
+        onApproveAdvances={vi.fn()}
       />,
     );
 
@@ -115,6 +124,7 @@ describe("AttentionInbox", () => {
         ]}
         onSelect={vi.fn()}
         onAcknowledge={vi.fn()}
+        onApproveAdvances={vi.fn()}
       />,
     );
 
@@ -142,6 +152,7 @@ describe("AttentionInbox", () => {
         ]}
         onSelect={onSelect}
         onAcknowledge={onAcknowledge}
+        onApproveAdvances={vi.fn()}
       />,
     );
 
@@ -197,5 +208,55 @@ describe("AttentionBell", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Attention: / }));
 
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("approves every parked advance in one press, and only those", () => {
+    const onApproveAdvances = vi.fn();
+    const parked = item({
+      id: "advance:n_1",
+      kind: "advance_pending",
+      node_id: "n_1",
+      advance_to_state: "review",
+    });
+    const other = item({
+      id: "advance:n_2",
+      kind: "advance_pending",
+      node_id: "n_2",
+      advance_to_state: "done",
+    });
+
+    render(
+      <AttentionInbox
+        items={[
+          parked,
+          item({ id: "failed:9", kind: "failed_retriable" }),
+          other,
+        ]}
+        onSelect={vi.fn()}
+        onAcknowledge={vi.fn()}
+        onApproveAdvances={onApproveAdvances}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve 2 ready advances" }),
+    );
+
+    // Only the parked advances travel: a retry or a completion is not a move,
+    // and the batch would otherwise carry one to a lane nobody named.
+    expect(onApproveAdvances).toHaveBeenCalledWith([parked, other]);
+  });
+
+  it("offers no batch when nothing is parked at a gate", () => {
+    render(
+      <AttentionInbox
+        items={[item()]}
+        onSelect={vi.fn()}
+        onAcknowledge={vi.fn()}
+        onApproveAdvances={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /ready advance/ })).toBeNull();
   });
 });
