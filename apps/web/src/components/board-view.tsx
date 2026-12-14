@@ -339,6 +339,9 @@ export function BoardView() {
   }, [measureEdges]);
 
   const [carried, setCarried] = useState<WorkNode | null>(null);
+  // A move the engine will refuse, said where the move was attempted. Opening the
+  // task instead would be a different action than the one the person took.
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   function dragEnd(event: DragEndEvent) {
     setCarried(null);
@@ -360,7 +363,11 @@ export function BoardView() {
     )
       return;
     if (node.last_run_id === null) {
-      board.selectNode(node.id);
+      // A transition is judged against a run, so a task that has never run has no
+      // evidence to move on. Say that hours earlier than the engine's refusal would.
+      setRefusal(
+        `${node.title} has not run yet. Start a run on it before moving it — a move records which run it was judged by.`,
+      );
       return;
     }
     void board
@@ -405,6 +412,14 @@ export function BoardView() {
           onDragCancel={() => setCarried(null)}
           onDragEnd={dragEnd}
         >
+          {refusal === null ? null : (
+            <div className="board-refusal" role="status">
+              <span>{refusal}</span>
+              <button type="button" onClick={() => setRefusal(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="board-view" aria-label="Kanban board" ref={scroller}>
             {hasStages ? null : (
               <div className="board-empty">

@@ -1233,3 +1233,27 @@
 .board-view::-webkit-scrollbar-thumb:hover {
   background: var(--steel);
 }
+
+/* A refused move, said on the board where the move happened. */
+.board-refusal {
+  position: sticky;
+  left: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--warning-tint, var(--surface));
+  font-size: 13px;
+}
+
+.board-refusal button {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+}
