@@ -27,8 +27,36 @@ export function HumanActionNotice({
   const note = humanActionNote(node, run);
   const [opening, setOpening] = useState(false);
   const [opened, setOpened] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const [resumed, setResumed] = useState(false);
   const [report, setReport] = useState<ErrorReport | null>(null);
   if (note === null) return null;
+
+  /**
+   * The step is done, so the work continues.
+   *
+   * The note is a comment the next run's brief already reads, written before the
+   * run is started: a run that began first would compile a brief that never
+   * mentions the step the person just took, and the model would be asked to work
+   * out for itself whether the wall is still there.
+   */
+  async function resume(): Promise<void> {
+    if (note === null) return;
+    setResuming(true);
+    setReport(null);
+    try {
+      await api.postComment(
+        node.id,
+        `The person completed the external step: ${humanActionLabel(note.kind).toLowerCase()}. Resuming from there.`,
+      );
+      await api.startRun(node.id);
+      setResumed(true);
+    } catch (error) {
+      setReport(describeError(error));
+    } finally {
+      setResuming(false);
+    }
+  }
 
   async function openPage(): Promise<void> {
     if (note === null || note.url === null) return;
@@ -92,6 +120,23 @@ export function HumanActionNotice({
           {report.message}
         </p>
       )}
+      {/* The step is the only thing between the run and the work it was doing,
+          so continuing is one press: the alternative is a person working out
+          that they must post a note and then find the Run button. */}
+      <button
+        type="button"
+        className="button"
+        onClick={() => void resume()}
+        disabled={resuming || resumed}
+        aria-busy={resuming || undefined}
+      >
+        {resuming ? "Resuming…" : resumed ? "Resumed" : "Done, resume task"}
+      </button>
+      {resumed ? (
+        <p className="field-hint" role="status">
+          Resumed. The next run reads the note that the step is done.
+        </p>
+      ) : null}
     </section>
   );
 }
