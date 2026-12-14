@@ -17,6 +17,7 @@ import { createClaudeProviderFactory } from "./providers/claude/factory";
 import { MAX_TURNS_LIMIT as CLAUDE_MAX_TURNS_LIMIT } from "./providers/claude/provider";
 import type { ClaudeRuntimeConfig } from "./providers/claude/factory";
 import { RunSupervisor } from "./runtime/supervisor";
+import { systemClock } from "./runtime/clock";
 import { CommentRepository } from "./comments/repository";
 import { appendEngineEvent } from "./graph/engine-state";
 import { QuestionRepository } from "./questions/repository";
@@ -251,13 +252,16 @@ export async function startEngineServer(
   await mkdir(dirname(config.databasePath), { recursive: true });
   const database = openDatabase(config.databasePath);
   const eventBroker = new EventBroker();
+  // One clock for the process: the rows a route writes, the runs a supervisor
+  // leases, and the events about them all have to agree about what "now" was.
+  const clock = systemClock;
   const graph = new GraphRepository(database);
-  const runs = new RunRepository(database);
-  const comments = new CommentRepository(database);
-  const questions = new QuestionRepository(database);
+  const runs = new RunRepository(database, { clock });
+  const comments = new CommentRepository(database, { clock });
+  const questions = new QuestionRepository(database, { clock });
   const workflow = new WorkflowMetadataRepository(database);
-  const queue = new RunQueueRepository(database);
-  const runCommands = new RunCommandService({ database, runs, graph });
+  const queue = new RunQueueRepository(database, clock);
+  const runCommands = new RunCommandService({ database, runs, graph, clock });
   // A question is answered by the card's own executor over a snapshot, never by a
   // run: no run row, no lease, no brief. The configs are the same ones the run
   // factory uses, so the answer comes from the binary an ordinary run would use.
@@ -267,6 +271,7 @@ export async function startEngineServer(
     workflow,
     questions,
     workspaceRoot: config.workspaceRoot,
+    clock,
     ...(config.hermes === undefined ? {} : { hermes: config.hermes }),
     ...(config.claude === undefined ? {} : { claude: config.claude }),
     // The answer is already in the row when this runs: the event tells a screen
@@ -312,6 +317,7 @@ export async function startEngineServer(
   const durableCommands = new DurableRunCommandService({
     commands: new RunCommandRepository(database),
     runs,
+    clock,
   });
   // The skills installed on this machine: read from disk for the lane form, and
   // read again per run so a named skill is only sent when this install has it.
@@ -328,6 +334,8 @@ export async function startEngineServer(
       runCommands,
       durableCommands,
       questionRunner,
+      clock,
+      supervisorHealth: () => supervisor?.health ?? null,
       enqueueRun: (runId) => supervisor?.enqueue(runId),
       cancelRun: async (runId) => (await supervisor?.cancel(runId)) ?? false,
       // Only an adapter this process runs is reported; a disabled one is absent
@@ -402,6 +410,7 @@ export async function startEngineServer(
       versionsRoot: resolve(config.workspaceRoot, "..", "artifact-versions"),
       lockPath: resolve(dirname(config.databasePath), "engine.owner"),
       providerFactory,
+      clock,
       onError: (error) => {
         app?.log.error({ supervisor: error }, "Work graph supervisor error");
       },

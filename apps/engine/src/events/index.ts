@@ -33,6 +33,20 @@ function removeSubscription(
 export class EventBroker {
   readonly #boards = new Map<string, Set<Subscription>>();
 
+  /**
+   * How many connections this process is holding open, across every board.
+   *
+   * A count rather than a set of ids: `GET /health` reports it so an operator can
+   * see a leak (a stream nobody closed) without knowing which board it is on.
+   */
+  get subscriberCount(): number {
+    let count = 0;
+    for (const subscriptions of this.#boards.values()) {
+      count += subscriptions.size;
+    }
+    return count;
+  }
+
   subscribe(boardId: string, subscriber: EventSubscriber): Unsubscribe {
     let subscriptions = this.#boards.get(boardId);
     if (subscriptions === undefined) {

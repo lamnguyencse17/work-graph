@@ -43,6 +43,10 @@ export const eventTypeSchema = z.enum([
   "run.failed",
   "run.cancelled",
   "run.reclaimed",
+  // The engine stopped hearing from a provider that is still holding the run:
+  // the turn is alive, it is just silent. Not a terminal state — a warning a
+  // person and a watchdog can act on.
+  "run.stalled",
   "run.review_refused",
   "run.continued",
   "run.command.accepted",
@@ -106,6 +110,7 @@ export const EVENT_SCOPE: Record<EventType, EventScope> = {
   "run.failed": "run",
   "run.cancelled": "run",
   "run.reclaimed": "run",
+  "run.stalled": "run",
   // Scoped to the run that earned no reviewer, because that is what a reader
   // looks up when a node finished without a review.
   "run.review_refused": "run",
@@ -435,6 +440,12 @@ export const EVENT_PAYLOAD_SCHEMA: Record<EventType, z.ZodType | null> = {
   "run.failed": failedRunEventPayloadSchema,
   "run.cancelled": runEventPayloadSchema,
   "run.reclaimed": runEventPayloadSchema,
+  "run.stalled": runEventPayloadSchema.extend({
+    /** How long the run had been silent when the sweep noticed. */
+    silent_for_ms: z.number().int().nonnegative(),
+    /** The phase it was silent in, so a reader knows what was quiet. */
+    phase: z.enum(["preparing", "executing", "settling"]),
+  }),
   "run.continued": z.object({
     continuation_of_run_id: z.number().int().positive(),
     interaction_id: z.string().min(1),

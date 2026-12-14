@@ -298,11 +298,20 @@ describe("engine HTTP security and health", () => {
     const response = await request("GET", "/health", { authorize: false });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
+    // The body the desktop watchdog and the browser harness probe: `"ok"` and
+    // nothing else is what the old route always said, so the fields it now adds
+    // are asserted rather than the whole shape.
+    expect(response.json()).toMatchObject({
       status: "ok",
       engine: "ready",
       version: "dev",
+      database: { ok: true, error: null },
+      supervisor: null,
+      open_sse_streams: 0,
+      stalled_runs: 0,
     });
+    expect(response.json().active_runs).toBe(0);
+    expect(typeof response.json().wal_bytes).toBe("number");
   });
 
   it("keeps health public even when a bad token is supplied", async () => {

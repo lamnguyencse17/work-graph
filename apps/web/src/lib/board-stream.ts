@@ -71,6 +71,9 @@ const BOARD_STATE_EVENTS: Readonly<Record<Event["type"], boolean>> = {
   "run.failed": true,
   "run.cancelled": true,
   "run.reclaimed": true,
+  // A stalled run is drawn with a warning: the card is unchanged, but the person
+  // looking at it needs to know nothing is coming.
+  "run.stalled": true,
   "run.review_refused": true,
   "run.continued": true,
   "run.command.accepted": false,

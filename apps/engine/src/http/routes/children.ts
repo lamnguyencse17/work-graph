@@ -13,6 +13,7 @@ import type { GraphRepository } from "../../graph/repository";
 import type { RunRepository } from "../../runs/repository";
 import { HttpError, notFound } from "../errors";
 import { childCreateSchema, idParamsSchema, parseInput } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 /**
  * How many children one card may fan out into. A bound is not a policy: it exists
@@ -22,6 +23,9 @@ export const MAX_CHILDREN_PER_NODE = 12;
 
 export interface ChildRouteDeps {
   graph: GraphRepository;
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   runs: RunRepository;
   loadSnapshot: (boardId: string) => GraphSnapshot;
   persistEvent: (
@@ -50,6 +54,7 @@ export function registerChildRoutes(
   deps: ChildRouteDeps,
 ): void {
   const { graph, runs } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.post("/api/nodes/:id/children", async (request, reply) => {
     const { id } = parseInput(idParamsSchema, request.params);
@@ -116,7 +121,7 @@ export function registerChildRoutes(
       );
     }
 
-    const now = new Date().toISOString();
+    const now = clock();
     const child = workNodeSchema.parse({
       id: `n_${randomUUID()}`,
       board_id: parent.board_id,

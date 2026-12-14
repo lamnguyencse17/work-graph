@@ -11,9 +11,13 @@ import type { DatabaseHandle } from "../../db/client";
 import type { GraphRepository } from "../../graph/repository";
 import { notFound, validationError } from "../errors";
 import { edgeCreateSchema, idParamsSchema, parseInput } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export interface EdgeRouteDeps {
   graph: GraphRepository;
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   database: DatabaseHandle;
   loadSnapshot: (boardId: string) => GraphSnapshot;
   persistEvent: (
@@ -53,6 +57,7 @@ export function registerEdgeRoutes(
   deps: EdgeRouteDeps,
 ): void {
   const { graph, database } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.post("/api/edges", async (request, reply) => {
     const input = parseInput(edgeCreateSchema, request.body);
@@ -89,7 +94,7 @@ export function registerEdgeRoutes(
       required: input.required,
       label: input.label,
       metadata: input.metadata,
-      created_at: new Date().toISOString(),
+      created_at: clock(),
     });
 
     const write = database.transaction(() => {

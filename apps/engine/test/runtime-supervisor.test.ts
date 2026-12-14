@@ -1561,7 +1561,11 @@ describe("RunSupervisor", () => {
       throw failure;
     });
 
-    await supervisor.stop();
+    // The cancel deadline is the injected sleep, not a wall clock: advancing the
+    // virtual clock is what fires it, so this bound costs no real time.
+    const stopping = supervisor.stop();
+    clock.advance(10);
+    await stopping;
     expect(errors).toContainEqual({
       operation: "stop_settle",
       runId: queued.id,
@@ -1641,7 +1645,9 @@ describe("RunSupervisor", () => {
     await supervisor.start();
     await provider.entered.promise;
 
-    await expect(supervisor.cancel(queued.id)).resolves.toBe(true);
+    const cancellation = supervisor.cancel(queued.id);
+    clock.advance(10);
+    await expect(cancellation).resolves.toBe(true);
     expect(runs.getRun(queued.id)?.status).toBe("cancelled");
     await supervisor.stop();
   });
@@ -1658,7 +1664,9 @@ describe("RunSupervisor", () => {
     await supervisor.start();
     await provider.firstEntered.promise;
 
-    await expect(supervisor.cancel(first.id)).resolves.toBe(true);
+    const cancellation = supervisor.cancel(first.id);
+    clock.advance(10);
+    await expect(cancellation).resolves.toBe(true);
     await waitFor(() => runs.getRun(second.id)?.status === "completed");
 
     expect(provider.inputs).toHaveLength(2);
@@ -1673,7 +1681,9 @@ describe("RunSupervisor", () => {
     await supervisor.start();
     await provider.entered.promise;
 
-    await expect(supervisor.stop()).resolves.toBeUndefined();
+    const stopping = supervisor.stop();
+    clock.advance(10);
+    await expect(stopping).resolves.toBeUndefined();
     expect(runs.getRun(queued.id)?.status).toBe("cancelled");
   });
 
@@ -3288,7 +3298,11 @@ describe("standing approvals", () => {
     expect(fake.commands).toHaveLength(0);
     expect(runs.getRun(run.id)?.status).toBe("waiting_approval");
 
-    await supervisor.stop();
+    // The provider is parked on an answer nobody gives, so shutdown waits out the
+    // cancel deadline; the deadline is virtual, so the wait is.
+    const stopping = supervisor.stop();
+    clock.advance(5_000);
+    await stopping;
   });
 
   it("leaves an approval with no command waiting, because a rule cannot hold it", async () => {
@@ -3313,6 +3327,8 @@ describe("standing approvals", () => {
     );
     expect(fake.commands).toHaveLength(0);
 
-    await supervisor.stop();
+    const stopping = supervisor.stop();
+    clock.advance(5_000);
+    await stopping;
   });
 });

@@ -7,6 +7,7 @@ import {
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DatabaseHandle } from "../db/client";
 import { commentReads, nodeComments, runs } from "../db/schema";
+import { systemClock, type Clock } from "../runtime/clock";
 
 type CommentRow = typeof nodeComments.$inferSelect;
 type ReadRow = typeof commentReads.$inferSelect;
@@ -59,7 +60,14 @@ function mapComment(
  * pending and the next run picks it up; the read record follows it there.
  */
 export class CommentRepository {
-  constructor(private readonly handle: DatabaseHandle) {}
+  private readonly clock: Clock;
+
+  constructor(
+    private readonly handle: DatabaseHandle,
+    options: { readonly clock?: Clock } = {},
+  ) {
+    this.clock = options.clock ?? systemClock;
+  }
 
   create(input: CreateCommentInput): Comment {
     const row = {
@@ -68,7 +76,7 @@ export class CommentRepository {
       author: input.author,
       body: input.body,
       runId: input.run_id ?? null,
-      createdAt: new Date().toISOString(),
+      createdAt: this.clock(),
     };
     this.handle.orm.insert(nodeComments).values(row).run();
     return mapComment(row, undefined, undefined);
@@ -202,7 +210,7 @@ export class CommentRepository {
    */
   markRead(commentIds: readonly string[], runId: number): void {
     if (commentIds.length === 0) return;
-    const readAt = new Date().toISOString();
+    const readAt = this.clock();
     this.handle.orm
       .insert(commentReads)
       .values(commentIds.map((commentId) => ({ commentId, runId, readAt })))

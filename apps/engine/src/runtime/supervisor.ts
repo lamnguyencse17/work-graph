@@ -5,7 +5,6 @@ import { acquireOwnerLock, type OwnerLock } from "./owner-lock";
 import {
   type Event,
   type JsonRecord,
-  type RetryPolicy,
   type Run,
   type WorkNode,
 } from "@work-graph/contracts";
@@ -33,6 +32,19 @@ import {
   prepareQueued,
   startActive,
 } from "./run-execution";
+import { systemClock } from "./clock";
+import type {
+  ActiveRun,
+  RunSupervisorOptions,
+  SupervisorContext,
+  SupervisorError,
+} from "./supervisor-contract";
+import {
+  DEFAULT_IDLE_SWEEP_MS,
+  DEFAULT_STALL_AFTER_MS,
+  IdleSweeper,
+  type SupervisorHealth,
+} from "./idle-sweep";
 import {
   addMilliseconds,
   cancelActive,
@@ -43,114 +55,13 @@ import {
   positiveInteger,
 } from "./run-settlement";
 
-export interface RunSupervisorOptions {
-  database: DatabaseHandle;
-  queue: RunQueueRepository;
-  runs: RunRepository;
-  workflow: WorkflowMetadataRepository;
-  graph: GraphRepository;
-  runCommands?: RunCommandService;
-  durableCommands?: DurableRunCommandService;
-  /**
-   * Where a run's answer is also written for a person. Absent in a supervisor that
-   * has no thread, which is every test that does not care about one.
-   */
-  comments?: CommentRepository;
-  eventBroker: EventBroker;
-  workspaceRoot: string;
-  /** Where each run's copy of a file is kept, so a version is history. */
-  versionsRoot?: string;
-  provider?: RunProvider;
-  providerFactory?: (input: {
-    run: Run;
-    node: WorkNode;
-  }) => RunProvider | null | Promise<RunProvider | null>;
-  owner?: string;
-  leaseMs?: number;
-  /** Exclusive claim beside the database; without one, foreign leases are not swept. */
-  lockPath?: string;
-  heartbeatMs?: number;
-  maxConcurrency?: number;
-  cancelTimeoutMs?: number;
-  commandPollMs?: number;
-  commandLeaseMs?: number;
-  commandDeliveryTimeoutMs?: number;
-  clock?: () => string;
-  sleep?: (milliseconds: number) => Promise<void>;
-  onError?: (error: SupervisorError) => void;
-  /**
-   * Called after a settlement commits, with the card that settled.
-   *
-   * A finished run is what moves a card and what unblocks the cards behind it,
-   * so the dispatcher has to hear about it: without this, a default board waits
-   * for a click between every step the flow was supposed to take itself.
-   */
-  onSettled?: (nodeId: string) => void;
-}
-
-/** A claimed run, and the state this engine holds while it executes. */
-export interface ActiveRun {
-  readonly runId: number;
-  readonly node: WorkNode;
-  readonly policy: RetryPolicy;
-  readonly controller: AbortController;
-  cancelReason: "cancel" | "stop" | null;
-  leaseLost: boolean;
-  phase: "preparing" | "executing" | "settling" | "settled" | "detached";
-  task?: Promise<void>;
-  stopHeartbeat?: () => void;
-  heartbeatTask?: Promise<void>;
-}
-
-/**
- * What the collaborators may use.
- *
- * The supervisor owns the loop, the claim and the durable state; a collaborator
- * owns one decision inside it. Handing them a context rather than the instance
- * keeps the surface explicit — the run lifecycle is the only module that can
- * start or stop the loop, and everything else is a step it calls.
- */
-export interface SupervisorContext {
-  readonly database: DatabaseHandle;
-  readonly queue: RunQueueRepository;
-  readonly runs: RunRepository;
-  readonly workflow: WorkflowMetadataRepository;
-  readonly graph: GraphRepository;
-  readonly comments: CommentRepository | undefined;
-  readonly runCommands: RunCommandService;
-  readonly durableCommands: DurableRunCommandService;
-  readonly eventBroker: EventBroker;
-  readonly workspaceRoot: string;
-  readonly versionsRoot: string;
-  readonly provider: RunProvider;
-  readonly providerFactory: RunSupervisorOptions["providerFactory"] | undefined;
-  readonly owner: string;
-  readonly leaseMs: number;
-  readonly heartbeatMs: number;
-  readonly commandPollMs: number;
-  readonly commandLeaseMs: number;
-  readonly commandDeliveryTimeoutMs: number;
-  readonly sleep: (milliseconds: number) => Promise<void>;
-  readonly onSettled: ((nodeId: string) => void) | undefined;
-  clock: () => string;
-  inTransaction: <T>(callback: () => T) => T;
-  publish: (event: Event) => void;
-  appendEvent: (
-    run: Run,
-    node: WorkNode,
-    type: Event["type"],
-    payload: JsonRecord,
-  ) => Event;
-  reportError: (operation: string, error: unknown, runId?: number) => void;
-  requireNode: (nodeId: string) => WorkNode;
-  enqueue: (runId: number) => void;
-}
-
-export interface SupervisorError {
-  readonly operation: string;
-  readonly runId?: number;
-  readonly message: string;
-}
+export type {
+  ActiveRun,
+  RunSupervisorOptions,
+  SupervisorContext,
+  SupervisorError,
+} from "./supervisor-contract";
+export type { SupervisorHealth } from "./idle-sweep";
 
 const DEFAULT_LEASE_MS = 30_000;
 const DEFAULT_HEARTBEAT_MS = 5_000;
@@ -236,6 +147,8 @@ export class RunSupervisor {
 
   private readonly clock: () => string;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly idle: IdleSweeper;
+  private readonly idleSweepMs: number;
   private readonly onError: (error: SupervisorError) => void;
   private readonly active = new Map<number, ActiveRun>();
   private readonly commandSweep: CommandSweep = { lastSweepMs: 0 };
@@ -258,6 +171,7 @@ export class RunSupervisor {
         database: this.database,
         runs: this.runs,
         graph: this.graph,
+        ...(options.clock === undefined ? {} : { clock: options.clock }),
       });
     this.durableCommands =
       options.durableCommands ??
@@ -318,8 +232,12 @@ export class RunSupervisor {
       );
     }
     this.onSettled = options.onSettled;
-    this.clock = options.clock ?? (() => new Date().toISOString());
+    this.clock = options.clock ?? systemClock;
     this.sleep = options.sleep ?? defaultSleep;
+    const stallAfterMs = positiveInteger(
+      options.stallAfterMs ?? DEFAULT_STALL_AFTER_MS,
+      "stallAfterMs",
+    );
     this.onError = options.onError ?? (() => {});
     this.context = {
       database: this.database,
@@ -354,6 +272,24 @@ export class RunSupervisor {
       requireNode: (nodeId) => this.requireNode(nodeId),
       enqueue: (runId) => this.enqueue(runId),
     };
+    this.idle = new IdleSweeper(this.context, {
+      stallAfterMs,
+      batchSize: RECOVERY_BATCH_SIZE,
+      commandSweep: this.commandSweep,
+      owner: this.owner,
+      activeRuns: () =>
+        [...this.active.values()].map((item) => ({
+          runId: item.runId,
+          node: item.node,
+          phase: item.phase,
+        })),
+      activeCount: () => this.active.size,
+      isRunning: () => this.started && !this.stopping,
+    });
+    this.idleSweepMs = positiveInteger(
+      options.idleSweepMs ?? DEFAULT_IDLE_SWEEP_MS,
+      "idleSweepMs",
+    );
   }
 
   /**
@@ -374,8 +310,20 @@ export class RunSupervisor {
     if (this.lockPath !== null && this.lock === null) {
       this.lock = acquireOwnerLock(this.lockPath, this.owner);
     }
-    await this.recover();
+    try {
+      await this.recover();
+    } catch (error) {
+      // A boot that could not repair the queue — a busy database is the usual
+      // one — never entered the loop. Leaving `started` set would make the
+      // caller's retry a no-op on an engine that is not running, which is the
+      // worst of both: it looks started and it does nothing.
+      this.started = false;
+      throw error;
+    }
     if (this.stopping) return;
+    // The first sweep's deadline is now: a health check that read "no sweep ever
+    // happened" would call a freshly booted engine wedged.
+    this.idle.stamp();
     this.loopPromise = this.loop();
   }
 
@@ -462,14 +410,14 @@ export class RunSupervisor {
       await cancelActive(this.context, item);
       return;
     }
-    let timer: NodeJS.Timeout | undefined;
+    // The deadline is the injected sleep, not a real timer: a simulation can
+    // advance it, and a production engine still gets a real bound through the
+    // default sleep. A provider that settles on abort leaves the sleep pending,
+    // which costs nothing — the default timer is unref'd for exactly that reason.
     const timedOut = await Promise.race([
       item.task.then(() => false),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(true), this.cancelTimeoutMs);
-      }),
+      this.sleep(this.cancelTimeoutMs).then(() => true),
     ]);
-    if (timer !== undefined) clearTimeout(timer);
     if (!timedOut) return;
     item.leaseLost = true;
     item.stopHeartbeat?.();
@@ -556,7 +504,7 @@ export class RunSupervisor {
           candidates = this.queue.listQueued(capacity);
         } catch (error) {
           this.reportError("queue_scan", error);
-          await defaultSleep(IDLE_SCAN_MS);
+          await this.sleep(IDLE_SCAN_MS);
           continue;
         }
         for (const candidate of candidates) {
@@ -621,7 +569,12 @@ export class RunSupervisor {
         }
         if (launched || progressed) continue;
       }
-      await this.waitForWork();
+      // A wake is work to do; the timeout is the sweep. Both are the same wait,
+      // because a loop that only ever woke on a write would never notice a lease
+      // that stopped being renewed.
+      if ((await this.waitForWork()) === "sweep" && !this.stopping) {
+        this.idle.sweep();
+      }
     }
   }
 
@@ -668,21 +621,30 @@ export class RunSupervisor {
     this.wakeResolver = null;
   }
 
-  private async waitForWork(): Promise<void> {
+  /** Waits for a write that needs the loop, or for the sweep's deadline. */
+  private async waitForWork(): Promise<"work" | "sweep"> {
     if (this.wakeRequested) {
       this.wakeRequested = false;
-      return;
+      return "work";
     }
-    await new Promise<void>((resolve) => {
-      this.wakeResolver = () => {
-        this.wakeRequested = false;
-        resolve();
-      };
-      if (this.wakeRequested) {
-        this.wakeResolver = null;
-        this.wakeRequested = false;
-        resolve();
-      }
-    });
+    return Promise.race([
+      new Promise<"work">((resolve) => {
+        this.wakeResolver = () => {
+          this.wakeRequested = false;
+          resolve("work");
+        };
+        if (this.wakeRequested) {
+          this.wakeResolver = null;
+          this.wakeRequested = false;
+          resolve("work");
+        }
+      }),
+      this.sleep(this.idleSweepMs).then(() => "sweep" as const),
+    ]);
+  }
+
+  /** What `GET /health` reports about this engine. */
+  get health(): SupervisorHealth {
+    return this.idle.snapshot();
   }
 }

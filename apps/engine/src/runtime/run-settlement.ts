@@ -48,7 +48,13 @@ export function positiveInteger(value: number, field: string): number {
 
 /** The real wait behind an injected `sleep`: only the default ever uses it. */
 export function defaultSleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, milliseconds);
+    // A wait that is raced against real work — the cancel deadline is one — must
+    // not keep the process alive once the work has won. Every caller that still
+    // needs this timer is holding a promise that references it.
+    timer.unref();
+  });
 }
 
 export function addMilliseconds(

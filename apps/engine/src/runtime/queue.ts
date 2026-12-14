@@ -27,6 +27,7 @@ import {
   SETTLEABLE_RUN_STATUSES,
   validateRunMutation,
 } from "../runs/lifecycle";
+import { systemClock, type Clock } from "./clock";
 
 /**
  * Why a lease was reclaimed. A closed set because the value reaches `exit_reason` and
@@ -181,7 +182,7 @@ function terminalSet(update: OwnedTerminalUpdate, now: string) {
 export class RunQueueRepository {
   constructor(
     private readonly handle: DatabaseHandle,
-    private readonly clock: () => string = () => new Date().toISOString(),
+    private readonly clock: Clock = systemClock,
   ) {}
 
   private getRun(runId: number): Run | null {

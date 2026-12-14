@@ -110,7 +110,12 @@ lockfile change outside this task's ownership.
 4. Three distinct outcomes: `ready`, `exited` (child died before health, with the
    last 40 lines of its output in the error), `unresponsive` (bounded timeout).
 5. After startup a watchdog thread keeps calling `try_wait()`; a child that dies
-   on its own moves the state to `exited` and raises one OS notification.
+   on its own moves the state to `exited` and raises one OS notification. Every
+   15 seconds it also asks `GET /health`: two consecutive non-200 answers move
+   the state to `wedged` and emit `engine-restart-required` with the sentence to
+   show, because an engine that is alive but no longer sweeping, or cannot reach
+   its database, keeps its port open and would otherwise read as ready. A good
+   answer after that returns the state to `ready`.
 6. `WindowEvent::CloseRequested` and `RunEvent::Exit` both call the supervisor's
    idempotent stop routine: it reaps a dead child without signalling it again,
    and terminates plus waits on a live one.
@@ -132,7 +137,10 @@ one. Failures are logged and never take the shell down.
 - **Notifications unproven.** See the note above; unsigned builds are dropped.
 - **No IPC surface.** The window loads the web app as a remote origin with no
   Tauri command access, so a compromised web UI cannot reach the shell API.
-  `engine-status` is emitted but nothing consumes it yet.
+  `engine-status` and `engine-restart-required` are emitted but nothing in the
+  web app consumes them yet: the prompt is a payload the window can render and an
+  OS notification, not a dialog the shell draws itself. A wedged engine still
+  needs a person to restart the app; there is no self-restart path yet.
 - **Single platform.** macOS only is configured (`.app`, `.dmg`, min 11.0).
 - **No auto-update, tray icon, menu, deep links, or crash reporting.**
 - **No Rust test suite.** The health probe and state machine are proven by

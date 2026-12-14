@@ -6,6 +6,8 @@
 //! - spawn the engine as a child process;
 //! - wait for `GET /health` with a bounded retry budget;
 //! - keep observing the child so an engine that dies on its own is visible;
+//! - probe `/health` every 15 seconds, so an engine that is alive but wedged is
+//!   visible too, and ask the person to restart it;
 //! - kill the child on window close, without masking a child that already exited.
 //!
 //! The token is never logged, never written to disk, and never appears in the
@@ -35,8 +37,24 @@ const DEFAULT_POLL_MS: u64 = 250;
 const TAIL_LINES: usize = 40;
 const HEALTH_PATH: &str = "/health";
 
+/// How often a running engine is asked whether it is still working.
+const WATCHDOG_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Consecutive unhealthy answers before the engine is called wedged.
+///
+/// One is not enough — a health endpoint can be slow under load, and a shell that
+/// cried wolf on a single miss would be ignored by the person reading it. Two is
+/// thirty seconds of the engine failing its own probe.
+const WATCHDOG_STRIKES: u32 = 2;
+
 /// Event name the shell emits as engine state changes.
 pub const ENGINE_STATUS_EVENT: &str = "engine-status";
+
+/// Event name the shell emits when an engine has to be restarted.
+///
+/// Separate from `engine-status` because it is a request to the person, not a
+/// status: the payload carries the sentence to show in the app.
+pub const ENGINE_RESTART_REQUIRED_EVENT: &str = "engine-restart-required";
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -288,8 +306,20 @@ impl EngineConfig {
 pub enum EngineState {
     Starting,
     Ready,
-    Exited { status: String, tail: String },
-    Unresponsive { attempts: u32, last_error: String },
+    Exited {
+        status: String,
+        tail: String,
+    },
+    Unresponsive {
+        attempts: u32,
+        last_error: String,
+    },
+    /// Alive, listening, and no longer working: `/health` answered `503` often
+    /// enough that the shell stops calling it ready.
+    Wedged {
+        strikes: u32,
+        last_error: String,
+    },
     Stopped,
 }
 
@@ -300,7 +330,58 @@ impl EngineState {
             Self::Ready => "ready",
             Self::Exited { .. } => "exited",
             Self::Unresponsive { .. } => "unresponsive",
+            Self::Wedged { .. } => "wedged",
             Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// What a health probe says about the engine, and what the shell should do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchdogVerdict {
+    /// The engine answered: whatever was wrong before is over.
+    Healthy,
+    /// One miss. Not yet a verdict — the next probe decides.
+    Degraded { strikes: u32 },
+    /// Enough misses in a row to stop calling this engine usable.
+    Wedged { strikes: u32, last_error: String },
+}
+
+/// Counts unhealthy probes and decides when a listening engine is wedged.
+///
+/// A separate type from the poller because this is the part worth testing: the
+/// difference between "one slow answer" and "this thing is stuck" is the whole
+/// judgement, and it must not depend on a 15-second wall clock to exercise.
+#[derive(Debug, Default)]
+pub struct HealthWatchdog {
+    strikes: u32,
+}
+
+impl HealthWatchdog {
+    pub fn new() -> Self {
+        Self { strikes: 0 }
+    }
+
+    /// Records one probe. `Err` is the reason the engine was not ready.
+    pub fn observe(&mut self, probe: Result<(), String>) -> WatchdogVerdict {
+        match probe {
+            Ok(()) => {
+                self.strikes = 0;
+                WatchdogVerdict::Healthy
+            }
+            Err(last_error) => {
+                self.strikes = self.strikes.saturating_add(1);
+                if self.strikes >= WATCHDOG_STRIKES {
+                    WatchdogVerdict::Wedged {
+                        strikes: self.strikes,
+                        last_error,
+                    }
+                } else {
+                    WatchdogVerdict::Degraded {
+                        strikes: self.strikes,
+                    }
+                }
+            }
         }
     }
 }
@@ -505,7 +586,20 @@ impl EngineSupervisor {
     }
 
     /// Watches the child after startup so a later crash is not silent.
+    ///
+    /// Two things are watched, and they fail differently. A child that exits is
+    /// gone and there is nothing to ask. A child that is alive but not working —
+    /// a wedged loop, a database it cannot reach — keeps the port open and never
+    /// answers again, so the only way to see it is to ask: `/health` every
+    /// fifteen seconds, and a second consecutive refusal means wedged.
     fn watch(&self) {
+        let mut watchdog = HealthWatchdog::new();
+        let mut wedged = false;
+        let mut last_probe = Instant::now();
+        let address = format!("{}:{}", self.config.host, self.config.port)
+            .parse::<SocketAddr>()
+            .ok();
+
         while !self.shutting_down.load(Ordering::SeqCst) {
             thread::sleep(self.config.poll_interval);
             if self.shutting_down.load(Ordering::SeqCst) {
@@ -529,7 +623,76 @@ impl EngineSupervisor {
                     return;
                 }
             }
+
+            let Some(address) = address else { continue };
+            if last_probe.elapsed() < WATCHDOG_INTERVAL {
+                continue;
+            }
+            last_probe = Instant::now();
+            let probe = probe_health(
+                address,
+                &self.config.host,
+                self.config.port,
+                &self.config.ready_path,
+                self.config.expect_body.as_deref(),
+            );
+            match watchdog.observe(probe) {
+                WatchdogVerdict::Healthy => {
+                    if wedged {
+                        // The engine started working again on its own: say so
+                        // instead of leaving a stale warning on the screen.
+                        wedged = false;
+                        self.publish(EngineState::Ready);
+                        self.notify(
+                            "Work Graph engine recovered",
+                            "The engine is working again.",
+                        );
+                    }
+                }
+                WatchdogVerdict::Degraded { strikes } => {
+                    eprintln!(
+                        "work-graph-desktop: engine health miss {strikes} of {WATCHDOG_STRIKES}"
+                    );
+                }
+                WatchdogVerdict::Wedged {
+                    strikes,
+                    last_error,
+                } => {
+                    if wedged {
+                        continue;
+                    }
+                    wedged = true;
+                    eprintln!("work-graph-desktop: engine is wedged: {last_error}");
+                    self.publish(EngineState::Wedged {
+                        strikes,
+                        last_error: last_error.clone(),
+                    });
+                    self.request_restart(&last_error);
+                }
+            }
         }
+    }
+
+    /// Asks the person to restart an engine that is alive but not working.
+    ///
+    /// The prompt is an event rather than a dialog because the window is the web
+    /// app on its own origin: the shell has no control surface there to draw
+    /// with. The event carries the sentence to show, and a notification carries
+    /// it for a person who is looking elsewhere.
+    fn request_restart(&self, reason: &str) {
+        let message =
+            format!("The Work Graph engine stopped responding ({reason}). Restart it to continue.");
+        if let Err(error) = self.app.emit(
+            ENGINE_RESTART_REQUIRED_EVENT,
+            serde_json::json!({
+                "state": "wedged",
+                "detail": reason,
+                "message": message,
+            }),
+        ) {
+            eprintln!("work-graph-desktop: could not emit the restart request: {error}");
+        }
+        self.notify("Restart Work Graph's engine", &message);
     }
 
     /// Stops the engine. Idempotent, and safe to call from the UI thread.
@@ -582,6 +745,7 @@ impl EngineSupervisor {
             EngineState::Unresponsive { last_error, .. } => {
                 serde_payload("unresponsive", Some(last_error))
             }
+            EngineState::Wedged { last_error, .. } => serde_payload("wedged", Some(last_error)),
             EngineState::Stopped => serde_payload("stopped", None),
         };
         if state != EngineState::Starting {
@@ -1003,6 +1167,69 @@ mod tests {
             captured.front().map(String::as_str),
             Some("stderr: line 5"),
             "the oldest lines are the ones dropped"
+        );
+    }
+
+    #[test]
+    fn one_health_miss_is_not_a_verdict() {
+        // A single slow answer under load must not be read as a dead engine: a
+        // shell that cried wolf on one miss is a shell whose prompt is ignored.
+        let mut watchdog = HealthWatchdog::new();
+
+        assert_eq!(
+            watchdog.observe(Err("connect: refused".to_string())),
+            WatchdogVerdict::Degraded { strikes: 1 }
+        );
+        assert_eq!(watchdog.observe(Ok(())), WatchdogVerdict::Healthy);
+        // The counter starts again: two misses either side of a good answer are
+        // not two misses in a row.
+        assert_eq!(
+            watchdog.observe(Err("timeout".to_string())),
+            WatchdogVerdict::Degraded { strikes: 1 }
+        );
+    }
+
+    #[test]
+    fn two_misses_in_a_row_mean_wedged_and_a_good_answer_clears_it() {
+        let mut watchdog = HealthWatchdog::new();
+        watchdog.observe(Err("first".to_string()));
+
+        let verdict = watchdog.observe(Err("database is locked".to_string()));
+        assert_eq!(
+            verdict,
+            WatchdogVerdict::Wedged {
+                strikes: WATCHDOG_STRIKES,
+                last_error: "database is locked".to_string(),
+            }
+        );
+
+        // The engine can come back on its own, and the shell says so rather than
+        // leaving a stale warning on the screen.
+        assert_eq!(watchdog.observe(Ok(())), WatchdogVerdict::Healthy);
+    }
+
+    /// The engine's unhealthy body is a `503` with a JSON document, not an empty
+    /// reply: the probe has to call that not-ready even though the body carries
+    /// `"ok"` keys inside it.
+    #[test]
+    fn an_unhealthy_health_body_is_not_ready() {
+        let (address, handle) = serve_once(
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 84\r\n\r\n{\"status\":\"unhealthy\",\"database\":{\"ok\":false,\"error\":\"closed\"},\"supervisor\":null}",
+        );
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/health",
+            Some("\"ok\""),
+        );
+
+        handle.join().expect("the stub finished");
+        let error = ready.expect_err("503 is not ready");
+        assert!(
+            error.contains("503"),
+            "the failure names what answered instead: {error}"
         );
     }
 }

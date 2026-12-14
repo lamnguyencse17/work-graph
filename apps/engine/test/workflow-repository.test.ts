@@ -231,7 +231,9 @@ function seed(handle: DatabaseHandle): void {
         1,
         "completed",
         "not_applicable",
-        1,
+        // Only a reviewer run names a subject; this row exists to prove an
+        // orchestrator is refused as an approver, not to describe a review.
+        null,
         CREATED_AT,
         CREATED_AT,
       ],

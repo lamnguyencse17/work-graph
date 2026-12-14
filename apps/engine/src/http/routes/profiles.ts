@@ -22,6 +22,7 @@ import {
   providerProfileCreateSchema,
   providerProfilePatchSchema,
 } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export function registerProfileRoutes(
   app: FastifyInstance,
@@ -29,9 +30,12 @@ export function registerProfileRoutes(
     graph: GraphRepository;
     database: DatabaseHandle;
     platforms: PlatformDetectionOptions | undefined;
+    /** Where a timestamp this route writes comes from. */
+    readonly clock?: Clock;
   },
 ): void {
   const { graph, database, platforms } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.get("/api/provider-profiles", async () => ({
     profiles: graph.listProviderProfiles().map(providerProfileView),
@@ -58,7 +62,7 @@ export function registerProfileRoutes(
 
   app.post("/api/provider-profiles", async (request, reply) => {
     const input = parseInput(providerProfileCreateSchema, request.body);
-    const now = new Date().toISOString();
+    const now = clock();
     // The full contract validates the assembled row: the secret scan, unique
     // model ids, and role defaults that name a model the profile does not carry.
     const candidate = providerProfileSchema.parse({
@@ -103,7 +107,7 @@ export function registerProfileRoutes(
       ...patch,
       id,
       created_at: existing.created_at,
-      updated_at: new Date().toISOString(),
+      updated_at: clock(),
     });
     assertEffortForPlatform(candidate.platform, candidate.effort ?? null);
     if (candidate.role_defaults.worker === null) {
