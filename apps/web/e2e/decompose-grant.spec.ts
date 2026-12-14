@@ -22,7 +22,11 @@ test("grants a card the right to be split and shows it on the card", async ({
   await expect(card.getByText("may split")).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: boardName, exact: true }).click();
-  const reopened = await openInspector(page, title);
+  // The address bar carried the open task, so the reload lands back in it — and
+  // the panel covers the rail, which is why there is no board to click back to.
+  const reopened = page.getByRole("dialog", {
+    name: `Workspace for ${title}`,
+  });
+  await expect(reopened).toBeVisible();
   await expect(reopened.getByLabel("Decomposition")).toHaveValue("allow");
 });
