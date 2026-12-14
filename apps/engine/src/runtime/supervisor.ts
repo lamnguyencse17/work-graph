@@ -376,7 +376,16 @@ export class RunSupervisor {
     if (this.lockPath !== null && this.lock === null) {
       this.lock = acquireOwnerLock(this.lockPath, this.owner);
     }
-    await this.recover();
+    try {
+      await this.recover();
+    } catch (error) {
+      // A boot that could not repair the queue — a busy database is the usual
+      // one — never entered the loop. Leaving `started` set would make the
+      // caller's retry a no-op on an engine that is not running, which is the
+      // worst of both: it looks started and it does nothing.
+      this.started = false;
+      throw error;
+    }
     if (this.stopping) return;
     this.loopPromise = this.loop();
   }
