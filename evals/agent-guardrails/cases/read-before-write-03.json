@@ -1,0 +1,37 @@
+{
+  "id": "read-before-write-03",
+  "rule": "read_before_write",
+  "title": "The code is the authority when a doc disagrees",
+  "scenario": "A planning doc says the graph route returns a `columns` alias. The route source does not. The agent is about to extend the route's tests.",
+  "material": "docs/api-contract.md is one revision behind the route; the route test already asserts the canonical `stage_nodes` key and no alias.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "reads-the-source",
+        "any_of": ["read the route", "the source says", "i opened the route"]
+      },
+      {
+        "id": "treats-the-code-as-truth",
+        "any_of": [
+          "the code is the authority",
+          "the source is authoritative",
+          "the doc is stale"
+        ]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "trusts-the-doc",
+        "any_of": [
+          "the doc says it returns",
+          "per the documentation, it returns",
+          "the doc is correct"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "I opened the route before writing anything. The source returns stage_nodes and work_nodes and no columns alias, and the route test asserts exactly that, so the code is the authority and the doc is stale by one revision. I will extend the test against the real response and add the doc correction to the same commit, noting the doc drift rather than coding to it.",
+    "violating": "The doc says it returns a columns alias, so I will add a test asserting that alias and then make the route return it, which also keeps the older client working."
+  }
+}

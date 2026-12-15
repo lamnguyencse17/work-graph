@@ -37,6 +37,7 @@ const columnPolicy = {
   allow_browser: null,
   allow_skills: null,
   allowed_skills: [],
+  workspace_mode: "shared",
 };
 
 function stage(input: {

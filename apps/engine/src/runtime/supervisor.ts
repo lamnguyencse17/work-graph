@@ -87,6 +87,7 @@ export class RunSupervisor {
   private readonly eventBroker: EventBroker;
   private readonly workspaceRoot: string;
   private readonly versionsRoot: string;
+  private readonly worktreeRepoPath: string | null;
   private readonly provider: RunProvider;
   private readonly providerFactory:
     RunSupervisorOptions["providerFactory"] | undefined;
@@ -192,6 +193,7 @@ export class RunSupervisor {
     this.versionsRoot =
       options.versionsRoot ??
       join(options.workspaceRoot, "..", "artifact-versions");
+    this.worktreeRepoPath = options.worktreeRepoPath ?? null;
     this.provider = options.provider ?? new SimulatedProvider();
     this.providerFactory = options.providerFactory;
     this.owner = options.owner ?? `engine_${randomUUID()}`;
@@ -254,6 +256,7 @@ export class RunSupervisor {
       eventBroker: this.eventBroker,
       workspaceRoot: this.workspaceRoot,
       versionsRoot: this.versionsRoot,
+      worktreeRepoPath: this.worktreeRepoPath,
       provider: this.provider,
       providerFactory: this.providerFactory,
       owner: this.owner,

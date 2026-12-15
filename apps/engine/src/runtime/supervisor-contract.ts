@@ -40,6 +40,12 @@ export interface RunSupervisorOptions {
   comments?: CommentRepository;
   eventBroker: EventBroker;
   workspaceRoot: string;
+  /**
+   * The repository a lane's `git_worktree` workspace mode branches from. Absent
+   * means the mode is unavailable: a lane that opted in fails its run with a
+   * message naming the setting, rather than silently sharing a workspace.
+   */
+  worktreeRepoPath?: string | null;
   /** Where each run's copy of a file is kept, so a version is history. */
   versionsRoot?: string;
   provider?: RunProvider;
@@ -120,6 +126,8 @@ export interface SupervisorContext {
   readonly eventBroker: EventBroker;
   readonly workspaceRoot: string;
   readonly versionsRoot: string;
+  /** Where a `git_worktree` lane branches from; null means the mode is unavailable. */
+  readonly worktreeRepoPath: string | null;
   readonly provider: RunProvider;
   readonly providerFactory: RunSupervisorOptions["providerFactory"] | undefined;
   readonly owner: string;

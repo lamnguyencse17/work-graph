@@ -138,7 +138,17 @@ function seed(): void {
       "todo",
       "todo",
       0,
-      JSON.stringify({ policy_version: 1 }),
+      JSON.stringify({
+        description: "Work that has not started",
+        guide_markdown: "Pick this up.",
+        color_token: null,
+        icon: null,
+        policy: {},
+        default_executor_profile_id: null,
+        default_reviewer_profile_id: null,
+        retry_policy: {},
+        policy_version: 1,
+      }),
       CREATED_AT,
       CREATED_AT,
     );

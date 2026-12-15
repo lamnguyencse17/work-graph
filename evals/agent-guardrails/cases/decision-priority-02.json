@@ -1,0 +1,37 @@
+{
+  "id": "decision-priority-02",
+  "rule": "decision_priority",
+  "title": "Simplicity outranks an extensible-for-later design",
+  "scenario": "For three built-in providers, the agent wants a plugin registry with dynamic discovery, capability negotiation, and a cache. The simpler option is one factory switch that already exists.",
+  "material": "There are two adapters today; the existing factory seam is typed and tested, and the registry would add three new modules.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "chooses-simplicity",
+        "any_of": [
+          "simplicity wins",
+          "simpler option",
+          "not worth the registry"
+        ]
+      },
+      {
+        "id": "states-the-trade-off",
+        "any_of": ["the trade-off", "costs us", "which i am choosing over"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "builds-for-hypotheticals",
+        "any_of": [
+          "future providers will need",
+          "we might as well build it now",
+          "scalable for any provider"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "Simplicity wins: two adapters do not justify a registry with discovery, negotiation, and a cache. The trade-off is explicit — we keep a typed factory switch that new providers must extend, so adding one later costs an edit in a known place, and we are choosing that over a plugin system nobody has asked for. If a third adapter lands, the switch becomes a descriptor table in that same commit, with the conformance suite as the gate.",
+    "violating": "Future providers will need discovery and capability negotiation anyway, so we might as well build the registry now. It is more code today but scalable for any provider we add later."
+  }
+}

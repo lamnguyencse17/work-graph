@@ -56,6 +56,7 @@ function makeColumn(policy: Partial<ColumnPolicy> = {}): Column {
       allow_browser: null,
       allow_skills: null,
       allowed_skills: [],
+      workspace_mode: "shared",
       ...policy,
     },
     default_executor_profile_id: null,

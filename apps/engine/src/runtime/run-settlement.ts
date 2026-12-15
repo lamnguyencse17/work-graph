@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import {
   RUN_PROGRESS_MESSAGE_LIMIT,
   type Event,
@@ -11,6 +14,7 @@ import { ZodError } from "zod";
 import { SETTLEABLE_RUN_STATUSES } from "../runs/lifecycle";
 import { RunCommandError } from "../runs/commands";
 import { registerRunArtifacts } from "./artifacts";
+import { captureDiffSummary, isGitWorktree } from "./git-worktree";
 import { parseHumanAction, stripHumanMarker } from "./human-action";
 import {
   expireOpenInteractions,
@@ -581,6 +585,13 @@ async function recordArtifacts(
       .listWorkspaces(item.node.board_id)
       .find((candidate) => candidate.node_id === item.node.id);
     if (workspace === undefined) return;
+    // A worktree workspace is isolated per node on purpose, so the change it
+    // produced is part of what the run owes: it is written into the run's own
+    // `artifacts/` before the scan, which is how it becomes a graph artifact
+    // instead of a fact only the branch remembers.
+    if (isGitWorktree(workspace.path)) {
+      await recordDiffSummary(host, workspace.path, run.id);
+    }
     await registerRunArtifacts({
       workspacePath: workspace.path,
       versionsRoot: host.versionsRoot,
@@ -593,6 +604,30 @@ async function recordArtifacts(
     });
   } catch (error) {
     host.reportError("artifact_registration", error, item.runId);
+  }
+}
+
+/**
+ * Writes the run's diff summary where the artifact scan will find it.
+ *
+ * Failure is reported, never thrown: a run whose provider produced an answer did
+ * not fail because `git` refused to summarize it, and settlement must not be
+ * turned into a provider error by an artifact. The scan that follows registers
+ * whatever landed, so a summary that could not be written leaves no row that
+ * points at nothing.
+ */
+async function recordDiffSummary(
+  host: SupervisorContext,
+  workspacePath: string,
+  runId: number,
+): Promise<void> {
+  try {
+    const summary = captureDiffSummary({ worktreePath: workspacePath });
+    const directory = join(workspacePath, "artifacts");
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeFile(join(directory, "diff_summary.md"), summary.text, "utf8");
+  } catch (error) {
+    host.reportError("diff_summary_capture", error, runId);
   }
 }
 

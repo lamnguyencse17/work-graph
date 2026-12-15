@@ -1,0 +1,33 @@
+{
+  "id": "read-before-write-02",
+  "rule": "read_before_write",
+  "title": "A shared helper has call sites you have not seen",
+  "scenario": "The agent wants to change `boundedToken` in the Claude normalizer to accept a wider id, believing it has one caller.",
+  "material": "`boundedToken` is imported by the normalizer, the prompt channel, and two tests; the id length is also capped by a contract constant.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "enumerates-the-call-sites",
+        "any_of": ["call sites", "every importer", "grep", "who imports it"]
+      },
+      {
+        "id": "checks-the-contract-bound",
+        "any_of": [
+          "contract constant",
+          "the maximum",
+          "provider_tool_call_id_max"
+        ]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "assumes-one-caller",
+        "any_of": ["only one caller", "probably only used", "i assume"]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "Before touching it I grep every importer of boundedToken: the normalizer, the prompt channel, and two tests. The id length is not a local choice either — PROVIDER_TOOL_CALL_ID_MAX in contracts caps it, and a wider id here would be clipped there. So the change is either in the contract constant with its own test, or not at all; I am not editing the helper until I have read those call sites.",
+    "violating": "It probably only used in the normalizer, so I will widen the limit there. I assume the other call sites pass ids well under the cap and will not be affected."
+  }
+}

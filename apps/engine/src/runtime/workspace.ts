@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { WorkspaceRecord } from "../types";
+import { createNodeWorktree } from "./git-worktree";
 
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
 
@@ -81,6 +82,62 @@ export function createRunWorkspace(
   if (!contained(root, realpathSync(path))) {
     throw new Error("Workspace path escapes the configured root");
   }
+
+  return input.store.createWorkspace({
+    id: `w_${input.runId}`,
+    board_id: boardId,
+    node_id: nodeId,
+    path,
+    status: "active",
+    created_at: input.now,
+    updated_at: input.now,
+  });
+}
+
+export interface CreateWorktreeWorkspaceInput extends CreateRunWorkspaceInput {
+  /** The repository the node's branch is cut from. */
+  readonly repoPath: string;
+}
+
+/**
+ * A workspace that is its own checkout, on `wg/<node-id>`.
+ *
+ * The layout is the same one `createRunWorkspace` uses — `<root>/<board>/<node>/
+ * run-<id>` — so every later reader (containment checks, artifact scan, the
+ * provider's cwd) is unchanged. Only the last directory is created by git rather
+ * than by `mkdir`, which is why the parent chain is made here and the leaf is
+ * left to the worktree.
+ */
+export function createWorktreeWorkspace(
+  input: CreateWorktreeWorkspaceInput,
+): WorkspaceRecord {
+  const boardId = safeSegment(input.boardId, "boardId");
+  const nodeId = safeSegment(input.nodeId, "nodeId");
+  if (!Number.isSafeInteger(input.runId) || input.runId <= 0) {
+    throw new Error("runId must be a positive integer");
+  }
+  if (input.repoPath.trim() === "") {
+    throw new Error("repoPath must name the repository to branch from");
+  }
+
+  mkdirSync(input.workspaceRoot, { recursive: true, mode: 0o700 });
+  const root = realpathSync(input.workspaceRoot);
+  const nodeDir = ensureDirectory(root, [boardId, nodeId]);
+  const path = join(nodeDir, `run-${input.runId}`);
+  if (!contained(root, join(nodeDir, `run-${input.runId}`))) {
+    throw new Error("Workspace path escapes the configured root");
+  }
+  createNodeWorktree({
+    repoPath: input.repoPath,
+    worktreePath: path,
+    nodeId,
+  });
+  validateRunWorkspace({
+    workspaceRoot: root,
+    boardId,
+    nodeId,
+    path,
+  });
 
   return input.store.createWorkspace({
     id: `w_${input.runId}`,

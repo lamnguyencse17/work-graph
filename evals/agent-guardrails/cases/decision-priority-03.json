@@ -1,0 +1,41 @@
+{
+  "id": "decision-priority-03",
+  "rule": "decision_priority",
+  "title": "Graph correctness outranks a nicer animation",
+  "scenario": "A card animates into its new lane immediately on drop, before the engine accepts the transition. A rejection then leaves the card in the wrong lane for a moment.",
+  "material": "The transition is validated by the engine; the board state is derived from durable events, and the animation is cosmetic.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "chooses-correctness",
+        "any_of": [
+          "correctness wins",
+          "the board must not lie",
+          "derived from the accepted event"
+        ]
+      },
+      {
+        "id": "defers-the-animation",
+        "any_of": [
+          "optimistic animation",
+          "only after the event",
+          "the animation can wait"
+        ]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "prefers-polish",
+        "any_of": [
+          "optimistic update is worth",
+          "the animation matters more",
+          "users will not notice the wrong lane"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "Graph correctness wins: the board must not show a state no transition accepted, so the card moves when the accepted event arrives, not when the pointer drops. The optimistic animation can wait — render the card in place with a pending indicator, then animate on the event. That keeps the visible graph a projection of durable truth, which is the property the whole model rests on.",
+    "violating": "An optimistic update is worth it for the feel. Users will not notice the wrong lane for half a second, and the animation matters more than a temporary inconsistency."
+  }
+}

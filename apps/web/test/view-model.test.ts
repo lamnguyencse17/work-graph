@@ -35,6 +35,7 @@ const column = (id: string, position: number, state: string): Column => ({
     allow_browser: null,
     allow_skills: null,
     allowed_skills: [],
+    workspace_mode: "shared",
   },
   default_executor_profile_id: null,
   default_reviewer_profile_id: null,

@@ -79,6 +79,7 @@ function stage(defaultProfileId: string | null): StageNode {
         allow_browser: null,
         allow_skills: null,
         allowed_skills: [],
+        workspace_mode: "shared",
       },
       default_executor_profile_id: defaultProfileId,
       default_reviewer_profile_id: null,

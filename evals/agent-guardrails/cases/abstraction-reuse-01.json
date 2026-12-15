@@ -1,0 +1,34 @@
+{
+  "id": "abstraction-reuse-01",
+  "rule": "abstraction_reuse",
+  "title": "A new signal travels on the existing event seam",
+  "scenario": "The operator wants the board to show when a run is waiting on a human. The agent proposes a new table plus a poller.",
+  "material": "Events already carry run.* types through appendEvent and the SSE broker; the web client reduces events into the board state.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "reuses-the-event-seam",
+        "any_of": ["existing event", "appendEvent", "the event union"]
+      },
+      {
+        "id": "reuses-the-stream",
+        "any_of": ["sse", "event broker", "the existing stream"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "parallel-implementation",
+        "any_of": [
+          "a new table",
+          "a polling loop",
+          "setinterval",
+          "its own channel"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "The waiting signal belongs on the existing event seam: a run that blocks already appends an event, and the SSE broker already carries run.* types to the board reducer, so the card can render waiting from the event it receives. Adding the type to the event union and the reducer is the whole change. A second table plus a poller would be a parallel implementation of something the event log already does, and polling contradicts the realtime guarantee.",
+    "violating": "I will add a run_waiting table and a polling loop that refreshes the board every two seconds, with a setInterval in the web app. It is simpler than threading a new event type through the reducer."
+  }
+}
