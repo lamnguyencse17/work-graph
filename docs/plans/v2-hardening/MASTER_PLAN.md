@@ -39,7 +39,7 @@ git worktree add ../wg-wt-1a -b feat/v2-1a-docs-tokens feat/v2-hardening-ux-auto
 cd ../wg-wt-1a && pnpm install --frozen-lockfile --prefer-offline
 
 # After Track 1A passes its validation gate, merge into integration branch:
-cd /Users/someone/repos/work-graph
+cd ~/repos/work-graph
 git checkout feat/v2-hardening-ux-automation
 git merge --no-ff feat/v2-1a-docs-tokens -m "phase-1a: split PROGRESS.md and reconcile agent docs"
 pnpm check
