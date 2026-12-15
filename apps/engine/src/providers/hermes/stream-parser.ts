@@ -69,7 +69,7 @@ const resultSchema = z.object({
   session_id: streamingSessionIdSchema,
   exit_code: z.number().int(),
   text: z.string(),
-  tokens: z.record(z.string().min(1), z.number().finite()),
+  tokens: z.record(z.string().min(1), z.number()),
   error: z.string().optional(),
   replay_gap: z.boolean().default(false),
 });

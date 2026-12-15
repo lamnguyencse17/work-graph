@@ -13,6 +13,7 @@ import { buildBoardStages } from "../src/graph/board-templates";
 import { GraphRepository } from "../src/graph/repository";
 import { buildServer } from "../src/http/server";
 import type { FastifyInstance } from "fastify";
+import * as ids from "./support/ids";
 
 const TOKEN = "event-commit-token";
 const ORIGIN = "http://127.0.0.1:4318";
@@ -33,7 +34,7 @@ beforeEach(async () => {
   observer = new Database(path, { readonly: true });
   const graph = new GraphRepository(handle);
   boardId = graph.createBoard({
-    id: "b_commit",
+    id: ids.boardId("b_commit"),
     name: "Commit ordering",
     goal: "Verify event commit ordering",
     default_executor_profile_id: null,

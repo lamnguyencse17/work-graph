@@ -37,7 +37,11 @@ const MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024;
 async function asBase64(file: File): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
+    reader.onload = () => {
+      const result: unknown = reader.result;
+      if (typeof result === "string") resolve(result);
+      else reject(new Error(`Could not read ${file.name}.`));
+    };
     reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
     reader.readAsDataURL(file);
   });
@@ -265,7 +269,12 @@ export function NodeQuestionPanel({ node }: { node: WorkNode }) {
         network. When that is not enough, take it to a run.
       </p>
 
-      <form className="question-composer" onSubmit={ask}>
+      <form
+        className="question-composer"
+        onSubmit={(event) => {
+          void ask(event);
+        }}
+      >
         <label>
           Ask a question
           <textarea

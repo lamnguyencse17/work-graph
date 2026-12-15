@@ -23,3 +23,8 @@ test-results/
 __pycache__/
 *.pyc
 .e2e-data/
+
+# The live dialog suite's own data root.
+.e2e-live-data/
+.stryker-tmp/
+reports/mutation/

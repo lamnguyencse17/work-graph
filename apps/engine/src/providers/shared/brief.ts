@@ -1,8 +1,11 @@
 import type { ProviderProfile, Run, WorkNode } from "@work-graph/contracts";
 import {
   compileWorkflowBrief,
+  compileWorkflowBriefDelta,
   effectiveAllowDecompose,
+  resolveReviewer,
 } from "@work-graph/workflow";
+import type { CompileWorkflowBriefInput } from "@work-graph/workflow";
 import type { CommentRepository } from "../../comments/repository";
 import type { GraphRepository } from "../../graph/repository";
 import { ProviderRunError } from "../../runtime/provider";
@@ -28,6 +31,11 @@ export interface BriefInput {
    */
   readonly approvalTools?: readonly string[];
   readonly deniedTools: readonly string[];
+  /**
+   * The resolved grant reaches a page: the brief then carries the hand-off's
+   * promise that the page it names is opened for the person.
+   */
+  readonly browserAccess?: boolean;
   /** Granted tools the policy withheld, with the reason the model should see. */
   readonly withheld?: readonly {
     readonly tool: string;
@@ -54,7 +62,7 @@ export function compileProviderBrief(input: BriefInput): string {
   const column =
     input.node.stage_node_id === null
       ? null
-      : input.graph.getColumn(input.node.stage_node_id);
+      : input.graph.getStageColumn(input.node.stage_node_id);
   if (board === null || column === null) {
     throw new ProviderRunError(
       "invalid_provider_configuration",
@@ -73,7 +81,7 @@ export function compileProviderBrief(input: BriefInput): string {
     input.executorProfile.tool_permissions;
   const requests = input.comments?.pending(input.node.id) ?? [];
 
-  const text = compileWorkflowBrief({
+  const compiled: CompileWorkflowBriefInput = {
     board,
     node: input.node,
     column,
@@ -84,7 +92,17 @@ export function compileProviderBrief(input: BriefInput): string {
       model: input.run.model,
       issues: [],
     },
-    reviewer: null,
+    // Resolved, not null: the executor block names who will review the work, so
+    // the worker argues its case to that reviewer instead of to nobody. The
+    // resolution is the engine's own, refused for the same reasons a review run
+    // would be, so the brief cannot promise a reviewer it does not have.
+    reviewer: resolveReviewer({
+      node: input.node,
+      column,
+      profiles: input.graph.listProviderProfiles(),
+      executorProfileId: input.run.executor_profile_id,
+      boardReviewerProfileId: board.default_reviewer_profile_id ?? null,
+    }),
     graph_snapshot: input.graph.loadGraphSnapshot(input.node.board_id),
     // A pickup is the run that arrived because nobody pressed Run, so its brief
     // names routing as the job and the card's own answer on splitting.
@@ -95,8 +113,7 @@ export function compileProviderBrief(input: BriefInput): string {
             allow_decompose: effectiveAllowDecompose(
               input.node,
               column,
-              input.graph.getBoard(input.node.board_id)?.allow_decompose ??
-                false,
+              board.allow_decompose ?? false,
             ),
             allowed_to: column.policy.allowed_to,
           }
@@ -136,7 +153,16 @@ export function compileProviderBrief(input: BriefInput): string {
       ),
       ...(networkAccess ? [] : ["Do not access the network."]),
     ],
-  }).text;
+    browser_access: input.browserAccess === true,
+  };
+
+  // A session that has already been sent this card's brief is told only what
+  // changed. The full brief is 4.3 KB on the test fixture and the delta 700 B;
+  // on every resume before this, the session paid for the whole thing again.
+  const text =
+    input.run.provider_session_id === null
+      ? compileWorkflowBrief(compiled).text
+      : compileWorkflowBriefDelta(compiled).text;
 
   // Marked only after the brief exists: the read means "this text carried it",
   // and a compile that threw would have carried nothing.

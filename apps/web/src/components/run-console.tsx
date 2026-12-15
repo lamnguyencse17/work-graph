@@ -2,6 +2,9 @@
 
 import type { Event, Run, WorkNode } from "@work-graph/contracts";
 import { useEffect, useRef, useState } from "react";
+
+/** How far from the bottom counts as "still reading the tail". */
+const TAIL_THRESHOLD_PX = 40;
 import { ApiError, api } from "../lib/api";
 import {
   appliedCommandId,
@@ -18,6 +21,7 @@ import {
 import { useBoard } from "./board-context";
 
 import { openBoardStream, type StreamSubscriber } from "../lib/board-stream";
+import { useNow } from "@/lib/use-now";
 
 export { openBoardStream, type StreamSubscriber };
 
@@ -42,13 +46,18 @@ export function RunConsole({
   readonly subscribe?: StreamSubscriber;
 }) {
   const board = useBoard();
-  const run = (board.graph?.runs ?? [])
+  // Every attempt on this card, newest first: a retried task keeps its history, and a
+  // person comparing a failed attempt with the retry that worked is the reason the
+  // engine stores both.
+  const attempts = (board.graph?.runs ?? [])
     .filter((candidate) => candidate.node_id === node.id)
-    .reduce<Run | null>(
-      (latest, candidate) =>
-        latest === null || candidate.id > latest.id ? candidate : latest,
-      null,
-    );
+    .sort((left, right) => right.id - left.id);
+  // The newest run is what a person arrives for; an older one is chosen deliberately.
+  const [chosenRunId, setChosenRunId] = useState<number | null>(null);
+  const run =
+    attempts.find((candidate) => candidate.id === chosenRunId) ??
+    attempts[0] ??
+    null;
   const [events, setEvents] = useState<Event[]>([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +65,9 @@ export function RunConsole({
   // An interrupt has no command id to report: it cancels the run. Only a steer is
   // stored, so only a steer can be presented as a command awaiting the executor.
   const [accepted, setAccepted] = useState<
-    { readonly kind: "steer"; readonly id: number } | { readonly kind: "interrupt" } | null
+    | { readonly kind: "steer"; readonly id: number }
+    | { readonly kind: "interrupt" }
+    | null
   >(null);
 
   const boardId = board.boardId;
@@ -76,22 +87,33 @@ export function RunConsole({
   const entries = buildConsoleEntries(runEvents);
   const summary = consoleSummary(runEvents);
   // The log follows its own tail: a run that keeps reporting has to keep being
-  // readable without scrolling, or the console hides the newest line.
+  // readable without scrolling, or the console hides the newest line. Reading back
+  // through the log is the exception — once the reader has scrolled more than 40px
+  // from the bottom they are reading history, and yanking them forward loses the
+  // line they were on.
   const entryCount = entries.length;
+  const [following, setFollowing] = useState(true);
   useEffect(() => {
     const log = logRef.current;
+    if (log === null || !following) return;
+    log.scrollTop = log.scrollHeight;
+  }, [entryCount, following]);
+  function onLogScroll(): void {
+    const log = logRef.current;
+    if (log === null) return;
+    const distance = log.scrollHeight - log.scrollTop - log.clientHeight;
+    setFollowing(distance <= TAIL_THRESHOLD_PX);
+  }
+  function jumpToLatest(): void {
+    setFollowing(true);
+    const log = logRef.current;
     if (log !== null) log.scrollTop = log.scrollHeight;
-  }, [entryCount]);
+  }
   // A live run re-renders on its own so the silence it reports keeps counting;
   // a finished one does not, because its quiet is the outcome rather than a sign.
   const logRef = useRef<HTMLOListElement | null>(null);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (status !== "running" && status !== "queued") return;
-    const timer = setInterval(() => setNowMs(Date.now()), 5_000);
-    return () => clearInterval(timer);
-  }, [status]);
+  const nowMs = useNow(status === "running" || status === "queued");
   const liveness = runLiveness(
     runEvents,
     status,
@@ -149,6 +171,27 @@ export function RunConsole({
     <section className="run-console" aria-label="Run console">
       <header className="run-console-header">
         <h3>Run console</h3>
+        {attempts.length > 1 ? (
+          <label className="run-console-attempt">
+            <span>Attempt</span>
+            <select
+              value={run?.id ?? ""}
+              onChange={(event) =>
+                setChosenRunId(
+                  event.currentTarget.value === ""
+                    ? null
+                    : Number(event.currentTarget.value),
+                )
+              }
+            >
+              {attempts.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.attempt} · {candidate.status}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {run === null ? (
           <span className="run-console-meta">No run yet</span>
         ) : (
@@ -208,30 +251,58 @@ export function RunConsole({
               className="run-console-timeline"
               aria-label="Run events"
               ref={logRef}
+              onScroll={onLogScroll}
             >
               {entries.map((entry) =>
                 entry.kind === "tool" ? (
                   <li key={entry.key} className="run-console-tool">
-                    <span className="run-console-tool-name">
-                      {entry.pair.name}
-                    </span>
-                    {entry.pair.detail === null ? null : (
-                      <code className="run-console-tool-detail">
-                        {entry.pair.detail}
-                      </code>
-                    )}
-                    <span
-                      className={
-                        entry.pair.finished === null
-                          ? "run-console-tool-state running"
-                          : "run-console-tool-state"
-                      }
-                    >
-                      {entry.pair.finished === null ? "running" : "done"}
-                    </span>
+                    <details>
+                      <summary>
+                        <span className="run-console-tool-name">
+                          {entry.pair.name}
+                        </span>
+                        <span className="run-console-at">
+                          {clockTime(entry.at)}
+                        </span>
+                        <span
+                          className={
+                            entry.pair.finished === null
+                              ? "run-console-tool-state running"
+                              : "run-console-tool-state"
+                          }
+                        >
+                          {entry.pair.finished === null ? "running" : "done"}
+                        </span>
+                      </summary>
+                      {/* The arguments and the result are what a person reads when
+                          a call behaved unexpectedly. They are one click away rather
+                          than on every row, because a working run makes hundreds. */}
+                      <dl className="run-console-tool-payload">
+                        {entry.pair.detail === null ? null : (
+                          <>
+                            <dt>What it does</dt>
+                            <dd>{entry.pair.detail}</dd>
+                          </>
+                        )}
+                        <dt>Arguments</dt>
+                        <dd>
+                          {payloadText(entry.pair.started.payload) ?? "none"}
+                        </dd>
+                        <dt>Result</dt>
+                        <dd>
+                          {entry.pair.finished === null
+                            ? "still running"
+                            : (payloadText(entry.pair.finished.payload) ??
+                              "empty")}
+                        </dd>
+                      </dl>
+                    </details>
                   </li>
                 ) : entry.kind === "text" ? (
                   <li key={entry.key} className="run-console-text">
+                    <span className="run-console-at">
+                      {clockTime(entry.at)}
+                    </span>
                     {entry.text}
                   </li>
                 ) : (
@@ -240,11 +311,24 @@ export function RunConsole({
                     className="run-console-event"
                     data-event-id={entry.event.id}
                   >
+                    <span className="run-console-at">
+                      {clockTime(entry.at)}
+                    </span>
                     {eventSummary(entry.event)}
                   </li>
                 ),
               )}
             </ol>
+          )}
+
+          {following || entryCount === 0 ? null : (
+            <button
+              type="button"
+              className="run-console-jump"
+              onClick={jumpToLatest}
+            >
+              Jump to latest
+            </button>
           )}
 
           <div className="run-console-controls">
@@ -312,4 +396,27 @@ export function RunConsole({
       )}
     </section>
   );
+}
+
+/** The wall clock, to the second: when a row happened, not how long ago. */
+function clockTime(at: string): string {
+  const parsed = new Date(at);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+/**
+ * The readable part of a tool payload. A provider's arguments arrive as a nested
+ * object, and a console is a place to read them, not to inspect a tree.
+ */
+function payloadText(payload: Record<string, unknown>): string | null {
+  const text = JSON.stringify(payload, null, 2);
+  if (text === undefined) return null;
+  const trimmed = text.trim();
+  return trimmed === "{}" ? null : trimmed;
 }

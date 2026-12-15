@@ -4,6 +4,7 @@ import {
   providerRuntimeSnapshotSchema,
   providerSessionIdSchema,
   timestampSchema,
+  type Platform,
   type ProviderRuntimeSnapshot,
   type Run,
   type RunStatus,
@@ -18,15 +19,17 @@ import {
   isNull,
   lte,
   ne,
+  notInArray,
 } from "drizzle-orm";
 import type { DatabaseHandle } from "../db/client";
 import { mapRun } from "../db/mappers";
-import { runs } from "../db/schema";
+import { nodes, runs } from "../db/schema";
 import {
   LEASED_RUN_STATUSES,
   SETTLEABLE_RUN_STATUSES,
   validateRunMutation,
 } from "../runs/lifecycle";
+import { systemClock, type Clock } from "./clock";
 
 /**
  * Why a lease was reclaimed. A closed set because the value reaches `exit_reason` and
@@ -181,7 +184,7 @@ function terminalSet(update: OwnedTerminalUpdate, now: string) {
 export class RunQueueRepository {
   constructor(
     private readonly handle: DatabaseHandle,
-    private readonly clock: () => string = () => new Date().toISOString(),
+    private readonly clock: Clock = systemClock,
   ) {}
 
   private getRun(runId: number): Run | null {
@@ -198,22 +201,40 @@ export class RunQueueRepository {
     }
   }
 
-  listQueued(limit: number): Run[] {
+  /**
+   * The queued runs a claim may take, most urgent first.
+   *
+   * Two ordering facts decide what a saturated lane does to the rest of the
+   * board. Priority is the *node's* (the card owns it, the run inherits it), and
+   * a provider at its own concurrency ceiling is excluded here rather than
+   * after selection: filtering later would let the blocked provider's runs
+   * consume the batch and leave a free engine slot unfilled while another
+   * provider's run waited behind them.
+   */
+  listQueued(
+    limit: number,
+    options: { readonly excludePlatforms?: readonly Platform[] } = {},
+  ): Run[] {
+    const exclude = options.excludePlatforms ?? [];
     return this.handle.orm
-      .select()
+      .select({ run: runs })
       .from(runs)
+      .innerJoin(nodes, eq(nodes.id, runs.nodeId))
       .where(
         and(
           eq(runs.status, "queued"),
           isNull(runs.leaseOwner),
           isNull(runs.leaseExpiresAt),
           isNull(runs.heartbeatAt),
+          exclude.length === 0
+            ? undefined
+            : notInArray(runs.platform, [...exclude]),
         ),
       )
-      .orderBy(asc(runs.createdAt), asc(runs.id))
+      .orderBy(asc(nodes.priority), asc(runs.createdAt), asc(runs.id))
       .limit(normalizedLimit(limit))
       .all()
-      .map(mapRun);
+      .map((row) => mapRun(row.run));
   }
 
   claim(

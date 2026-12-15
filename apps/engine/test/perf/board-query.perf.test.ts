@@ -12,6 +12,7 @@ import { closeDatabase, openDatabase } from "../../src/db/client";
 import { stageNodeFromColumn } from "../../src/graph/board-templates";
 import { GraphRepository } from "../../src/graph/repository";
 import type { BoardRecord } from "../../src/types";
+import * as ids from "../support/ids";
 
 /**
  * The engine half of `docs/performance-budgets.md`.
@@ -32,7 +33,7 @@ const BUDGET_MS = 400;
 
 function board(): BoardRecord {
   return {
-    id: "b_perf",
+    id: ids.boardId("b_perf"),
     name: "Perf board",
     goal: "Ship a board big enough to measure",
     default_executor_profile_id: null,

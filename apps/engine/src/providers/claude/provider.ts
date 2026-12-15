@@ -9,6 +9,7 @@ import {
   type ProviderRuntimeSnapshot,
   type Run,
   type RunProviderOutput,
+  isRecord,
 } from "@work-graph/contracts";
 import {
   MAX_RUN_BUDGET_SECONDS,
@@ -18,6 +19,7 @@ import {
   type RunProvider,
 } from "../../runtime/provider";
 import { effortArguments } from "../effort-levels";
+import { CLAUDE_DESCRIPTOR } from "./descriptor";
 import { writeLine, writeLineAwaited } from "./stdin";
 import { CLAUDE_CAPABILITIES, type ClaudeCapabilities } from "./discovery";
 import {
@@ -155,10 +157,6 @@ function optionalToolList(values: readonly string[]): string[] {
   return list;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Answers an ask this adapter cannot put in front of a human. With the host
  * prompt channel open, the CLI blocks until every ask is answered, so declining
@@ -284,7 +282,7 @@ export class ClaudeProvider implements RunProvider {
     // Validated once, here: an argv that cannot be applied is refused before a
     // run is created rather than silently dropped from the command line.
     this.effort = options.effort ?? null;
-    effortArguments("claude", this.effort);
+    effortArguments(CLAUDE_DESCRIPTOR, this.effort);
     this.runBudgetSeconds = options.runBudgetSeconds;
     this.allowedTools = allowedTools;
     this.deniedTools = deniedTools;
@@ -369,7 +367,7 @@ export class ClaudeProvider implements RunProvider {
     if (this.maxBudgetUsd !== null) {
       args.push("--max-budget-usd", String(this.maxBudgetUsd));
     }
-    args.push(...effortArguments("claude", this.effort));
+    args.push(...effortArguments(CLAUDE_DESCRIPTOR, this.effort));
     const sessionId = this.recordedSession(run);
     // The exact recorded id or nothing: never `--continue`, never `latest`.
     if (sessionId !== null) args.push("--resume", sessionId);
@@ -538,6 +536,10 @@ export class ClaudeProvider implements RunProvider {
     // refused rather than argued about — and the refusal names no value, because
     // the run record is durable and the argument is not.
     if (args.some((argument) => containsCredentialValue(argument))) {
+      // The channel is already listening on its socket and owns a scratch
+      // directory; the run that would have used it never starts, so nothing else
+      // will close it.
+      channel?.close();
       throw new ProviderRunError("provider_argv_rejected", "non_retriable", {
         message:
           "The provider arguments carried a credential-shaped value, so the turn was refused before the process started.",

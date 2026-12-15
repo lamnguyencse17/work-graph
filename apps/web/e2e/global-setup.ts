@@ -8,6 +8,10 @@ import {
   localToken,
   seedBoardName,
   seedNodeTitle,
+  standingBoardName,
+  standingNodeTitle,
+  standingReplayNodeTitle,
+  standingResumeNodeTitle,
 } from "./env";
 
 interface BoardListResponse {
@@ -44,8 +48,13 @@ export default async function globalSetup(): Promise<void> {
   // `E2E_SEED_LIVE_CLAUDE=1`; accepting the name keeps it from reading as a
   // survivor. This process does not inherit the webServer's environment, so the
   // name is allowed rather than required.
-  const seededNames = [seedBoardName, dialogBoardName, liveBoardName];
-  const requiredNames = [seedBoardName, dialogBoardName];
+  const seededNames = [
+    seedBoardName,
+    dialogBoardName,
+    standingBoardName,
+    liveBoardName,
+  ];
+  const requiredNames = [seedBoardName, dialogBoardName, standingBoardName];
   const seeded = boards.find((board) => board.name === seedBoardName);
   for (const name of requiredNames) {
     if (!boards.some((board) => board.name === name)) {
@@ -95,6 +104,44 @@ export default async function globalSetup(): Promise<void> {
   ) {
     throw new Error(
       `e2e seed did not land: "${dialogNodeTitle}" has no run to answer on ${engineUrl}.`,
+    );
+  }
+
+  // The standing board's three nodes are three states its two specs drive: an
+  // ask waiting on a command, a card parked behind a person's step, and a card
+  // with no run at all. A seed that half-landed fails here by name instead of as
+  // a locator timeout inside whichever spec reached it first.
+  const standing = boards.find((board) => board.name === standingBoardName);
+  if (standing === undefined) {
+    throw new Error(
+      `e2e seed did not land: no board named "${standingBoardName}".`,
+    );
+  }
+  const standingGraph = await readGraph(standing.id);
+  for (const title of [standingNodeTitle, standingResumeNodeTitle]) {
+    const node = standingGraph.work_nodes.find((item) => item.title === title);
+    if (
+      node === undefined ||
+      !standingGraph.runs.some((run) => run.node_id === node.id)
+    ) {
+      throw new Error(
+        `e2e seed did not land: "${title}" has no recorded run on ${engineUrl}.`,
+      );
+    }
+  }
+  // The replayed ask is the one node with no run on purpose: the probe starts
+  // it. A run here would be the seed's own mistake, not the probe's.
+  const replay = standingGraph.work_nodes.find(
+    (item) => item.title === standingReplayNodeTitle,
+  );
+  if (replay === undefined) {
+    throw new Error(
+      `e2e seed did not land: no node named "${standingReplayNodeTitle}" on ${engineUrl}.`,
+    );
+  }
+  if (standingGraph.runs.some((run) => run.node_id === replay.id)) {
+    throw new Error(
+      `e2e seed is wrong: "${standingReplayNodeTitle}" already has a run, so the probe cannot start the one it replays.`,
     );
   }
 

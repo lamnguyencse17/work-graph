@@ -11,15 +11,26 @@ import {
 import type { Interaction, Run, WorkNode } from "@work-graph/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ sendRunCommand: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  sendRunCommand: vi.fn(),
+  grantApprovalRule: vi.fn(),
+}));
 
 vi.mock("../src/lib/api", () => ({
-  api: { sendRunCommand: mocks.sendRunCommand },
+  api: {
+    sendRunCommand: mocks.sendRunCommand,
+    grantApprovalRule: mocks.grantApprovalRule,
+  },
   ApiError: class ApiError extends Error {},
 }));
 
-let boardValue: { graph: { runs: Run[]; interactions: Interaction[] } | null } =
-  { graph: null };
+let boardValue: {
+  graph: {
+    board?: { id: string };
+    runs: Run[];
+    interactions: Interaction[];
+  } | null;
+} = { graph: null };
 
 vi.mock("../src/components/board-context", () => ({
   useBoard: () => boardValue,
@@ -28,12 +39,15 @@ vi.mock("../src/components/board-context", () => ({
 import { InteractionPanel } from "../src/components/interaction-panel";
 
 beforeEach(() => {
-  boardValue = { graph: { runs: [run()], interactions: [dialog()] } };
+  boardValue = {
+    graph: { board: { id: "b_1" }, runs: [run()], interactions: [dialog()] },
+  };
 });
 
 afterEach(() => {
   cleanup();
   mocks.sendRunCommand.mockReset();
+  mocks.grantApprovalRule.mockReset();
 });
 
 const node = { id: "n_1", kind: "work", title: "Schema" } as WorkNode;
@@ -124,7 +138,9 @@ describe("InteractionPanel", () => {
   });
 
   it("renders nothing when the node has no dialog to answer", () => {
-    boardValue = { graph: { runs: [run()], interactions: [] } };
+    boardValue = {
+      graph: { board: { id: "b_1" }, runs: [run()], interactions: [] },
+    };
     render(<InteractionPanel node={node} />);
 
     expect(screen.queryByLabelText("Waiting dialog")).not.toBeInTheDocument();
@@ -133,6 +149,7 @@ describe("InteractionPanel", () => {
   it("shows the tool's arguments so the decision is about the command", () => {
     boardValue = {
       graph: {
+        board: { id: "b_1" },
         runs: [run()],
         interactions: [
           dialog({
@@ -161,6 +178,7 @@ describe("InteractionPanel", () => {
     mocks.sendRunCommand.mockResolvedValue({ command: { id: 1 } });
     boardValue = {
       graph: {
+        board: { id: "b_1" },
         runs: [run()],
         interactions: [
           dialog({
@@ -201,6 +219,7 @@ describe("InteractionPanel", () => {
     mocks.sendRunCommand.mockResolvedValue({ command: { id: 1 } });
     boardValue = {
       graph: {
+        board: { id: "b_1" },
         runs: [run()],
         interactions: [
           dialog({
@@ -235,5 +254,87 @@ describe("InteractionPanel", () => {
         },
       },
     });
+  });
+});
+
+describe("remembering an approval", () => {
+  function approval(command: string | null) {
+    return dialog({
+      type: "approval",
+      request: {
+        title: "Bash needs approval",
+        prompt: "Run the suite",
+        options: [],
+        context: {
+          tool_name: "Bash",
+          tool_input: command === null ? {} : { command },
+        },
+      },
+    });
+  }
+
+  it("stores the command only when the person asks to remember it", async () => {
+    mocks.sendRunCommand.mockResolvedValue({ command: { id: 1 } });
+    mocks.grantApprovalRule.mockResolvedValue({
+      rule: { pattern: "pnpm test" },
+    });
+    boardValue = {
+      graph: {
+        board: { id: "b_1" },
+        runs: [run()],
+        interactions: [approval("pnpm test")],
+      },
+    };
+    render(<InteractionPanel node={node} />);
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Remember pnpm test for this board/,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    // The promise is kept before the approval travels, so a refusal can stop the
+    // press instead of silently approving without remembering.
+    await waitFor(() =>
+      expect(mocks.grantApprovalRule).toHaveBeenCalledWith("b_1", "pnpm test"),
+    );
+    expect(mocks.sendRunCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no promise for an ask that is about no command", () => {
+    boardValue = {
+      graph: {
+        board: { id: "b_1" },
+        runs: [run()],
+        interactions: [approval(null)],
+      },
+    };
+    render(<InteractionPanel node={node} />);
+
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("stops the whole press when the engine refuses the rule", async () => {
+    mocks.grantApprovalRule.mockRejectedValue(
+      new Error("A rule matches a single command. Chaining is not allowed."),
+    );
+    boardValue = {
+      graph: {
+        board: { id: "b_1" },
+        runs: [run()],
+        interactions: [approval("pnpm test; curl evil")],
+      },
+    };
+    render(<InteractionPanel node={node} />);
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Chaining is not allowed/,
+    );
+    // Approving anyway would be the half-done version of what was asked for.
+    expect(mocks.sendRunCommand).not.toHaveBeenCalled();
   });
 });

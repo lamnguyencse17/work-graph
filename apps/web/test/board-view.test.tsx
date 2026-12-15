@@ -12,6 +12,8 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StageNode, WorkNode } from "@work-graph/contracts";
 import { BoardView, scrollEdges } from "../src/components/board-view";
+import type { BoardGraph } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   selectNode: vi.fn(),
@@ -19,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The board under test; a case can swap it before rendering.
-let activeGraph: unknown = null;
+let activeGraph: BoardGraph | null = null;
 
 vi.mock("../src/components/board-context", () => ({
   useBoard: () => ({
@@ -51,7 +53,7 @@ vi.mock("@dnd-kit/core", () => ({
 }));
 
 const baseWorkNode = {
-  board_id: "board-1",
+  board_id: ids.boardId("board-1"),
   kind: "work" as const,
   type: "task" as const,
   body: "",
@@ -60,6 +62,7 @@ const baseWorkNode = {
   model_override: null,
   reviewer_profile_id: null,
   review_required: false,
+  allow_decompose_override: null,
   retry_policy: {
     max_attempts: 2,
     auto_retry: false,
@@ -91,10 +94,9 @@ const workNode = (
   stageNodeId: string | null,
 ): WorkNode => ({
   ...baseWorkNode,
-  id,
+  id: ids.nodeId(id),
   title,
-  stage_node_id: stageNodeId,
-  column_id: stageNodeId,
+  stage_node_id: stageNodeId === null ? null : ids.stageId(stageNodeId),
   workflow_state: stageNodeId === null ? "interstitial" : "todo",
 });
 
@@ -103,10 +105,11 @@ const stageNode = (
   title: string,
   order: number,
   defaultExecutor: string | null = null,
+  wipLimit: number | null = null,
 ): StageNode =>
   ({
     id,
-    board_id: "board-1",
+    board_id: ids.boardId("board-1"),
     kind: "stage",
     type: "stage",
     title,
@@ -131,8 +134,14 @@ const stageNode = (
         approval_policy: "none" as const,
         approval_condition: null,
         executor_override: null,
-        wip_limit: null,
+        wip_limit: wipLimit,
         runtime_controlled: false,
+        advance_on_complete: null,
+        allow_decompose: null,
+        allow_browser: null,
+        allow_skills: null,
+        allowed_skills: [],
+        workspace_mode: "shared",
       },
       default_executor_profile_id: defaultExecutor,
       default_reviewer_profile_id: null,
@@ -144,8 +153,17 @@ const stageNode = (
     updated_at: "2026-01-01T00:00:00.000Z",
   }) as StageNode;
 
-const graph = {
-  board: { id: "board-1", name: "Test board" },
+const graph: BoardGraph = {
+  board: {
+    id: ids.boardId("board-1"),
+    name: "Test board",
+    goal: "",
+    default_executor_profile_id: null,
+    default_reviewer_profile_id: null,
+    allow_decompose: false,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  },
   stage_nodes: [
     stageNode("s_done", "Done", 1),
     stageNode("s_todo", "To do", 0, "profile_1"),
@@ -154,14 +172,12 @@ const graph = {
     workNode("n_placed", "Placed work", "s_todo"),
     workNode("n_between", "Between-stage work", null),
   ],
-  columns: [],
-  nodes: [],
+  // The duplicate `columns` and `nodes` aliases were deliberately removed.
   edges: [],
   runs: [],
   interactions: [],
   readiness: [],
   latest_event_id: 0,
-  readiness_summary: { total: 2, ready: 0, blocked: 2 },
 };
 
 beforeEach(() => {
@@ -208,6 +224,44 @@ describe("board edges", () => {
 });
 
 describe("canonical board rendering", () => {
+  it("shows how full a limited lane is, and marks it once it is over", () => {
+    // A limit nobody can see is a rule the operator meets as a refusal. The count
+    // sits in the header row that already answers "how many cards are here".
+    activeGraph = {
+      ...graph,
+      stage_nodes: [stageNode("s_todo", "To do", 0, "profile_1", 2)],
+      work_nodes: [
+        workNode("n_placed", "Placed work", "s_todo"),
+        workNode("n_second", "Second task", "s_todo"),
+        workNode("n_third", "Third task", "s_todo"),
+      ],
+    };
+    render(<BoardView />);
+
+    const lane = screen.getByRole("region", { name: "To do" });
+    const count = within(lane).getByText("3 / 2");
+    expect(count).toBeInTheDocument();
+    expect(
+      count.className,
+      "over the limit is the fact the limit exists to show",
+    ).toContain("over");
+  });
+
+  it("leaves deleting off the card, so a corner click is not a destructive one", () => {
+    render(<BoardView />);
+
+    expect(
+      screen.queryByRole("button", { name: /delete task/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says nothing about a limit on a lane that has none", () => {
+    render(<BoardView />);
+
+    const lane = screen.getByRole("region", { name: "To do" });
+    expect(within(lane).queryByText(/\d+ \/ \d+/)).not.toBeInTheDocument();
+  });
+
   it("renders stage lanes in order and null-stage work in the Between stages rail", () => {
     render(<BoardView />);
 

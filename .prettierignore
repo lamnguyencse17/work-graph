@@ -13,3 +13,8 @@ pnpm-lock.yaml
 **/src-tauri/gen/
 **/src-tauri/engine-resources/
 **/src-tauri/web-resources/
+# Archived records are kept exactly as written.
+docs/history/**
+# Stryker's sandbox is a full copy of the tree; unused mutants and reports are output.
+.stryker-tmp/
+reports/mutation/

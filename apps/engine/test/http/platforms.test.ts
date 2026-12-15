@@ -83,6 +83,9 @@ function detection(
     // machine's own installs never take part.
     pathVariable: "",
     loginShellLookup: () => null,
+    // A probe is a real spawn. This host runs many suites at once, so the test
+    // gives it a window wide enough that load is not read as "binary absent".
+    commandTimeoutMs: 60_000,
     ...overrides,
   };
 }

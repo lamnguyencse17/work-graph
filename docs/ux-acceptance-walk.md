@@ -1,6 +1,6 @@
 # UX acceptance walk
 
-Recorded by `pnpm walk:ux` at `e4c2834` on 2026-12-11T03:40:36.267Z.
+Recorded by `pnpm walk:ux` at `426a54d` on 2026-12-15T00:39:53.967Z.
 
 Each row below is a criterion from `docs/ux-acceptance.md` and the verdict the cited
 case produced in this run. `pass` means the named case ran and passed; `missing` means
@@ -9,7 +9,7 @@ in the product; `file-level` means the row cites a file rather than a case; `liv
 means the row's case runs only under `pnpm live:dialog`, which starts a real CLI
 turn, so this walk did not execute it.
 
-Verdicts: 71 pass, 2 live.
+Verdicts: 80 pass, 2 live.
 
 | Section | Criterion | Verdict | Evidence |
 | ------- | --------- | ------- | -------- |
@@ -39,7 +39,7 @@ Verdicts: 71 pass, 2 live.
 | Visibility | A question's answer arrives on the board stream, and the row is what is read | pass | announces the answer on the board stream, and the row is what is read, asks, then reads the answer when the stream says it settled, ignores a settled frame for another card |
 | Visibility | A question's answer is stored with the model that gave it, or the reason it failed | pass | accepts the question, answers it, and stores the answer with the row, returns the row, not a blocking request, so a slow model cannot hold the connection, refuses a second question while one is open, shows the answer with the model that gave it, reports a question that could not be answered |
 | Visibility | A follow-up shows in the running lane while it executes, then back where it started | pass | shows the card in Running while the provider is executing, carries a follow-up into Running and puts it back where it started, leaves the card where it is when the lane does not name Running |
-| Visibility | A card names the reviewer that resolves, not the flag | pass | names the reviewer that resolves even when the card's own flag is off, says no reviewer is assigned when none resolves |
+| Visibility | A card names the reviewer that resolves, not the flag | pass | names the reviewer that resolves even when the card's own flag is off, says nothing about a reviewer when none resolves and none is required |
 | Visibility | A request read by a run that never concluded reads as waiting, not delivered | pass | says a request was read by a run that never concluded, and keeps it waiting, hands the request back when the run that read it was cancelled |
 | Visibility | An interrupt is reported as a sent cancellation, never as a command id | pass | presents a sent interrupt as a cancellation, not as a stored command, maps an interrupt to cancellation without recording a command |
 | Visibility | A card takes a request as an appended comment, with author, time, and the run that read it | pass | says which run read a request and which one is still waiting, keeps every request in the order it was written |
@@ -86,6 +86,15 @@ Verdicts: 71 pass, 2 live.
 | Accessibility | A person can take a run's files off the card, whole, to do the work elsewhere | pass | hands over a whole run as one archive, named for the run, answers 404 for a run the board does not know, carries every file, under its own name and its own bytes, keeps a name outside ASCII intact, because the header says it is UTF-8 |
 | Accessibility | A screenshot pasted or dropped into the ask is attached to the question, and an answerer that takes images sees it | pass | attaches a dropped screenshot to the question it is asked with, writes the file down and keeps what it was on the row, refuses a file that is not an image the answerer can be shown, names the file, and says a text-only answerer never saw it, says the image is in front of the answerer when it is, sends the image beside the text, in the one message the CLI reads |
 | Accessibility | A card whose run finished at a lane that asks a person says so, instead of reading as stuck | pass | stops a finished card at a lane that asks a person, says which lane a finished run could not enter without a person, drops that note once the card is no longer in the lane it was written for |
+| Workbench | A person reaches another board, a task, or a run of that task from the keyboard alone | pass | opens on the keyboard shortcut and switches board from the palette, jumps to a task from the palette, and Escape puts the palette away, walks the list with the arrows and runs the highlighted command on Enter |
+| Workbench | A reload returns to the board, the projection, and the task that were open | pass | a reload returns to the same board, projection, and open task, returns to the board and the open task a reload names |
+| Workbench | Back undoes a board or projection switch, and a task opened is not a step to undo | pass | Back returns to the projection that was open before, writes the board and the projection as history entries, and a task without one |
+| Workbench | A key pressed inside a list or a picker is answered there, not by the surface behind it | pass | Escape in the model picker closes the list and leaves Settings open, Escape in the picker inside a task closes the list, not the task, closes only itself on Escape, so the dialog it was opened in stays up |
+| Workbench | A menu or a picker can be walked with the arrows | pass | the arrows walk the model list from the search field, the arrows walk the board menu |
+| Workbench | The board narrows to the tasks a filter names, and puts them back on one click | pass | narrows the board to the tasks a filter names, and puts them back, narrows what the views draw and leaves the engine's answer whole |
+| Workbench | A dependency is selected and deleted on the canvas, and stays deleted after a reload | pass | deletes the selected dependency with Delete, and it stays deleted, deletes the selected dependency from its popover |
+| Workbench | A stage card hides the handles it cannot use and a counter that reads zero | pass | a stage card hides the handles it cannot use and the counters at zero, hides the stage's handles, which anchor its edges but cannot be dragged |
+| Workbench | A board too big for one screen offers a map, and a card says what its run is doing | pass | the minimap arrives once the layer holds more than eight cards, a task whose run is waiting on a person is badged on the canvas, badges a card with its newest run, not its first |
 
 ## Citations that need attention
 

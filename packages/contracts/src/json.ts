@@ -7,6 +7,17 @@ import {
   type ValidationIssue,
 } from "./walk";
 
+/**
+ * Whether a value is a plain JSON object.
+ *
+ * One definition, because five copies drifted apart in what they rejected — an
+ * array counted as a record in one of them, which is how a list payload reached
+ * code that indexed it by key.
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue =
   JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -29,7 +40,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return false;
   }
 
-  const prototype = Object.getPrototypeOf(value);
+  const prototype = Object.getPrototypeOf(value) as object | null;
   return prototype === Object.prototype || prototype === null;
 }
 
@@ -56,7 +67,11 @@ function checkJsonVisit(visit: BoundedVisit): boolean | void {
       return;
     case "object":
       break;
-    default:
+    // `typeof` can be any of these; none of them is a JSON value.
+    case "undefined":
+    case "bigint":
+    case "function":
+    case "symbol":
       report("must be a JSON value");
       return;
   }

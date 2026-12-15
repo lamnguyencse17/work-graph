@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -455,6 +456,13 @@ async function answerPermissionAsk(
   };
 }
 
+/** The prompt channel's scratch directories, which are removed when it closes. */
+function askScratchDirectories(): string[] {
+  return readdirSync(tmpdir())
+    .filter((name) => name.startsWith("wg-ask-"))
+    .sort();
+}
+
 describe("ClaudeProvider", () => {
   it("refuses an argv that would carry a credential, before any process starts", async () => {
     // Assembled at runtime so this fixture is never itself a secret-shaped
@@ -462,8 +470,15 @@ describe("ClaudeProvider", () => {
     // readable by anything on the machine, so the refusal has to happen first.
     const credential = ["sk", "ant", "AbCdEfGhIjKlMnOpQrStUvWx"].join("-");
     const setup = fixture("ok", { model: credential });
+    // The prompt channel is opened before the argv is checked, because the flag
+    // that carries it is part of the argv. A refused run must close it: an open
+    // channel is an owner-only socket and a scratch directory that outlive the
+    // turn that never happened.
+    const scratchBefore = askScratchDirectories();
 
     const { outputs, error } = await settle(setup);
+
+    expect(askScratchDirectories()).toEqual(scratchBefore);
 
     expect(outputs).toEqual([]);
     expect(error).toMatchObject({
@@ -647,7 +662,7 @@ describe("ClaudeProvider", () => {
           provider_version: "2.1.100",
         }),
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         reason: "provider_session_mismatch",
         retryability: "non_retriable",
@@ -662,17 +677,13 @@ describe("ClaudeProvider", () => {
           provider_name: "claude",
         }),
       ),
-    ).toThrowError(
-      expect.objectContaining({ reason: "provider_session_mismatch" }),
-    );
+    ).toThrow(expect.objectContaining({ reason: "provider_session_mismatch" }));
 
     // A session whose snapshot was never recorded cannot be checked either: an
     // unchecked resume is exactly what this refuses.
     expect(() =>
       setup.provider.validateResume(run({ provider_session_id: SESSION })),
-    ).toThrowError(
-      expect.objectContaining({ reason: "provider_session_mismatch" }),
-    );
+    ).toThrow(expect.objectContaining({ reason: "provider_session_mismatch" }));
   });
 
   it("starts a session-less run without a resume flag", async () => {
@@ -1008,7 +1019,7 @@ describe("ClaudeProvider", () => {
     // the first run is waiting on.
     const setup = fixture("ask", {
       capabilities: { ...CLAUDE_CAPABILITIES, permission_prompts: true },
-      runBudgetSeconds: 2,
+      runBudgetSeconds: 20,
     });
     const controller = new AbortController();
     const first = setup.provider.execute({

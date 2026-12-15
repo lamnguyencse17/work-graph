@@ -1,10 +1,5 @@
-import {
-  closeSync,
-  openSync,
-  readFileSync,
-  unlinkSync,
-  writeSync,
-} from "node:fs";
+import { linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
 export interface OwnerLock {
   /** Whether this process holds the claim. False means another live engine owns it. */
@@ -29,24 +24,42 @@ interface Claim {
  */
 export function acquireOwnerLock(path: string, owner: string): OwnerLock {
   const write = (): boolean => {
-    let descriptor: number;
+    // A claim must be readable in full the moment it exists. `open(…, "wx")` and
+    // then writing leaves a window in which another engine reads an empty file,
+    // calls it stale, and takes a database that is already owned. `link(2)` is
+    // the atomic create-if-absent the claim needs: the name appears already
+    // holding a complete owner, or not at all.
+    const scratch = `${path}.${process.pid}.${randomUUID()}.tmp`;
     try {
-      descriptor = openSync(path, "wx");
+      writeFileSync(scratch, JSON.stringify({ owner, pid: process.pid }), {
+        mode: 0o600,
+      });
+      linkSync(scratch, path);
+      return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
       throw error;
-    }
-    try {
-      writeSync(descriptor, JSON.stringify({ owner, pid: process.pid }));
     } finally {
-      closeSync(descriptor);
+      try {
+        unlinkSync(scratch);
+      } catch {
+        // Already gone: the write failed before the file existed.
+      }
     }
-    return true;
   };
 
   const release = (): void => {
     const holder = readClaim(path);
-    if (holder === null || holder.pid !== process.pid) return;
+    // Both halves are load-bearing. A restarted engine can be handed the pid the
+    // previous one had, so a matching pid alone does not make this claim ours;
+    // unlinking another owner's claim would admit a second writer.
+    if (
+      holder === null ||
+      holder.pid !== process.pid ||
+      holder.owner !== owner
+    ) {
+      return;
+    }
     try {
       unlinkSync(path);
     } catch {

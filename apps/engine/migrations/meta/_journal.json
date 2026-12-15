@@ -162,6 +162,34 @@
       "when": 1796201303000,
       "tag": "0022_node_questions_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796201304000,
+      "tag": "0023_approval_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796201305000,
+      "tag": "0024_drop_policy_versions_column_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796201405000,
+      "tag": "0025_openai_platform",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797261442986,
+      "tag": "0026_runtime_invariants",
+      "breakpoints": true
     }
   ]
 }

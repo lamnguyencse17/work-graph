@@ -8,6 +8,7 @@ import { closeDatabase, openDatabase } from "../src/db/client";
 import { RunQueueRepository } from "../src/runtime/queue";
 import { seedStage } from "./support/stage-fixture";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const LEASE_EXPIRES_AT = "2026-11-29T00:01:00.000Z";
@@ -82,7 +83,7 @@ function insertNode(id: string): void {
 
 function runInput(nodeId = NODE_ID): CreateRunInput {
   return {
-    node_id: nodeId,
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,
@@ -111,6 +112,23 @@ function runInput(nodeId = NODE_ID): CreateRunInput {
 
 function createQueuedRun(nodeId = NODE_ID): Run {
   return repository.createRun(runInput(nodeId));
+}
+
+/** The card owns priority; a run inherits it, so the queue reads the node's. */
+function setPriority(nodeId: string, priority: number): void {
+  handle.sqlite
+    .prepare("update nodes set priority = ? where id = ?")
+    .run(priority, nodeId);
+}
+
+function createQueuedRunOn(
+  nodeId: string,
+  platform: "hermes" | "claude",
+  priority: number,
+): Run {
+  insertNode(nodeId);
+  setPriority(nodeId, priority);
+  return repository.createRun({ ...runInput(nodeId), platform });
 }
 
 function storedRun(id: number): StoredRun {
@@ -189,6 +207,37 @@ describe("RunQueueRepository", () => {
       third.id,
     ]);
     expect(queue.listQueued(1).map((run) => run.id)).toEqual([first.id]);
+  });
+
+  it("claims the most urgent card first, whatever its run's age", () => {
+    const older = createQueuedRunOn("n_older", "hermes", 5);
+    const urgent = createQueuedRunOn("n_urgent", "hermes", 0);
+
+    expect(queue.listQueued(10).map((run) => run.id)).toEqual([
+      urgent.id,
+      older.id,
+    ]);
+  });
+
+  it("leaves a saturated provider's runs out so another provider can fill the slot", () => {
+    const first = createQueuedRunOn("n_a1", "hermes", 0);
+    const second = createQueuedRunOn("n_a2", "hermes", 0);
+    const other = createQueuedRunOn("n_b1", "claude", 9);
+
+    // Provider A is at its own ceiling: its queue must not consume the batch the
+    // engine is selecting, or provider B's run waits behind work that cannot start.
+    expect(
+      queue
+        .listQueued(1, { excludePlatforms: ["hermes"] })
+        .map((run) => run.id),
+    ).toEqual([other.id]);
+    // With nothing saturated the order is priority-first, so the lower-priority
+    // run of B is still selectable on its own merits.
+    expect(queue.listQueued(10).map((run) => run.id)).toEqual([
+      first.id,
+      second.id,
+      other.id,
+    ]);
   });
 
   it("atomically moves a queued run to starting and records its claim lease", () => {

@@ -14,6 +14,26 @@ import {
 import { useBoard } from "./board-context";
 
 /**
+ * The command an approval ask is about, when it is about one. A rule says "this
+ * command and nothing wider", so an ask with no command has nothing to remember
+ * and gets no offer to remember it.
+ */
+function askCommand(interaction: Interaction): string | null {
+  const context = interaction.request.context;
+  const input =
+    typeof context === "object" && context !== null
+      ? (context as Record<string, unknown>).tool_input
+      : undefined;
+  const value =
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? (input as Record<string, unknown>).command
+      : undefined;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/**
  * The dialog a run is waiting on, answerable from the node it belongs to.
  *
  * A dialog whose run already ended still answers here: the engine continues the
@@ -28,6 +48,14 @@ export function InteractionPanel({ node }: { node: WorkNode }) {
     { kind: "idle" } | { kind: "sent" } | { kind: "error"; message: string }
   >({ kind: "idle" });
   const [sending, setSending] = useState(false);
+  /**
+   * Remembering is a separate, unchecked choice. A standing permission is not
+   * something a person gives by pressing Approve quickly, and it is refused on
+   * the same rules a rule typed in Board Settings is: the engine refuses a
+   * wildcard, a chained command, or a destructive one, in words a person can act
+   * on.
+   */
+  const [remember, setRemember] = useState(false);
 
   const graph = board.graph;
   if (graph === null) return null;
@@ -50,12 +78,20 @@ export function InteractionPanel({ node }: { node: WorkNode }) {
   // refusal is not a special kind of answer, and its note is optional.
   const canDecide = reason === null && !sending;
   const details = dialogDetails(interaction);
+  const command =
+    interaction.type === "approval" ? askCommand(interaction) : null;
 
   const submit = async (approved?: boolean): Promise<void> => {
     if (approved === undefined ? !canSubmit : !canDecide) return;
     setSending(true);
     setStatus({ kind: "idle" });
     try {
+      // The promise is kept before the approval is sent, and a refusal stops the
+      // whole press: half-doing "and remember" would leave the person believing a
+      // permission exists that does not.
+      if (approved === true && remember && command !== null) {
+        await api.grantApprovalRule(graph.board.id, command);
+      }
       await api.sendRunCommand(run.id, {
         kind: "answer",
         idempotency_key: answerIdempotencyKey(interaction),
@@ -72,10 +108,15 @@ export function InteractionPanel({ node }: { node: WorkNode }) {
     } catch (error) {
       setStatus({
         kind: "error",
+        // The engine's own sentence is what a person can act on — "A rule matches
+        // a single command" says what to do next, where a generic failure does
+        // not. Anything thrown without one still gets the plain sentence.
         message:
           error instanceof ApiError
             ? error.message
-            : "The answer could not be sent.",
+            : error instanceof Error && error.message !== ""
+              ? error.message
+              : "The answer could not be sent.",
       });
     } finally {
       setSending(false);
@@ -168,6 +209,26 @@ export function InteractionPanel({ node }: { node: WorkNode }) {
         <p className="interaction-error" role="alert">
           {status.message}
         </p>
+      ) : null}
+
+      {interaction.type === "approval" && command !== null ? (
+        <>
+          <label className="checkbox interaction-remember">
+            <input
+              type="checkbox"
+              checked={remember}
+              disabled={reason !== null}
+              onChange={(event) => setRemember(event.currentTarget.checked)}
+            />
+            Remember <code>{command}</code> for this board
+          </label>
+          <p className="field-hint interaction-remember-hint">
+            Approving then also stores this command as a standing approval, so
+            later runs on this board are not stopped by it. Wildcards, chained
+            commands, and anything destructive are refused, and Board Settings
+            lists what you have granted.
+          </p>
+        </>
       ) : null}
 
       {interaction.type === "approval" ? (

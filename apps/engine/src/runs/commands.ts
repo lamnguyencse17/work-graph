@@ -1,4 +1,6 @@
 import {
+  nodeIdSchema,
+  stageNodeIdSchema,
   RUN_STATUS_CLASS,
   type Column,
   type Event,
@@ -17,6 +19,7 @@ import {
 } from "@work-graph/workflow";
 import type { DatabaseHandle } from "../db/client";
 import type { GraphRepository } from "../graph/repository";
+import { systemClock, type Clock } from "../runtime/clock";
 import type { CreateRunInput, RunRepository } from "./repository";
 
 /** The column whose work nobody dispatches by hand. */
@@ -63,6 +66,8 @@ interface RunCommandDependencies {
   readonly database: DatabaseHandle;
   readonly runs: RunRepository;
   readonly graph: GraphRepository;
+  /** The clock a transition this service records is stamped with. */
+  readonly clock?: Clock;
 }
 
 export interface RetryOverrides {
@@ -197,11 +202,13 @@ export class RunCommandService {
   private readonly database: DatabaseHandle;
   private readonly runs: RunRepository;
   private readonly graph: GraphRepository;
+  private readonly clock: Clock;
 
   constructor(dependencies: RunCommandDependencies) {
     this.database = dependencies.database;
     this.runs = dependencies.runs;
     this.graph = dependencies.graph;
+    this.clock = dependencies.clock ?? systemClock;
   }
 
   /**
@@ -318,7 +325,7 @@ export class RunCommandService {
           },
         );
       }
-      const column = this.graph.getColumn(node.stage_node_id);
+      const column = this.graph.getStageColumn(node.stage_node_id);
       const board = this.graph.getBoard(node.board_id);
       if (column === null || board === null) {
         const issues = [
@@ -391,7 +398,7 @@ export class RunCommandService {
           : null;
 
       const run = this.runs.createRun({
-        node_id: nodeId,
+        node_id: nodeIdSchema.parse(nodeId),
         platform: executor.platform,
         model: executor.model,
         executor_profile_id: executor.profile_id,
@@ -437,7 +444,7 @@ export class RunCommandService {
     if (run.origin_state === null) return null;
     if (!column.policy.allowed_to.includes(READY_STATE)) return null;
     const target = this.graph
-      .listColumns(node.board_id)
+      .listStageColumns(node.board_id)
       .find((candidate) => candidate.workflow_state === READY_STATE);
     if (target === undefined || target.id === column.id) return null;
 
@@ -463,8 +470,8 @@ export class RunCommandService {
     });
     this.graph.updateWorkNode(node.id, {
       workflow_state: target.workflow_state,
-      stage_node_id: target.id,
-      updated_at: new Date().toISOString(),
+      stage_node_id: stageNodeIdSchema.parse(target.id),
+      updated_at: this.clock(),
     });
     return this.appendEvent(run, node, "node.transition_accepted", {});
   }

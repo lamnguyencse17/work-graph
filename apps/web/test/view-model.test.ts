@@ -5,10 +5,11 @@ import {
   groupWorkNodesByStage,
   summarizeColumn,
 } from "../src/lib/view-model";
+import * as ids from "./support/ids";
 
 const column = (id: string, position: number, state: string): Column => ({
   id,
-  board_id: "b_1",
+  board_id: ids.boardId("b_1"),
   name: state,
   description: "",
   guide_markdown: "",
@@ -30,6 +31,11 @@ const column = (id: string, position: number, state: string): Column => ({
     wip_limit: null,
     runtime_controlled: false,
     allow_decompose: false,
+    advance_on_complete: null,
+    allow_browser: null,
+    allow_skills: null,
+    allowed_skills: [],
+    workspace_mode: "shared",
   },
   default_executor_profile_id: null,
   default_reviewer_profile_id: null,
@@ -46,14 +52,13 @@ const column = (id: string, position: number, state: string): Column => ({
 });
 
 const node = (id: string, state: string): WorkNode => ({
-  id,
-  board_id: "b_1",
+  id: ids.nodeId(id),
+  board_id: ids.boardId("b_1"),
   kind: "work",
-  type: "task",
   title: id,
   body: "",
   workflow_state: state,
-  stage_node_id: `c_${state}`,
+  stage_node_id: ids.stageId(`c_${state}`),
   order: 0,
   executor_platform: null,
   executor_profile_id: null,
@@ -78,7 +83,7 @@ const node = (id: string, state: string): WorkNode => ({
 
 const workNode = (id: string, stageNodeId: string | null): WorkNode => ({
   ...node(id, stageNodeId ?? "interstitial"),
-  stage_node_id: stageNodeId,
+  stage_node_id: stageNodeId === null ? null : ids.stageId(stageNodeId),
 });
 
 const stageNode = (id: string, position: number): StageNode => {
@@ -87,7 +92,6 @@ const stageNode = (id: string, position: number): StageNode => {
     id,
     board_id: "b_1",
     kind: "stage",
-    type: "stage",
     title: id,
     body: projected.description,
     workflow_state: projected.workflow_state,

@@ -15,6 +15,8 @@ import {
   effortArguments,
   effortLevelsFor,
 } from "../../src/providers/effort-levels";
+import { CLAUDE_DESCRIPTOR } from "../../src/providers/claude/descriptor";
+import { HERMES_DESCRIPTOR } from "../../src/providers/hermes/descriptor";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
 import {
   HERMES_TIER2_CAPABILITIES,
@@ -91,28 +93,34 @@ function run(): Run {
 
 describe("effortArguments", () => {
   it("maps each platform to its documented flag", () => {
-    expect(effortArguments("hermes", "high")).toEqual(["--reasoning", "high"]);
-    expect(effortArguments("claude", "max")).toEqual(["--effort", "max"]);
+    expect(effortArguments(HERMES_DESCRIPTOR, "high")).toEqual([
+      "--reasoning",
+      "high",
+    ]);
+    expect(effortArguments(CLAUDE_DESCRIPTOR, "max")).toEqual([
+      "--effort",
+      "max",
+    ]);
   });
 
   it("adds nothing for a null level, leaving the CLI its own default", () => {
-    expect(effortArguments("hermes", null)).toEqual([]);
-    expect(effortArguments("claude", null)).toEqual([]);
+    expect(effortArguments(HERMES_DESCRIPTOR, null)).toEqual([]);
+    expect(effortArguments(CLAUDE_DESCRIPTOR, null)).toEqual([]);
   });
 
-  it("reads levels from the one table the probe also serves", () => {
-    expect(effortLevelsFor("hermes")).toContain("ultra");
-    expect(effortLevelsFor("claude")).not.toContain("ultra");
+  it("reads levels from the descriptor the probe also serves", () => {
+    expect(effortLevelsFor(HERMES_DESCRIPTOR)).toContain("ultra");
+    expect(effortLevelsFor(CLAUDE_DESCRIPTOR)).not.toContain("ultra");
   });
 
   it("refuses a level the platform does not advertise, naming flag and level", () => {
-    for (const [platform, effort, flag] of [
-      ["claude", "ultra", "--effort"],
-      ["hermes", "extreme", "--reasoning"],
+    for (const [descriptor, effort, flag] of [
+      [CLAUDE_DESCRIPTOR, "ultra", "--effort"],
+      [HERMES_DESCRIPTOR, "extreme", "--reasoning"],
     ] as const) {
       let thrown: unknown = null;
       try {
-        effortArguments(platform, effort);
+        effortArguments(descriptor, effort);
       } catch (error) {
         thrown = error;
       }
@@ -122,7 +130,7 @@ describe("effortArguments", () => {
       );
       expect((thrown as ProviderRunError).retryability).toBe("non_retriable");
       expect((thrown as ProviderRunError).detail).toEqual({
-        platform,
+        platform: descriptor.platform,
         effort,
         flag,
       });
@@ -258,12 +266,12 @@ describe("HermesProvider effort", () => {
 
     await expect(
       (async () => {
-        for await (const output of provider.execute({
+        for await (const _pending of provider.execute({
           run: run(),
           workspacePath: workspace,
           signal: new AbortController().signal,
         })) {
-          void output;
+          // The stream is drained to reach the rejection, not read.
         }
       })(),
     ).rejects.toMatchObject({

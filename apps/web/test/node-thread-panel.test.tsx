@@ -11,6 +11,7 @@ import {
 import type { Comment, Run, WorkNode } from "@work-graph/contracts";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   nodeComments: vi.fn(),
@@ -88,7 +89,9 @@ beforeEach(() => {
   };
   mocks.nodeComments.mockResolvedValue({ comments: [] });
   mocks.postComment.mockResolvedValue({ comment: comment() });
-  boardMocks.startRun.mockResolvedValue(run({ id: 14, status: "queued" }));
+  boardMocks.startRun.mockResolvedValue(
+    run({ id: ids.runId(14), status: "queued" }),
+  );
 });
 
 afterEach(() => {
@@ -182,7 +185,7 @@ describe("a card's thread", () => {
 
   it("saves the request when a run is already in the way", async () => {
     boardValue = {
-      graph: { runs: [run({ id: 12, status: "running" })] },
+      graph: { runs: [run({ id: ids.runId(12), status: "running" })] },
       startRun: boardMocks.startRun,
       subscribe: () => () => undefined,
     };

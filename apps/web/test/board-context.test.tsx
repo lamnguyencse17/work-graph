@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkNode } from "@work-graph/contracts";
 import type { BoardGraph, BoardSummary } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 vi.mock("../src/lib/api", () => ({
   ApiError: class ApiError extends Error {},
@@ -26,13 +27,20 @@ vi.mock("../src/lib/api", () => ({
 }));
 
 import { api } from "../src/lib/api";
-import { BoardProvider, useBoard } from "../src/components/board-context";
+import {
+  applyBoardFilters,
+  BoardProvider,
+  readUrlState,
+  useBoard,
+} from "../src/components/board-context";
 
 const board = (id: string): BoardSummary => ({
-  id,
+  id: ids.boardId(id),
   name: id,
   goal: "",
   default_executor_profile_id: null,
+  default_reviewer_profile_id: null,
+  allow_decompose: false,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
 });
@@ -42,16 +50,15 @@ const graph = (
   overrides: Partial<BoardGraph> = {},
 ): BoardGraph => ({
   board: board(id),
-  columns: [],
+  // `columns` and `nodes` were the duplicate aliases and the surface was
+  // deliberately removed: the graph carries `stage_nodes` and `work_nodes` only.
   stage_nodes: [],
   work_nodes: [],
-  nodes: [],
   edges: [],
   runs: [],
   interactions: [],
   readiness: [],
   latest_event_id: 0,
-  readiness_summary: { total: 0, ready: 0, blocked: 0 },
   ...overrides,
 });
 
@@ -66,6 +73,22 @@ function Probe() {
       <output data-testid="graph-name">
         {state.graph?.board.name ?? "none"}
       </output>
+      <output data-testid="view">{state.view}</output>
+      <output data-testid="visible">
+        {state.graph?.work_nodes.length ?? 0}
+      </output>
+      <output data-testid="all">
+        {state.allGraph?.work_nodes.length ?? 0}
+      </output>
+      <button onClick={() => state.setView("graph")}>Show graph</button>
+      <button
+        onClick={() =>
+          state.setFilters({ text: "matches", status: "all", executor: null })
+        }
+      >
+        Filter
+      </button>
+      <button onClick={state.clearFilters}>Clear filter</button>
       <button onClick={() => void state.selectBoard("b_a")}>A</button>
       <button onClick={() => void state.selectBoard("b_b")}>B</button>
       <button onClick={() => state.selectNode("n_between")}>
@@ -76,7 +99,7 @@ function Probe() {
         onClick={() =>
           void state
             .insertNodeOnEdge("e_1", {
-                    title: "Second",
+              title: "Second",
               body: "Bridge",
             })
             .catch(() => undefined)
@@ -97,7 +120,7 @@ function Probe() {
         onClick={() =>
           void state
             .updateStage("s_1", {
-              name: "Saved stage",
+              title: "Saved stage",
               description: "",
               guide_markdown: "Guide",
               order: 0,
@@ -164,7 +187,7 @@ describe("BoardProvider request ownership", () => {
       id: "n_a",
       title: "First",
       workflow_state: "todo",
-    } as BoardGraph["nodes"][number];
+    } as BoardGraph["work_nodes"][number];
     const edge = {
       id: "e_1",
       board_id: "b_a",
@@ -178,7 +201,7 @@ describe("BoardProvider request ownership", () => {
     } as BoardGraph["edges"][number];
     vi.mocked(api.listBoards).mockResolvedValue({ boards: [board("b_a")] });
     vi.mocked(api.getGraph).mockResolvedValue(
-      graph("b_a", { nodes: [source], edges: [edge] }),
+      graph("b_a", { work_nodes: [source], edges: [edge] }),
     );
     vi.mocked(api.createNode).mockResolvedValue({ id: "n_b" } as never);
 
@@ -216,9 +239,14 @@ describe("BoardProvider request ownership", () => {
       type: "blocks",
       required: true,
     });
-    expect(
-      vi.mocked(api.deleteEdge).mock.invocationCallOrder[0],
-    ).toBeGreaterThan(vi.mocked(api.createEdge).mock.invocationCallOrder[1]);
+    const [deleteOrder] = vi.mocked(api.deleteEdge).mock.invocationCallOrder;
+    const [, createOrder] = vi.mocked(api.createEdge).mock.invocationCallOrder;
+    if (deleteOrder === undefined || createOrder === undefined) {
+      throw new Error(
+        "both edge calls must have run before their order is compared",
+      );
+    }
+    expect(deleteOrder).toBeGreaterThan(createOrder);
     expect(api.getGraph).toHaveBeenLastCalledWith("b_a");
   });
 
@@ -385,5 +413,215 @@ describe("BoardProvider request ownership", () => {
     expect(screen.getByTestId("board").textContent).toBe("b_b");
     expect(screen.getByTestId("error").textContent).toBe("");
     expect(screen.getByTestId("loading").textContent).toBe("false");
+  });
+});
+
+describe("the address bar as the workspace", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("reads the board, the projection, the open task and the tab out of a link", () => {
+    expect(
+      readUrlState(
+        "http://127.0.0.1:4318/?board=b_1&view=graph&node=n_1&tab=executors",
+      ),
+    ).toEqual({ board: "b_1", view: "graph", node: "n_1", tab: "executors" });
+  });
+
+  it("ignores a projection or a tab it does not know", () => {
+    expect(
+      readUrlState("http://127.0.0.1:4318/?view=canvas&tab=secrets&board="),
+    ).toEqual({ board: null, view: "board", node: null, tab: null });
+  });
+
+  it("returns to the board and the open task a reload names", async () => {
+    window.history.replaceState(null, "", "/?board=b_b&view=graph&node=n_x");
+    vi.mocked(api.listBoards).mockResolvedValue({
+      boards: [board("b_a"), board("b_b")],
+    });
+    vi.mocked(api.getGraph).mockImplementation(async (id) =>
+      id === "b_b"
+        ? graph(id, { work_nodes: [{ id: "n_x" } as WorkNode] })
+        : graph(id),
+    );
+
+    render(
+      <BoardProvider>
+        <Probe />
+      </BoardProvider>,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByTestId("board").textContent).toBe("b_b");
+    expect(screen.getByTestId("view").textContent).toBe("graph");
+    expect(screen.getByTestId("selected").textContent).toBe("n_x");
+    // The link is not rewritten by the act of honouring it.
+    expect(window.location.search).toContain("node=n_x");
+  });
+
+  it("writes the board and the projection as history entries, and a task without one", async () => {
+    vi.mocked(api.listBoards).mockResolvedValue({
+      boards: [board("b_a"), board("b_b")],
+    });
+    vi.mocked(api.getGraph).mockImplementation(async (id) =>
+      id === "b_a"
+        ? graph(id, { work_nodes: [{ id: "n_1" } as WorkNode] })
+        : graph(id),
+    );
+    render(
+      <BoardProvider>
+        <Probe />
+      </BoardProvider>,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    // The first board is a replacement: arriving somewhere is not a move to undo.
+    expect(window.location.search).toBe("?board=b_a");
+    const arrived = window.history.length;
+
+    fireEvent.click(screen.getByText("Show graph"));
+    expect(window.location.search).toBe("?board=b_a&view=graph");
+    expect(window.history.length).toBe(arrived + 1);
+
+    fireEvent.click(screen.getByText("Select interstitial"));
+    expect(window.location.search).toBe("?board=b_a&view=graph&node=n_between");
+    // Opening a task is not a navigation: Back still returns to the board.
+    expect(window.history.length).toBe(arrived + 1);
+  });
+
+  it("moves the projection and the open task when the history does", async () => {
+    vi.mocked(api.listBoards).mockResolvedValue({
+      boards: [board("b_a"), board("b_b")],
+    });
+    vi.mocked(api.getGraph).mockImplementation(async (id) =>
+      id === "b_a"
+        ? graph(id, { work_nodes: [{ id: "n_1" } as WorkNode] })
+        : graph(id),
+    );
+    render(
+      <BoardProvider>
+        <Probe />
+      </BoardProvider>,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+    fireEvent.click(screen.getByText("Show graph"));
+    fireEvent.click(screen.getByText("Select interstitial"));
+
+    window.history.replaceState(null, "", "/?board=b_a");
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId("view").textContent).toBe("board");
+    expect(screen.getByTestId("selected").textContent).toBe("none");
+    expect(screen.getByTestId("board").textContent).toBe("b_a");
+  });
+});
+
+describe("the board filter", () => {
+  const task = (
+    id: string,
+    title: string,
+    overrides: Record<string, unknown> = {},
+  ) =>
+    ({
+      id,
+      title,
+      body: "",
+      executor_profile_id: null,
+      executor_platform: null,
+      ...overrides,
+    }) as unknown as WorkNode;
+
+  it("narrows the tasks by words in the title or the body", () => {
+    const filtered = applyBoardFilters(
+      graph("b_a", {
+        work_nodes: [
+          task("n_1", "Ship the palette", { body: "keyboard first" }),
+          task("n_2", "Read the logs"),
+        ],
+      }),
+      { text: "keyboard", status: "all", executor: null },
+    );
+
+    expect(filtered?.work_nodes.map((node) => node.id)).toEqual(["n_1"]);
+    // The stages are not the filter's business: a narrowed lane is still a lane.
+    expect(filtered?.stage_nodes).toEqual([]);
+  });
+
+  it("narrows by the state of each task's latest run", () => {
+    const filtered = applyBoardFilters(
+      graph("b_a", {
+        work_nodes: [task("n_1", "One"), task("n_2", "Two")],
+        runs: [
+          { id: 1, node_id: "n_1", status: "failed" },
+          { id: 2, node_id: "n_1", status: "running" },
+          { id: 3, node_id: "n_2", status: "failed" },
+        ] as never,
+      }),
+      { text: "", status: "failed", executor: null },
+    );
+
+    // n_1 is running now, however many times it failed before.
+    expect(filtered?.work_nodes.map((node) => node.id)).toEqual(["n_2"]);
+  });
+
+  it("narrows by the executor a task names, or by it naming none", () => {
+    const tasks = [
+      task("n_1", "Profile", { executor_profile_id: "p_1" }),
+      task("n_2", "Platform", { executor_platform: "claude" }),
+      task("n_3", "Inherited"),
+    ];
+    const byProfile = applyBoardFilters(graph("b_a", { work_nodes: tasks }), {
+      text: "",
+      status: "all",
+      executor: "p_1",
+    });
+    const unassigned = applyBoardFilters(graph("b_a", { work_nodes: tasks }), {
+      text: "",
+      status: "all",
+      executor: "unassigned",
+    });
+
+    expect(byProfile?.work_nodes.map((node) => node.id)).toEqual(["n_1"]);
+    expect(unassigned?.work_nodes.map((node) => node.id)).toEqual(["n_3"]);
+  });
+
+  it("hands back the engine's own graph when no filter is set", () => {
+    const original = graph("b_a", { work_nodes: [task("n_1", "One")] });
+
+    expect(
+      applyBoardFilters(original, { text: "", status: "all", executor: null }),
+    ).toBe(original);
+  });
+
+  it("narrows what the views draw and leaves the engine's answer whole", async () => {
+    vi.mocked(api.listBoards).mockResolvedValue({ boards: [board("b_a")] });
+    vi.mocked(api.getGraph).mockResolvedValue(
+      graph("b_a", {
+        work_nodes: [task("n_1", "It matches"), task("n_2", "It does not")],
+      }),
+    );
+    render(
+      <BoardProvider>
+        <Probe />
+      </BoardProvider>,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+    expect(screen.getByTestId("visible").textContent).toBe("2");
+
+    fireEvent.click(screen.getByText("Filter"));
+
+    expect(screen.getByTestId("visible").textContent).toBe("1");
+    expect(screen.getByTestId("all").textContent).toBe("2");
+
+    fireEvent.click(screen.getByText("Clear filter"));
+    expect(screen.getByTestId("visible").textContent).toBe("2");
   });
 });

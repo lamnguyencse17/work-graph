@@ -1,5 +1,9 @@
 import {
+  boardIdSchema,
   edgeSchema,
+  nodeIdSchema,
+  runIdSchema,
+  stageNodeIdSchema,
   providerProfileSchema,
   stageNodeSchema,
   timestampSchema,
@@ -84,7 +88,7 @@ function canonicalTimestamp(value: string, field: string): string {
 function normalizeBoardRecord(record: BoardRecord): BoardRecord {
   return {
     ...record,
-    id: requireText(record.id, "id"),
+    id: boardIdSchema.parse(requireText(record.id, "id")),
     name: requireText(record.name, "name"),
     goal: requireText(record.goal, "goal"),
     default_executor_profile_id:
@@ -249,7 +253,7 @@ export class GraphRepository {
             ? existing.default_reviewer_profile_id
             : patch.default_reviewer_profile_id,
         allow_decompose: patch.allow_decompose ?? existing.allow_decompose,
-        id,
+        id: boardIdSchema.parse(id),
         created_at: existing.created_at,
         updated_at: patch.updated_at,
       });
@@ -484,14 +488,22 @@ export class GraphRepository {
     });
   }
 
-  getColumn(id: string): Column | null {
+  /**
+   * The workflow package's view of one stage.
+   *
+   * `Column` is still the shape `@work-graph/workflow` evaluates policy over, and
+   * a stage node is the only row behind it: there is no column table and no
+   * second model. This projects the stage, it does not store one.
+   */
+  getStageColumn(id: string): Column | null {
     const row = this.requireNodeRow(id);
     return row === null || row.kind !== "stage"
       ? null
       : mapStageNodeAsColumn(row);
   }
 
-  listColumns(boardId?: string): Column[] {
+  /** Every stage on the board, projected for the workflow package. */
+  listStageColumns(boardId?: string): Column[] {
     const rows =
       boardId === undefined
         ? this.handle.orm
@@ -565,7 +577,7 @@ export class GraphRepository {
           ? {
               ...existing,
               ...patch,
-              id,
+              id: nodeIdSchema.parse(id),
               created_at: existing.created_at,
             }
           : { ...nodeOrId, created_at: existing.created_at };
@@ -584,7 +596,10 @@ export class GraphRepository {
   }
 
   moveNode(id: string, stageNodeId: string | null): WorkNode {
-    return this.updateWorkNode(id, { stage_node_id: stageNodeId });
+    return this.updateWorkNode(id, {
+      stage_node_id:
+        stageNodeId === null ? null : stageNodeIdSchema.parse(stageNodeId),
+    });
   }
 
   getNode(id: string): WorkNode | null {
@@ -754,7 +769,9 @@ export class GraphRepository {
     return this.handle.transaction(() => {
       const boardNodes = this.listPlacedNodes(boardId);
       const boardWorkNodes = this.listWorkNodes(boardId);
-      const boardNodeIds = new Set(boardWorkNodes.map((node) => node.id));
+      const boardNodeIds = new Set<string>(
+        boardWorkNodes.map((node) => node.id),
+      );
       const boardRuns =
         boardNodeIds.size === 0
           ? []
@@ -789,8 +806,8 @@ export class GraphRepository {
 
         graphArtifacts.push({
           id: mapped.id,
-          node_id: mapped.node_id,
-          run_id: mapped.run_id,
+          node_id: nodeIdSchema.parse(mapped.node_id),
+          run_id: runIdSchema.parse(mapped.run_id),
           available: mapped.status === "available",
         });
       }
@@ -805,7 +822,10 @@ export class GraphRepository {
           const mapped = mapWorkspace(row);
           return {
             id: mapped.id,
-            node_id: mapped.node_id,
+            node_id:
+              mapped.node_id === null
+                ? null
+                : nodeIdSchema.parse(mapped.node_id),
             available: mapped.status === "active",
           };
         });
@@ -831,7 +851,7 @@ export class GraphRepository {
         nodes: boardNodes,
         work_nodes: boardWorkNodes,
         edges: this.listEdges(boardId),
-        columns: this.listColumns(boardId),
+        columns: this.listStageColumns(boardId),
         runs: mappedRuns,
         interactions: boardInteractions,
         artifacts: graphArtifacts,

@@ -6,6 +6,8 @@
 //! - spawn the engine as a child process;
 //! - wait for `GET /health` with a bounded retry budget;
 //! - keep observing the child so an engine that dies on its own is visible;
+//! - probe `/health` every 15 seconds, so an engine that is alive but wedged is
+//!   visible too, and ask the person to restart it;
 //! - kill the child on window close, without masking a child that already exited.
 //!
 //! The token is never logged, never written to disk, and never appears in the
@@ -35,8 +37,24 @@ const DEFAULT_POLL_MS: u64 = 250;
 const TAIL_LINES: usize = 40;
 const HEALTH_PATH: &str = "/health";
 
+/// How often a running engine is asked whether it is still working.
+const WATCHDOG_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Consecutive unhealthy answers before the engine is called wedged.
+///
+/// One is not enough — a health endpoint can be slow under load, and a shell that
+/// cried wolf on a single miss would be ignored by the person reading it. Two is
+/// thirty seconds of the engine failing its own probe.
+const WATCHDOG_STRIKES: u32 = 2;
+
 /// Event name the shell emits as engine state changes.
 pub const ENGINE_STATUS_EVENT: &str = "engine-status";
+
+/// Event name the shell emits when an engine has to be restarted.
+///
+/// Separate from `engine-status` because it is a request to the person, not a
+/// status: the payload carries the sentence to show in the app.
+pub const ENGINE_RESTART_REQUIRED_EVENT: &str = "engine-restart-required";
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -125,14 +143,6 @@ impl fmt::Debug for EngineConfig {
 }
 
 impl EngineConfig {
-    /// Process settings, read from the environment.
-    ///
-    /// - `LOCAL_TOKEN` / `WORK_GRAPH_LOCAL_TOKEN` (required)
-    /// - `WORK_GRAPH_ENGINE_CMD` (default `node`)
-    /// - `WORK_GRAPH_ENGINE_ARGS` (default: none — the bundled engine is used)
-    /// - `WORK_GRAPH_ROOT` (working directory for the child, optional)
-    /// - `WORK_GRAPH_ENGINE_HOST` (default `127.0.0.1`)
-    /// - `WORK_GRAPH_ENGINE_PORT` (default `4317`)
     /// Points the default command at the engine shipped inside the app bundle.
     ///
     /// The old default was a bare `node` with no entry point, run from whatever
@@ -151,6 +161,14 @@ impl EngineConfig {
         self.workdir = Some(root.to_path_buf());
     }
 
+    /// Process settings, read from the environment.
+    ///
+    /// - `LOCAL_TOKEN` / `WORK_GRAPH_LOCAL_TOKEN` (required)
+    /// - `WORK_GRAPH_ENGINE_CMD` (default `node`)
+    /// - `WORK_GRAPH_ENGINE_ARGS` (default: none — the bundled engine is used)
+    /// - `WORK_GRAPH_ROOT` (working directory for the child, optional)
+    /// - `WORK_GRAPH_ENGINE_HOST` (default `127.0.0.1`)
+    /// - `WORK_GRAPH_ENGINE_PORT` (default `4317`)
     /// - `WORK_GRAPH_ENGINE_READY_TIMEOUT_SECS` (default `20`)
     pub fn from_env() -> Result<Self, EngineError> {
         // A single-user local app has nobody to authenticate against itself: the
@@ -288,8 +306,20 @@ impl EngineConfig {
 pub enum EngineState {
     Starting,
     Ready,
-    Exited { status: String, tail: String },
-    Unresponsive { attempts: u32, last_error: String },
+    Exited {
+        status: String,
+        tail: String,
+    },
+    Unresponsive {
+        attempts: u32,
+        last_error: String,
+    },
+    /// Alive, listening, and no longer working: `/health` answered `503` often
+    /// enough that the shell stops calling it ready.
+    Wedged {
+        strikes: u32,
+        last_error: String,
+    },
     Stopped,
 }
 
@@ -300,7 +330,58 @@ impl EngineState {
             Self::Ready => "ready",
             Self::Exited { .. } => "exited",
             Self::Unresponsive { .. } => "unresponsive",
+            Self::Wedged { .. } => "wedged",
             Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// What a health probe says about the engine, and what the shell should do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchdogVerdict {
+    /// The engine answered: whatever was wrong before is over.
+    Healthy,
+    /// One miss. Not yet a verdict — the next probe decides.
+    Degraded { strikes: u32 },
+    /// Enough misses in a row to stop calling this engine usable.
+    Wedged { strikes: u32, last_error: String },
+}
+
+/// Counts unhealthy probes and decides when a listening engine is wedged.
+///
+/// A separate type from the poller because this is the part worth testing: the
+/// difference between "one slow answer" and "this thing is stuck" is the whole
+/// judgement, and it must not depend on a 15-second wall clock to exercise.
+#[derive(Debug, Default)]
+pub struct HealthWatchdog {
+    strikes: u32,
+}
+
+impl HealthWatchdog {
+    pub fn new() -> Self {
+        Self { strikes: 0 }
+    }
+
+    /// Records one probe. `Err` is the reason the engine was not ready.
+    pub fn observe(&mut self, probe: Result<(), String>) -> WatchdogVerdict {
+        match probe {
+            Ok(()) => {
+                self.strikes = 0;
+                WatchdogVerdict::Healthy
+            }
+            Err(last_error) => {
+                self.strikes = self.strikes.saturating_add(1);
+                if self.strikes >= WATCHDOG_STRIKES {
+                    WatchdogVerdict::Wedged {
+                        strikes: self.strikes,
+                        last_error,
+                    }
+                } else {
+                    WatchdogVerdict::Degraded {
+                        strikes: self.strikes,
+                    }
+                }
+            }
         }
     }
 }
@@ -313,6 +394,41 @@ pub struct EngineSupervisor {
     state: Mutex<EngineState>,
     output_tail: Arc<Mutex<VecDeque<String>>>,
     shutting_down: AtomicBool,
+}
+
+/// How long a stopped engine gets to drain before it is killed.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
+/// Stops a supervised child the way a supervisor should: ask, then insist.
+///
+/// `Child::kill` sends SIGKILL. For the engine that means its own children —
+/// provider turns, with their own children — are orphaned, its SQLite
+/// connection and owner claim are recovered as a crash on the next launch, and
+/// every drain it implements is skipped. SIGTERM first, SIGKILL as the deadline.
+fn terminate_child(child: &mut Child, grace: Duration) {
+    #[cfg(unix)]
+    {
+        // SAFETY: the pid comes from a child this process spawned and still
+        // owns; `kill` has no other precondition.
+        let asked = unsafe { libc::kill(child.id() as i32, libc::SIGTERM) } == 0;
+        if asked {
+            let deadline = Instant::now() + grace;
+            while Instant::now() < deadline {
+                match child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+
+    if let Err(error) = child.kill() {
+        eprintln!("work-graph-desktop: could not kill the engine: {error}");
+    }
+    if let Err(error) = child.wait() {
+        eprintln!("work-graph-desktop: could not reap the engine: {error}");
+    }
 }
 
 impl EngineSupervisor {
@@ -470,7 +586,20 @@ impl EngineSupervisor {
     }
 
     /// Watches the child after startup so a later crash is not silent.
+    ///
+    /// Two things are watched, and they fail differently. A child that exits is
+    /// gone and there is nothing to ask. A child that is alive but not working —
+    /// a wedged loop, a database it cannot reach — keeps the port open and never
+    /// answers again, so the only way to see it is to ask: `/health` every
+    /// fifteen seconds, and a second consecutive refusal means wedged.
     fn watch(&self) {
+        let mut watchdog = HealthWatchdog::new();
+        let mut wedged = false;
+        let mut last_probe = Instant::now();
+        let address = format!("{}:{}", self.config.host, self.config.port)
+            .parse::<SocketAddr>()
+            .ok();
+
         while !self.shutting_down.load(Ordering::SeqCst) {
             thread::sleep(self.config.poll_interval);
             if self.shutting_down.load(Ordering::SeqCst) {
@@ -494,7 +623,76 @@ impl EngineSupervisor {
                     return;
                 }
             }
+
+            let Some(address) = address else { continue };
+            if last_probe.elapsed() < WATCHDOG_INTERVAL {
+                continue;
+            }
+            last_probe = Instant::now();
+            let probe = probe_health(
+                address,
+                &self.config.host,
+                self.config.port,
+                &self.config.ready_path,
+                self.config.expect_body.as_deref(),
+            );
+            match watchdog.observe(probe) {
+                WatchdogVerdict::Healthy => {
+                    if wedged {
+                        // The engine started working again on its own: say so
+                        // instead of leaving a stale warning on the screen.
+                        wedged = false;
+                        self.publish(EngineState::Ready);
+                        self.notify(
+                            "Work Graph engine recovered",
+                            "The engine is working again.",
+                        );
+                    }
+                }
+                WatchdogVerdict::Degraded { strikes } => {
+                    eprintln!(
+                        "work-graph-desktop: engine health miss {strikes} of {WATCHDOG_STRIKES}"
+                    );
+                }
+                WatchdogVerdict::Wedged {
+                    strikes,
+                    last_error,
+                } => {
+                    if wedged {
+                        continue;
+                    }
+                    wedged = true;
+                    eprintln!("work-graph-desktop: engine is wedged: {last_error}");
+                    self.publish(EngineState::Wedged {
+                        strikes,
+                        last_error: last_error.clone(),
+                    });
+                    self.request_restart(&last_error);
+                }
+            }
         }
+    }
+
+    /// Asks the person to restart an engine that is alive but not working.
+    ///
+    /// The prompt is an event rather than a dialog because the window is the web
+    /// app on its own origin: the shell has no control surface there to draw
+    /// with. The event carries the sentence to show, and a notification carries
+    /// it for a person who is looking elsewhere.
+    fn request_restart(&self, reason: &str) {
+        let message =
+            format!("The Work Graph engine stopped responding ({reason}). Restart it to continue.");
+        if let Err(error) = self.app.emit(
+            ENGINE_RESTART_REQUIRED_EVENT,
+            serde_json::json!({
+                "state": "wedged",
+                "detail": reason,
+                "message": message,
+            }),
+        ) {
+            eprintln!("work-graph-desktop: could not emit the restart request: {error}");
+        }
+        self.notify("Restart Work Graph's engine", &message);
     }
 
     /// Stops the engine. Idempotent, and safe to call from the UI thread.
@@ -512,14 +710,7 @@ impl EngineSupervisor {
                     tail: self.tail_snapshot(),
                 });
             }
-            Ok(None) => {
-                if let Err(error) = child.kill() {
-                    eprintln!("work-graph-desktop: could not kill the engine: {error}");
-                }
-                if let Err(error) = child.wait() {
-                    eprintln!("work-graph-desktop: could not reap the engine: {error}");
-                }
-            }
+            Ok(None) => terminate_child(&mut child, SHUTDOWN_GRACE),
             Err(error) => {
                 eprintln!("work-graph-desktop: could not query the engine: {error}");
                 let _ = child.kill();
@@ -554,6 +745,7 @@ impl EngineSupervisor {
             EngineState::Unresponsive { last_error, .. } => {
                 serde_payload("unresponsive", Some(last_error))
             }
+            EngineState::Wedged { last_error, .. } => serde_payload("wedged", Some(last_error)),
             EngineState::Stopped => serde_payload("stopped", None),
         };
         if state != EngineState::Starting {
@@ -667,5 +859,377 @@ fn probe_health(
         Ok(())
     } else {
         Err(format!("unexpected response: {status_line:?}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The config as `from_env` leaves it when the environment names nothing: a
+    /// bare `node` with no entry point is exactly what the bundle path replaces.
+    fn bare_default() -> EngineConfig {
+        EngineConfig {
+            token: Some("test-only-token".to_string()),
+            program: "node".to_string(),
+            args: Vec::new(),
+            workdir: None,
+            host: "127.0.0.1".to_string(),
+            port: 4317,
+            ready_timeout: Duration::from_secs(20),
+            poll_interval: Duration::from_millis(100),
+            ready_path: "/health".to_string(),
+            expect_body: None,
+            extra_env: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_bare_default_is_pointed_at_the_bundle() {
+        let root = Path::new("/Applications/Work Graph.app/Contents/Resources/engine");
+        let mut config = bare_default();
+
+        config.use_bundle_resources(root);
+
+        assert_eq!(config.program, root.join("node").to_string_lossy());
+        assert_eq!(
+            config.args,
+            vec![root.join("engine.mjs").to_string_lossy().into_owned()]
+        );
+        assert_eq!(config.workdir.as_deref(), Some(root));
+    }
+
+    #[test]
+    fn an_explicit_command_is_left_alone() {
+        let mut config = bare_default();
+        config.program = "/opt/homebrew/bin/node".to_string();
+        config.args = vec!["--enable-source-maps".to_string()];
+        config.workdir = Some(PathBuf::from("/tmp/workspace"));
+        let before = (
+            config.program.clone(),
+            config.args.clone(),
+            config.workdir.clone(),
+        );
+
+        config.use_bundle_resources(Path::new("/unused/bundle"));
+
+        assert_eq!((config.program, config.args, config.workdir), before);
+    }
+    /// A shell that exits on SIGTERM and one that ignores it: the two shapes the
+    /// shutdown path has to tell apart.
+    #[cfg(unix)]
+    fn spawn_sh(script: &str) -> Child {
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn a shell")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn asks_before_killing_so_the_engine_can_drain() {
+        // The marker is the test's only way to know the trap is installed: SIGTERM
+        // sent before `trap` runs takes the default action, which would prove
+        // nothing about the grace period.
+        let marker = std::env::temp_dir().join(format!("wg-sigterm-probe-{}", std::process::id()));
+        let script = format!(
+            "trap 'exit 0' TERM; echo ready > {}; while true; do sleep 0.05; done",
+            marker.display()
+        );
+        let mut child = spawn_sh(&script);
+        for _ in 0..200 {
+            if marker.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ready = marker.exists();
+        let _ = std::fs::remove_file(&marker);
+        assert!(ready, "the child never installed its handler");
+
+        terminate_child(&mut child, Duration::from_secs(5));
+
+        let status = child.wait().expect("reap");
+        // Exit code 0 is the trap running: the child chose to stop, which is what
+        // gives the engine its window to drain runs and close SQLite cleanly.
+        assert_eq!(
+            status.code(),
+            Some(0),
+            "the child exited through its handler"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn kills_a_child_that_ignores_the_request() {
+        let mut child = spawn_sh("trap '' TERM; while true; do sleep 0.05; done");
+        let started = Instant::now();
+
+        terminate_child(&mut child, Duration::from_millis(200));
+
+        let status = child.wait().expect("reap");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the grace period is a deadline, not a wait for a cooperative child"
+        );
+        assert_eq!(status.code(), None, "killed by a signal");
+    }
+
+    /// Answers one request with a canned response, then closes.
+    ///
+    /// `probe_health` reads a real socket, and a canned reply is the only way to
+    /// exercise the branch that decides ready from not-ready without starting an
+    /// engine. The port is ephemeral so parallel cases cannot collide.
+    fn serve_once(response: &'static str) -> (SocketAddr, std::thread::JoinHandle<()>) {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind((DEFAULT_ENGINE_HOST, 0)).expect("bind loopback");
+        let address = listener.local_addr().expect("local_addr");
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0_u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (address, handle)
+    }
+
+    #[test]
+    fn a_marker_bearing_200_is_ready() {
+        let (address, handle) = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n<html><title>Work Graph</title></html>",
+        );
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/",
+            Some("<title>Work Graph</title>"),
+        );
+
+        handle.join().expect("the stub finished");
+        assert!(ready.is_ok(), "a page carrying the marker is our web child");
+    }
+
+    /// The reason `expect_body` exists: any process that bound the port first can
+    /// answer 200, and a bare status check would call that ready and then load a
+    /// stranger's page into the window.
+    #[test]
+    fn a_200_from_a_stranger_is_not_ready() {
+        let (address, handle) =
+            serve_once("HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\nhello there");
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/",
+            Some("<title>Work Graph</title>"),
+        );
+
+        handle.join().expect("the stub finished");
+        assert!(ready.is_err(), "a 200 without the marker is somebody else");
+    }
+
+    #[test]
+    fn a_server_error_is_not_ready() {
+        let (address, handle) =
+            serve_once("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\nnope");
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/health",
+            None,
+        );
+
+        handle.join().expect("the stub finished");
+        let error = ready.expect_err("503 is not ready");
+        assert!(
+            error.contains("503"),
+            "the failure names what answered instead: {error}"
+        );
+    }
+
+    #[test]
+    fn an_unbound_port_reports_the_connect_failure() {
+        // Bound to learn a free port, then released, so nothing is listening.
+        let port = {
+            use std::net::TcpListener;
+            let listener = TcpListener::bind((DEFAULT_ENGINE_HOST, 0)).expect("bind loopback");
+            listener.local_addr().expect("local_addr").port()
+        };
+        let address = format!("{DEFAULT_ENGINE_HOST}:{port}")
+            .parse::<SocketAddr>()
+            .expect("socket address");
+
+        let ready = probe_health(address, DEFAULT_ENGINE_HOST, port, "/health", None);
+
+        let error = ready.expect_err("nothing is listening");
+        assert!(
+            error.starts_with("connect:"),
+            "a refused connection is reported as such: {error}"
+        );
+    }
+
+    /// The web child never holds the engine token: it reaches the engine through
+    /// its own proxy route, and a token in its environment would be a second place
+    /// the credential exists.
+    #[test]
+    fn the_web_child_is_started_without_the_token() {
+        let config =
+            EngineConfig::for_web(Path::new("/opt/node"), Path::new("/opt/web"), 4318, 4317);
+
+        assert!(config.token.is_none(), "the web child holds no token");
+        assert_eq!(config.ready_path, "/", "the web app answers its document");
+        assert_eq!(
+            config.expect_body.as_deref(),
+            Some("<title>Work Graph</title>"),
+            "readiness needs the marker, not just a 200"
+        );
+        assert_eq!(config.args, vec!["/opt/web/server.js".to_string()]);
+        assert_eq!(config.workdir.as_deref(), Some(Path::new("/opt/web")));
+        let env: Vec<(&str, &str)> = config
+            .extra_env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(
+            env,
+            vec![
+                ("PORT", "4318"),
+                ("HOSTNAME", "127.0.0.1"),
+                ("NODE_ENV", "production"),
+                ("WORK_GRAPH_ENGINE_URL", "http://127.0.0.1:4317"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_health_url_is_built_from_the_parts_it_probes() {
+        let mut config = bare_default();
+        config.host = "127.0.0.1".to_string();
+        config = config.with_port(4319);
+        config.ready_path = "/health".to_string();
+
+        assert_eq!(config.health_url(), "http://127.0.0.1:4319/health");
+    }
+
+    /// The tail is what a person reads when the engine dies, so it is bounded and
+    /// labelled: an unbounded copy would grow with a chatty child.
+    #[test]
+    fn the_output_tail_keeps_the_last_lines_and_names_the_stream() {
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let lines = format!("{}\n\n  third  \n", "first\nsecond");
+        drain_output(
+            "stdout",
+            Box::new(std::io::Cursor::new(lines.into_bytes())),
+            Arc::clone(&tail),
+        );
+
+        let captured = lock(&tail);
+        let captured: Vec<&String> = captured.iter().collect();
+        assert_eq!(
+            captured,
+            vec![
+                &"stdout: first".to_string(),
+                &"stdout: second".to_string(),
+                // Leading indent survives on purpose: a stack frame's alignment is
+                // information. Only trailing whitespace is dropped, which is what
+                // `trim_end` says.
+                &"stdout:   third".to_string(),
+            ],
+            "blank lines are dropped and the label names the stream"
+        );
+    }
+
+    #[test]
+    fn the_output_tail_is_bounded() {
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let flood: String = (0..TAIL_LINES + 5)
+            .map(|index| format!("line {index}\n"))
+            .collect();
+        drain_output(
+            "stderr",
+            Box::new(std::io::Cursor::new(flood.into_bytes())),
+            Arc::clone(&tail),
+        );
+
+        let captured = lock(&tail);
+        assert_eq!(captured.len(), TAIL_LINES, "the tail is bounded");
+        assert_eq!(
+            captured.front().map(String::as_str),
+            Some("stderr: line 5"),
+            "the oldest lines are the ones dropped"
+        );
+    }
+
+    #[test]
+    fn one_health_miss_is_not_a_verdict() {
+        // A single slow answer under load must not be read as a dead engine: a
+        // shell that cried wolf on one miss is a shell whose prompt is ignored.
+        let mut watchdog = HealthWatchdog::new();
+
+        assert_eq!(
+            watchdog.observe(Err("connect: refused".to_string())),
+            WatchdogVerdict::Degraded { strikes: 1 }
+        );
+        assert_eq!(watchdog.observe(Ok(())), WatchdogVerdict::Healthy);
+        // The counter starts again: two misses either side of a good answer are
+        // not two misses in a row.
+        assert_eq!(
+            watchdog.observe(Err("timeout".to_string())),
+            WatchdogVerdict::Degraded { strikes: 1 }
+        );
+    }
+
+    #[test]
+    fn two_misses_in_a_row_mean_wedged_and_a_good_answer_clears_it() {
+        let mut watchdog = HealthWatchdog::new();
+        watchdog.observe(Err("first".to_string()));
+
+        let verdict = watchdog.observe(Err("database is locked".to_string()));
+        assert_eq!(
+            verdict,
+            WatchdogVerdict::Wedged {
+                strikes: WATCHDOG_STRIKES,
+                last_error: "database is locked".to_string(),
+            }
+        );
+
+        // The engine can come back on its own, and the shell says so rather than
+        // leaving a stale warning on the screen.
+        assert_eq!(watchdog.observe(Ok(())), WatchdogVerdict::Healthy);
+    }
+
+    /// The engine's unhealthy body is a `503` with a JSON document, not an empty
+    /// reply: the probe has to call that not-ready even though the body carries
+    /// `"ok"` keys inside it.
+    #[test]
+    fn an_unhealthy_health_body_is_not_ready() {
+        let (address, handle) = serve_once(
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 84\r\n\r\n{\"status\":\"unhealthy\",\"database\":{\"ok\":false,\"error\":\"closed\"},\"supervisor\":null}",
+        );
+
+        let ready = probe_health(
+            address,
+            DEFAULT_ENGINE_HOST,
+            address.port(),
+            "/health",
+            Some("\"ok\""),
+        );
+
+        handle.join().expect("the stub finished");
+        let error = ready.expect_err("503 is not ready");
+        assert!(
+            error.contains("503"),
+            "the failure names what answered instead: {error}"
+        );
     }
 }

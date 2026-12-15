@@ -71,7 +71,7 @@ export function traverseBounded(
 ): ValidationIssue[] {
   const { basePath = [], maxDepth = MAX_TRAVERSAL_DEPTH, visit } = options;
   const issues: ValidationIssue[] = [];
-  const ancestors = new WeakSet<object>();
+  const ancestors = new WeakSet();
 
   const enter = (
     current: unknown,

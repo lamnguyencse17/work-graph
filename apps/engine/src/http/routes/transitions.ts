@@ -1,4 +1,5 @@
 import {
+  stageNodeIdSchema,
   transitionProposalSchema,
   type Event,
   type JsonRecord,
@@ -21,9 +22,13 @@ import {
   parseInput,
   transitionRequestSchema,
 } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export interface TransitionRouteDeps {
   graph: GraphRepository;
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   runs: RunRepository;
   workflow: WorkflowMetadataRepository;
   comments: CommentRepository;
@@ -107,6 +112,7 @@ export function registerTransitionRoutes(
   deps: TransitionRouteDeps,
 ): void {
   const { graph, runs, workflow, comments } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.post("/api/nodes/:id/transitions", async (request) => {
     const { id } = parseInput(idParamsSchema, request.params);
@@ -265,7 +271,7 @@ export function registerTransitionRoutes(
         );
       }
 
-      const now = new Date().toISOString();
+      const now = clock();
       runs.recordTransition({
         board_id: node.board_id,
         node_id: node.id,
@@ -279,7 +285,7 @@ export function registerTransitionRoutes(
       });
       const updated = graph.updateWorkNode(node.id, {
         workflow_state: targetColumn.workflow_state,
-        stage_node_id: targetColumn.id,
+        stage_node_id: stageNodeIdSchema.parse(targetColumn.id),
         updated_at: now,
       });
       const event = deps.persistEvent(

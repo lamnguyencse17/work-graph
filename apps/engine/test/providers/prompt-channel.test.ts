@@ -1,9 +1,11 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ASK_TOOL_QUALIFIED,
+  interleavePromptAsks,
   startPromptChannel,
   type PromptChannel,
 } from "../../src/providers/claude/prompt-channel";
@@ -164,5 +166,148 @@ describe("prompt channel bridge", () => {
     expect(JSON.parse(content[0]?.text ?? "null")).toMatchObject({
       behavior: "deny",
     });
+  });
+});
+
+describe("the ask socket", () => {
+  it("bounds the inbound line by bytes, not by characters", async () => {
+    // The bound is about memory, and a character is not a byte: 40,000 accented
+    // letters are 40,000 UTF-16 units and 80,000 UTF-8 bytes, so a length check
+    // counts half of what the buffer will grow to and a multibyte writer gets a
+    // free doubling of the limit.
+    const channel = await startPromptChannel();
+    cleanups.push(() => channel.close());
+    const config = JSON.parse(readFileSync(channel.mcpConfigPath, "utf8")) as {
+      mcpServers: Record<string, { env: Record<string, string> }>;
+    };
+    const socketPath = config.mcpServers["work-graph"]?.env.WG_PROMPT_SOCKET;
+    if (socketPath === undefined)
+      throw new Error("no socket path in the config");
+
+    const socket = connect(socketPath);
+    cleanups.push(() => socket.destroy());
+    socket.on("error", () => {});
+    await new Promise<void>((resolve) =>
+      socket.once("connect", () => resolve()),
+    );
+    const closed = new Promise<void>((resolve) =>
+      socket.once("close", () => resolve()),
+    );
+
+    socket.write("é".repeat(40_000));
+
+    const outcome = await Promise.race([
+      closed.then(() => "closed" as const),
+      new Promise<"timeout">((resolve) =>
+        setTimeout(() => resolve("timeout"), 2_000),
+      ),
+    ]);
+    expect(outcome).toBe("closed");
+  });
+
+  it("stops reading a line that runs past the ask bound", async () => {
+    // One ask is bounded at 64 KiB. A writer that never sends a newline would
+    // otherwise be buffered whole, so a bug in the bridge — the process on the
+    // other end of this socket — becomes this process's memory.
+    const channel = await startPromptChannel();
+    cleanups.push(() => channel.close());
+    const config = JSON.parse(readFileSync(channel.mcpConfigPath, "utf8")) as {
+      mcpServers: Record<string, { env: Record<string, string> }>;
+    };
+    const socketPath = config.mcpServers["work-graph"]?.env.WG_PROMPT_SOCKET;
+    if (socketPath === undefined)
+      throw new Error("no socket path in the config");
+
+    const socket = connect(socketPath);
+    cleanups.push(() => socket.destroy());
+    // The server hangs up on a writer that runs past the bound, so this side's
+    // pending write fails: EPIPE here is the expected outcome, not a failure.
+    socket.on("error", () => {});
+    await new Promise<void>((resolve) =>
+      socket.once("connect", () => resolve()),
+    );
+    const closed = new Promise<void>((resolve) =>
+      socket.once("close", () => resolve()),
+    );
+
+    socket.write("x".repeat(128 * 1024));
+
+    const outcome = await Promise.race([
+      closed.then(() => "closed" as const),
+      new Promise<"timeout">((resolve) =>
+        setTimeout(() => resolve("timeout"), 2_000),
+      ),
+    ]);
+    expect(outcome).toBe("closed");
+
+    // The channel still works: one bad writer is not the transport. A fresh
+    // connection delivers an ask the way the bridge does.
+    const second = connect(socketPath);
+    cleanups.push(() => second.destroy());
+    second.on("error", () => {});
+    await new Promise<void>((resolve) =>
+      second.once("connect", () => resolve()),
+    );
+    second.write(
+      `${JSON.stringify({ id: "toolu_1", toolName: "Bash", input: { command: "ls" } })}\n`,
+    );
+
+    await expect(channel.nextAsk()).resolves.toMatchObject({
+      id: "toolu_1",
+      toolName: "Bash",
+    });
+  });
+});
+
+describe("interleaving the child's lines with asks", () => {
+  it("keeps streaming the child's lines after the ask channel closes", async () => {
+    // A closed ask channel means no more questions, not no more output. Ending the
+    // interleave here drops every remaining stdout line — including the CLI's
+    // terminal record, which is the only thing that decides how the run ends. The
+    // close has to happen while stdout is still quiet, or the line wins the race
+    // by luck and the bug hides.
+    const channel = await startPromptChannel();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const lines = (async function* () {
+      await gate;
+      yield '{"type":"assistant"}';
+      yield '{"type":"result","subtype":"success"}';
+    })();
+
+    const seen: string[] = [];
+    const consuming = (async () => {
+      for await (const item of interleavePromptAsks(lines, channel)) {
+        if (item.kind === "line") seen.push(item.line);
+      }
+    })();
+
+    channel.close();
+    release();
+    await consuming;
+
+    expect(seen).toEqual([
+      '{"type":"assistant"}',
+      '{"type":"result","subtype":"success"}',
+    ]);
+  });
+
+  it("stops at the end of the child's output even while an ask is outstanding", async () => {
+    // The other side of the same race: the child finishing must end the loop, and
+    // an ask that never arrives must not hold the generator open.
+    const channel = await startPromptChannel();
+    const lines = (async function* () {
+      yield '{"type":"result","subtype":"success"}';
+    })();
+
+    const seen: string[] = [];
+    for await (const item of interleavePromptAsks(lines, channel)) {
+      if (item.kind === "line") seen.push(item.line);
+    }
+    channel.close();
+
+    expect(seen).toEqual(['{"type":"result","subtype":"success"}']);
   });
 });

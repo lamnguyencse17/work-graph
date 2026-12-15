@@ -8,6 +8,7 @@ import {
 } from "@work-graph/contracts";
 import type { FastifyInstance } from "fastify";
 import type { GraphRepository } from "../graph/repository";
+import { LIVE_RUN_STATUSES } from "../runs/lifecycle";
 import type { RunRepository } from "../runs/repository";
 import {
   DurableRunCommandError,
@@ -138,7 +139,17 @@ export function registerRunCommandRoutes(
       if (interaction === null) {
         throw notFound("interaction", submission.payload.interaction_id);
       }
-      if (interaction.run_id !== id || interaction.status !== "waiting") {
+      // An expired dialog is answerable once its run has ended: the answer can no
+      // longer resolve the dialog, so the supervisor settles it as the input that
+      // continues the work. While the run is still live the answer belongs to a
+      // turn that has stopped waiting, and taking it would apply it to nothing.
+      const expiredAfterRun =
+        interaction.status === "expired" &&
+        !LIVE_RUN_STATUSES.includes(run.status);
+      if (
+        interaction.run_id !== id ||
+        (interaction.status !== "waiting" && !expiredAfterRun)
+      ) {
         throw new HttpError(
           409,
           "COMMAND_INTERACTION_MISMATCH",
@@ -164,13 +175,19 @@ export function registerRunCommandRoutes(
     };
     try {
       outcome = options.transaction(() => {
-        if (submission.kind === "answer") {
-          // The duplicate fence and the insert share one transaction, so two
-          // submissions cannot both observe "no pending answer".
+        const submitted = options.durableCommands.submit(id, submission);
+        if (submission.kind === "answer" && submitted.created) {
+          // The duplicate fence reads the transaction it just wrote to, so two
+          // submissions cannot both observe "no pending answer". A replay of the
+          // same `idempotency_key` arrives with `created: false` and is not a
+          // second answer, so it must not be refused here — otherwise a client
+          // retrying after a timeout cannot tell a lost response from a rejected
+          // answer.
           const alreadyPending = options.durableCommands
             .listForRun(id)
             .some(
               (command) =>
+                command.id !== submitted.command.id &&
                 command.kind === "answer" &&
                 (command.state === "accepted" ||
                   command.state === "claimed" ||
@@ -190,7 +207,6 @@ export function registerRunCommandRoutes(
             );
           }
         }
-        const submitted = options.durableCommands.submit(id, submission);
         const event: Event | null = submitted.created
           ? options.persistEvent(
               "run.command.accepted",

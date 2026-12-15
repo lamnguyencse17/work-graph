@@ -16,6 +16,7 @@ import type {
   BoardSummary,
   ProviderProfileSummary,
 } from "../src/lib/types";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   updateBoardSettings: vi.fn(),
@@ -23,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   createProfile: vi.fn(),
   updateProfile: vi.fn(),
   deleteProfile: vi.fn(),
+  approvalRules: vi.fn(),
+  grantApprovalRule: vi.fn(),
+  revokeApprovalRule: vi.fn(),
 }));
 
 let boardValue: {
@@ -39,14 +43,27 @@ vi.mock("../src/components/board-context", () => ({
   useBoard: () => boardValue,
 }));
 
+vi.mock("../src/lib/api", async (importOriginal) => ({
+  // The tab reads its standing approvals on mount, so this mock supplies them;
+  // anything the dialog itself needs comes from the real module.
+  ...(await importOriginal<Record<string, unknown>>()),
+  api: {
+    approvalRules: vi.fn(async () => ({ live: [], rules: [] })),
+    grantApprovalRule: vi.fn(),
+    revokeApprovalRule: vi.fn(),
+  },
+}));
+
 import { ApiError } from "../src/lib/api";
 import { SettingsDialog } from "../src/components/settings";
 
 const board: BoardSummary = {
-  id: "board-1",
+  id: ids.boardId("board-1"),
   name: "Release board",
   goal: "Ship the executor configuration.",
   default_executor_profile_id: "pp_hermes",
+  default_reviewer_profile_id: null,
+  allow_decompose: false,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
 };
@@ -56,21 +73,37 @@ const profiles: ProviderProfileSummary[] = [
     id: "pp_hermes",
     platform: "hermes",
     name: "Local Hermes",
-    models: ["gpt-5.4-mini"],
+    models: [{ id: "gpt-5.4-mini", effort: null, provider: null }],
     capabilities: {},
     role_defaults: {
       worker: "gpt-5.4-mini",
       orchestrator: null,
       reviewer: null,
     },
+    role_efforts: { worker: null, orchestrator: null, reviewer: null },
+    effort: null,
+    tool_permissions: {
+      allowed_tools: [],
+      denied_tools: [],
+      filesystem_scope: "workspace",
+      network_access: false,
+    },
   },
   {
     id: "pp_claude",
     platform: "claude",
     name: "Local Claude",
-    models: ["sonnet-5"],
+    models: [{ id: "sonnet-5", effort: null, provider: null }],
     capabilities: {},
     role_defaults: { worker: "sonnet-5", orchestrator: null, reviewer: null },
+    role_efforts: { worker: null, orchestrator: null, reviewer: null },
+    effort: null,
+    tool_permissions: {
+      allowed_tools: [],
+      denied_tools: [],
+      filesystem_scope: "workspace",
+      network_access: false,
+    },
   },
 ];
 
@@ -78,7 +111,6 @@ const stage: StageNode = {
   id: "s_1",
   board_id: board.id,
   kind: "stage",
-  type: "stage",
   title: "Running",
   body: "",
   workflow_state: "running",
@@ -103,6 +135,12 @@ const stage: StageNode = {
       executor_override: null,
       wip_limit: null,
       runtime_controlled: false,
+      advance_on_complete: null,
+      allow_decompose: null,
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
+      workspace_mode: "shared",
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,
@@ -125,16 +163,14 @@ const stage: StageNode = {
 function graphWith(value: BoardSummary): BoardGraph {
   return {
     board: value,
-    columns: [],
+    // The duplicate `columns` and `nodes` aliases were deliberately removed.
     stage_nodes: [stage],
     work_nodes: [],
-    nodes: [],
     edges: [],
     runs: [],
     interactions: [],
     readiness: [],
     latest_event_id: 0,
-    readiness_summary: { total: 0, ready: 0, blocked: 0 },
   };
 }
 

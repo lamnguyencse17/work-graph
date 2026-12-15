@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useEffect,
+} from "react";
 
 /**
  * What a file's bytes look like as a document.
@@ -67,6 +74,22 @@ export function ArtifactPreview({
     }
     setSelected(selection.toString().trim());
   }, []);
+
+  /**
+   * The preview is a text surface, not a control: a reader highlights inside it
+   * with the mouse or the keyboard, so the listeners live on the node rather than
+   * as JSX handlers on a non-interactive element.
+   */
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (body === null) return;
+    body.addEventListener("mouseup", captureSelection);
+    body.addEventListener("keyup", captureSelection);
+    return () => {
+      body.removeEventListener("mouseup", captureSelection);
+      body.removeEventListener("keyup", captureSelection);
+    };
+  }, [captureSelection]);
 
   // A quote is the passage the reader pointed at. The whole file is not quoted as
   // text — a long file is unreadable in a request and the run can open it — so the
@@ -149,7 +172,11 @@ export function ArtifactPreview({
             id={`${headingId}-quote`}
             className="artifact-quote-input"
             value={composing}
-            autoFocus
+            // The composer opens because a reader selected text; focus belongs on
+            // it, and a callback ref says so without the banned attribute.
+            ref={(node) => {
+              node?.focus();
+            }}
             rows={Math.min(8, composing.split("\n").length + 1)}
             onChange={(event) => setComposing(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -180,12 +207,7 @@ export function ArtifactPreview({
           Added to your request. It is waiting in the Thread tab.
         </p>
       ) : null}
-      <div
-        className="artifact-preview-body"
-        ref={bodyRef}
-        onMouseUp={captureSelection}
-        onKeyUp={captureSelection}
-      >
+      <div className="artifact-preview-body" ref={bodyRef}>
         {format === "markdown" ? (
           <Markdown text={shown} />
         ) : (

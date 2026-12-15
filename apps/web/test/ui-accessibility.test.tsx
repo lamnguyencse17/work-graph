@@ -11,13 +11,14 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Column, Node, StageNode, WorkNode } from "@work-graph/contracts";
+import type { Column, StageNode, WorkNode } from "@work-graph/contracts";
 import { BoardView } from "../src/components/board-view";
 import {
   AddTaskDialog,
   CreateBoardDialog,
 } from "../src/components/create-dialogs";
 import { NodeWorkspace } from "../src/components/node-workspace";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   updateNode: vi.fn(),
@@ -62,22 +63,22 @@ vi.mock("@dnd-kit/core", () => ({
   useDroppable: () => ({ setNodeRef: vi.fn(), isOver: false }),
 }));
 
-const node = {
-  id: "node-1",
-  board_id: "board-1",
-  kind: "work" as const,
-  stage_node_id: "column-1",
-  column_id: "column-1",
+const node: WorkNode = {
+  id: ids.nodeId("node-1"),
+  board_id: ids.boardId("board-1"),
+  kind: "work",
+  stage_node_id: ids.stageId("column-1"),
   order: 0,
-  stage: null,
   title: "Test node",
   body: "Node body",
+  workflow_state: "todo",
   acceptance_criteria: ["Existing criterion"],
   executor_platform: null,
   executor_profile_id: null,
   model_override: null,
   reviewer_profile_id: null,
   review_required: false,
+  allow_decompose_override: null,
   retry_policy: {
     max_attempts: 2,
     auto_retry: false,
@@ -87,8 +88,18 @@ const node = {
     allowed_models: [],
     non_retriable_reasons: [],
   },
+  workspace_id: null,
+  priority: 0,
+  result: null,
+  metadata: {},
+  parent_node_id: null,
+  external_ref: null,
+  policy_version: null,
   last_run_id: null,
-} as Node & WorkNode;
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
+  completed_at: null,
+};
 
 const column = {
   id: "column-1",
@@ -129,6 +140,12 @@ const stage = {
       executor_override: null,
       wip_limit: null,
       runtime_controlled: false,
+      advance_on_complete: null,
+      allow_decompose: null,
+      allow_browser: null,
+      allow_skills: null,
+      allowed_skills: [],
+      workspace_mode: "shared",
     },
     default_executor_profile_id: null,
     default_reviewer_profile_id: null,
@@ -273,20 +290,52 @@ describe("node workspace editing", () => {
     expect(criteria).toHaveValue(raw);
   });
 
-  it("uses native toggle buttons for workspace views", () => {
+  it("exposes the workspace views as a tablist with one tab in the tab order", () => {
     render(<NodeWorkspace node={node} />);
-    const overview = screen.getByRole("button", { name: "Overview" });
+    const strip = screen.getByRole("tablist", { name: "Node workspace views" });
+    const overview = screen.getByRole("tab", { name: "Overview" });
     // The tab names the relation it shows: dependency edges live on the node,
     // not on the canvas, so the tab says Dependencies.
-    const dependencies = screen.getByRole("button", { name: "Dependencies" });
+    const dependencies = screen.getByRole("tab", { name: "Dependencies" });
 
-    expect(overview).toHaveAttribute("aria-pressed", "true");
-    expect(dependencies).toHaveAttribute("aria-pressed", "false");
+    expect(strip).toBeInTheDocument();
+    expect(overview).toHaveAttribute("aria-selected", "true");
+    expect(overview).toHaveAttribute("tabindex", "0");
+    expect(dependencies).toHaveAttribute("aria-selected", "false");
+    expect(dependencies).toHaveAttribute("tabindex", "-1");
+    expect(overview).toHaveAttribute(
+      "aria-controls",
+      screen.getByRole("tabpanel").id,
+    );
+
     fireEvent.click(dependencies);
-    expect(dependencies).toHaveAttribute("aria-pressed", "true");
-    expect(overview).toHaveAttribute("aria-pressed", "false");
+    expect(dependencies).toHaveAttribute("aria-selected", "true");
+    expect(overview).toHaveAttribute("aria-selected", "false");
     expect(screen.getByLabelText("Target node")).toBeVisible();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  it("walks the tabs with the arrow keys, wrapping at both ends", () => {
+    render(<NodeWorkspace node={node} />);
+    const overview = screen.getByRole("tab", { name: "Overview" });
+
+    overview.focus();
+    fireEvent.keyDown(overview, { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: "Dependencies" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Dependencies" }), {
+      key: "ArrowRight",
+    });
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Overview" }), {
+      key: "End",
+    });
+    expect(screen.getByRole("tab", { name: "Dependencies" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Dependencies" }), {
+      key: "Home",
+    });
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
   });
 });
 

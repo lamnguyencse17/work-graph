@@ -51,6 +51,14 @@ function isNonEmptyFact(value: JsonValue): boolean {
       return Array.isArray(value)
         ? value.length > 0
         : Object.keys(value).length > 0;
+    // Not a `JsonValue`, but `typeof` admits them: absent stays empty and a
+    // present value of any other kind counts as a fact.
+    case "undefined":
+      return false;
+    case "bigint":
+    case "function":
+    case "symbol":
+      return true;
   }
 }
 

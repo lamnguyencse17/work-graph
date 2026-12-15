@@ -1,8 +1,14 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  nodeKindSchema,
+  platformSchema,
+  runStatusSchema,
+} from "@work-graph/contracts";
+import { sqlIn, sqlList } from "../src/db/sql-enum";
 import {
   closeDatabase,
   openDatabase,
@@ -11,6 +17,16 @@ import {
 
 const createdAt = "2026-11-29T00:00:00.000Z";
 const directories: string[] = [];
+
+/** The same stage row `insertStageNode` writes, for a handler-less connection. */
+function insertStageNodeRaw(handle: Database.Database): void {
+  handle
+    .prepare(
+      `insert into nodes (id, board_id, kind, title, body, workflow_state, "order", stage_json, retry_policy_json, created_at, updated_at)
+       values (?, ?, 'stage', ?, '', ?, ?, ?, '{}', ?, ?)`,
+    )
+    .run("s_01", "b1", "Ready", "ready", 0, STAGE_JSON, createdAt, createdAt);
+}
 
 function databasePath(): string {
   const directory = mkdtempSync(join(tmpdir(), "work-graph-db-"));
@@ -91,6 +107,7 @@ describe("SQLite database", () => {
         .map((row) => (row as { name: string }).name);
       expect(tables).toEqual([
         "__drizzle_migrations",
+        "approval_rules",
         "artifact_versions",
         "artifacts",
         "boards",
@@ -261,6 +278,90 @@ describe("SQLite database", () => {
     ).toThrow(/busyTimeoutMs/);
   });
 
+  it("keeps one live approval rule per pattern, and keeps a revoked one as history", () => {
+    // A standing permission recorded twice is two rows an operator has to revoke
+    // twice; a revoked one is kept so the record of who granted it survives the
+    // grant. Both rules are the database's, not a caller's.
+    const handle = openDatabase(databasePath());
+    try {
+      seedBoardAndStage(handle);
+      const insert = handle.sqlite.prepare(
+        "insert into approval_rules (id, board_id, pattern, created_by, created_at, revoked_by, revoked_at) values (?, ?, ?, ?, ?, ?, ?)",
+      );
+      insert.run(
+        "ar_1",
+        "b_01",
+        "pnpm test",
+        "human_local",
+        createdAt,
+        null,
+        null,
+      );
+
+      expect(() =>
+        insert.run(
+          "ar_2",
+          "b_01",
+          "pnpm test",
+          "human_local",
+          createdAt,
+          null,
+          null,
+        ),
+      ).toThrow(/UNIQUE/);
+
+      // Revoked, the same pattern may be granted again: the first grant is history.
+      handle.sqlite
+        .prepare(
+          "update approval_rules set revoked_by = ?, revoked_at = ? where id = ?",
+        )
+        .run("human_local", createdAt, "ar_1");
+      expect(() =>
+        insert.run(
+          "ar_3",
+          "b_01",
+          "pnpm test",
+          "human_local",
+          createdAt,
+          null,
+          null,
+        ),
+      ).not.toThrow();
+
+      const live = handle.sqlite
+        .prepare(
+          "select id from approval_rules where board_id = ? and revoked_at is null",
+        )
+        .all("b_01")
+        .map((row) => (row as { id: string }).id);
+      expect(live).toEqual(["ar_3"]);
+    } finally {
+      closeDatabase(handle);
+    }
+  });
+
+  it("refuses an approval rule with a timestamp that is not canonical", () => {
+    const handle = openDatabase(databasePath());
+    try {
+      seedBoardAndStage(handle);
+      expect(() =>
+        handle.sqlite
+          .prepare(
+            "insert into approval_rules (id, board_id, pattern, created_by, created_at) values (?, ?, ?, ?, ?)",
+          )
+          .run(
+            "ar_1",
+            "b_01",
+            "pnpm test",
+            "human_local",
+            "2026-11-29 00:00:00",
+          ),
+      ).toThrow(/CHECK/);
+    } finally {
+      closeDatabase(handle);
+    }
+  });
+
   it("stores stages as nodes and keeps no legacy column table", () => {
     const handle = openDatabase(databasePath());
 
@@ -317,13 +418,15 @@ describe("SQLite database", () => {
           )
           .get(),
       ).toBeUndefined();
+      // `policy_versions.column_id` was the mirror of the stage id and the surface
+      // was deliberately removed: 0024 drops it, and nothing writes it any more.
       expect(
         (
           handle.sqlite.pragma("table_info(policy_versions)") as Array<{
             name: string;
           }>
         ).map((row) => row.name),
-      ).toContain("column_id");
+      ).not.toContain("column_id");
       expect(handle.sqlite.pragma("foreign_key_check")).toEqual([]);
     } finally {
       closeDatabase(handle);
@@ -669,6 +772,161 @@ describe("SQLite database", () => {
     }
   });
 
+  it("keeps every row verbatim across the openai platform migration", () => {
+    // The migration widens `runs.platform`'s CHECK by rebuilding the table, which
+    // is the one migration shape that can lose data silently. This applies the
+    // history up to the rebuild, writes a run, applies the rebuild, and reads the
+    // row back: the rebuild must copy it whole, keep its indexes, and then accept
+    // the new value while still refusing an unknown one.
+    const migrationsDir = join(__dirname, "..", "migrations");
+    const files = readdirSync(migrationsDir)
+      .filter((file) => /^\d{4}_.*\.sql$/.test(file))
+      .sort();
+    const rebuild = files.find((file) => file.startsWith("0025"));
+    expect(rebuild).toBeDefined();
+    const rebuildAt = rebuild ?? "";
+
+    const path = databasePath();
+    const handle = new Database(path);
+    try {
+      handle.pragma("foreign_keys = ON");
+      for (const file of files) {
+        // Everything before the rebuild, then the rebuild and whatever follows
+        // it, in journal order. A later migration installs triggers on `runs`,
+        // and a rebuild renames the table underneath them.
+        if (file >= rebuildAt) continue;
+        handle.exec(readFileSync(join(migrationsDir, file), "utf8"));
+      }
+      handle
+        .prepare(
+          "insert into boards (id, name, goal, created_at, updated_at) values (?, ?, ?, ?, ?)",
+        )
+        .run("b1", "B", "g", createdAt, createdAt);
+      handle
+        .prepare(
+          "insert into provider_profiles (id, platform, name, models_json, role_defaults_json, tool_permissions_json, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "p1",
+          "hermes",
+          "P",
+          '[{"id":"m"}]',
+          "{}",
+          "{}",
+          createdAt,
+          createdAt,
+        );
+      insertStageNodeRaw(handle);
+      handle
+        .prepare(
+          `insert into runs (node_id, platform, model, executor_profile_id, policy_version, role, attempt, status, retryability, created_at, updated_at, provider_name, usage_json)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "s_01",
+          "claude",
+          "m",
+          "p1",
+          1,
+          "worker",
+          1,
+          "completed",
+          "not_applicable",
+          createdAt,
+          createdAt,
+          "claude",
+          '{"input_tokens":1}',
+        );
+
+      handle.exec(readFileSync(join(migrationsDir, rebuild as string), "utf8"));
+
+      expect(
+        handle
+          .prepare(
+            "select platform, model, status, provider_name, usage_json from runs",
+          )
+          .all(),
+      ).toEqual([
+        {
+          platform: "claude",
+          model: "m",
+          status: "completed",
+          provider_name: "claude",
+          usage_json: '{"input_tokens":1}',
+        },
+      ]);
+      expect(handle.pragma("foreign_key_check")).toEqual([]);
+      expect(
+        handle
+          .prepare(
+            "select name from sqlite_master where type='index' and tbl_name='runs'",
+          )
+          .all()
+          .map((row) => (row as { name: string }).name)
+          .sort(),
+      ).toEqual([
+        "runs_node_created_idx",
+        "runs_one_live_per_node",
+        "runs_status_lease_idx",
+      ]);
+
+      handle
+        .prepare(
+          "insert into provider_profiles (id, platform, name, models_json, role_defaults_json, tool_permissions_json, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "p2",
+          "openai",
+          "O",
+          '[{"id":"m"}]',
+          "{}",
+          "{}",
+          createdAt,
+          createdAt,
+        );
+      handle
+        .prepare(
+          `insert into runs (node_id, platform, model, executor_profile_id, policy_version, role, attempt, status, retryability, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "s_01",
+          "openai",
+          "m",
+          "p2",
+          1,
+          "worker",
+          2,
+          "completed",
+          "not_applicable",
+          createdAt,
+          createdAt,
+        );
+      expect(() =>
+        handle
+          .prepare(
+            `insert into runs (node_id, platform, model, executor_profile_id, policy_version, role, attempt, status, retryability, created_at, updated_at)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            "s_01",
+            "cursor",
+            "m",
+            "p2",
+            1,
+            "worker",
+            3,
+            "completed",
+            "not_applicable",
+            createdAt,
+            createdAt,
+          ),
+      ).toThrow(/runs_platform_check/);
+    } finally {
+      handle.close();
+    }
+  });
+
   it("applies migrations only once", () => {
     const path = databasePath();
     const first = openDatabase(path);
@@ -680,9 +938,56 @@ describe("SQLite database", () => {
         second.sqlite
           .prepare("select count(*) as count from __drizzle_migrations")
           .get(),
-      ).toEqual({ count: 23 });
+      ).toEqual({ count: 27 });
     } finally {
       closeDatabase(second);
     }
+  });
+});
+
+describe("the enum lists the database enforces", () => {
+  it("are the contract's own, so a value added there is insertable here", () => {
+    // These were hand-written beside each table, and a value added to the
+    // contract was refused by SQLite at insert time — a constraint error naming
+    // the column, not the value. The lists are generated now from the same enum
+    // the engine validates with, and the DDL is what SQLite enforces, so reading
+    // the emitted `in (...)` back is the check that the two agree.
+    const path = databasePath();
+    const handle = openDatabase(path);
+    try {
+      const ddl = handle.sqlite
+        .prepare("select sql from sqlite_master where name = 'runs'")
+        .get() as { sql: string } | undefined;
+      for (const status of runStatusSchema.options) {
+        expect(ddl?.sql).toContain(`'${status}'`);
+      }
+      // `platform` is the other durable enum: a value the contract learns has to
+      // be insertable here, or a run on it dies at the insert with a constraint
+      // error naming the column.
+      for (const platform of platformSchema.options) {
+        expect(ddl?.sql).toContain(`'${platform}'`);
+      }
+      const nodes = handle.sqlite
+        .prepare("select sql from sqlite_master where name = 'nodes'")
+        .get() as { sql: string } | undefined;
+      for (const kind of nodeKindSchema.options) {
+        expect(nodes?.sql).toContain(`'${kind}'`);
+      }
+    } finally {
+      closeDatabase(handle);
+    }
+  });
+
+  it("refuses to inline a value that could end the quote", () => {
+    // The values come from a schema, never from input, but a quote reaching the
+    // string would close the list and let the rest run as SQL.
+    expect(() => sqlList(["passed", "passed') or ('1'='1"])).toThrow(
+      /cannot inline/,
+    );
+    expect(() =>
+      sqlIn({} as Parameters<typeof sqlIn>[0], {
+        options: ["x'y"],
+      }),
+    ).toThrow(/cannot inline/);
   });
 });

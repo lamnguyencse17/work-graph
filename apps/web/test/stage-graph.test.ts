@@ -33,12 +33,17 @@ const columnPolicy = {
   wip_limit: null,
   runtime_controlled: false,
   allow_decompose: false,
+  advance_on_complete: null,
+  allow_browser: null,
+  allow_skills: null,
+  allowed_skills: [],
+  workspace_mode: "shared",
 };
 
 function stage(input: {
   id: string;
   workflow_state: string;
-  order: number;
+  order?: number;
   wip_limit?: number | null;
   executor_profile_id?: string | null;
   allowed_from?: string[];
@@ -54,7 +59,7 @@ function stage(input: {
     workflow_state: input.workflow_state,
     stage_node_id: null,
     parent_node_id: null,
-    order: input.order,
+    order: input.order ?? 0,
     stage: {
       description: "",
       guide_markdown: "Guide.",

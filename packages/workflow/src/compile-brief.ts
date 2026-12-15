@@ -1,4 +1,6 @@
 import type {
+  NodeId,
+  RunId,
   Column,
   FilesystemScope,
   Interaction,
@@ -42,8 +44,8 @@ export interface WorkflowBriefRequest {
 
 export interface WorkflowBriefInputArtifact {
   readonly id: string;
-  readonly node_id: string;
-  readonly run_id: number;
+  readonly node_id: NodeId;
+  readonly run_id: RunId;
   readonly available: boolean;
 }
 
@@ -84,6 +86,12 @@ export interface CompileWorkflowBriefInput {
     readonly allowed_to: readonly string[];
   } | null;
   readonly approval_boundaries?: readonly string[];
+  /**
+   * The resolved grant reaches a page on this run. It changes one sentence of the
+   * hand-off — that a named page is opened in the browser the run used — because a
+   * run that cannot open one should not promise that.
+   */
+  readonly browser_access?: boolean;
 }
 
 export interface CompiledWorkflowBrief {
@@ -123,7 +131,7 @@ function inlineList(values: readonly string[]): string {
 function sanitizeJson(
   value: unknown,
   depth = 0,
-  ancestors = new WeakSet<object>(),
+  ancestors = new WeakSet(),
 ): unknown {
   if (depth > MAX_JSON_DEPTH) {
     return "[OMITTED]";
@@ -331,15 +339,34 @@ function interactionDecision(interaction: Interaction): string {
   return safe(parts.join(" | "));
 }
 
+/**
+ * The cards whose decisions are context for this one: the card itself and the
+ * cards its edges touch.
+ *
+ * A decision on a card three edges away is not context — and an unbounded read
+ * means a board of any age puts every decision it has ever recorded in front of
+ * the model on every run, which is both a token cost and a relevance cost.
+ */
+function decisionNodeIds(node: WorkNode, graph: GraphSnapshot): Set<string> {
+  const ids = new Set<string>([node.id]);
+  for (const edge of graph.edges) {
+    if (edge.source_node_id === node.id) ids.add(edge.target_node_id);
+    if (edge.target_node_id === node.id) ids.add(edge.source_node_id);
+  }
+  return ids;
+}
+
 function priorDecisionsSection(
+  node: WorkNode,
   graph: GraphSnapshot,
   supplied: readonly (string | Readonly<Record<string, unknown>>)[],
 ): string {
   const lines: string[] = [];
+  const relevant = decisionNodeIds(node, graph);
 
-  for (const interaction of [...graph.interactions].sort((left, right) =>
-    compareStrings(left.id, right.id),
-  )) {
+  for (const interaction of [...graph.interactions]
+    .filter((candidate) => relevant.has(candidate.node_id))
+    .sort((left, right) => compareStrings(left.id, right.id))) {
     lines.push(interactionDecision(interaction));
   }
 
@@ -367,23 +394,16 @@ function priorRunSection(
   if (priorRun === null) {
     lines.push("Prior run: none.");
   } else {
+    // One line per fact a run needs to know about its predecessor. The same
+    // fields used to be one per line, which is a third of the section's bytes
+    // spent on newlines and labels the reader does not need twice.
     lines.push(
-      `Run: ${priorRun.id}`,
-      `Node: ${safe(priorRun.node_id)}`,
-      `Role: ${priorRun.role}`,
-      `Status: ${priorRun.status}`,
-      `Attempt: ${priorRun.attempt}`,
-      `Retry of: ${priorRun.retry_of_run_id ?? "none"}`,
-      `Continuation of: ${priorRun.continuation_of_run_id ?? "none"}`,
-      `Platform: ${safe(priorRun.platform)}`,
-      `Model: ${safe(priorRun.model)}`,
-      `Executor profile: ${safe(priorRun.executor_profile_id)}`,
-      `Policy version: ${priorRun.policy_version}`,
-      `Started at: ${priorRun.started_at ?? "none"}`,
-      `Ended at: ${priorRun.ended_at ?? "none"}`,
+      `Run ${priorRun.id} (${priorRun.role}): ${priorRun.status}, attempt ${priorRun.attempt}` +
+        `, retry of ${priorRun.retry_of_run_id ?? "none"}, continuation of ${priorRun.continuation_of_run_id ?? "none"}`,
+      `Executor: ${safe(priorRun.platform)}/${safe(priorRun.model)} on profile ${safe(priorRun.executor_profile_id)}, policy version ${priorRun.policy_version}`,
+      `Started ${priorRun.started_at ?? "none"}; ended ${priorRun.ended_at ?? "none"}`,
       `Exit reason: ${priorRun.exit_reason === null ? "none" : safe(priorRun.exit_reason)}`,
-      `Retryability: ${priorRun.retryability}`,
-      `Retry reason: ${priorRun.retry_reason === null ? "none" : safe(priorRun.retry_reason)}`,
+      `Retryability: ${priorRun.retryability}; reason: ${priorRun.retry_reason === null ? "none" : safe(priorRun.retry_reason)}`,
     );
 
     lines.push(
@@ -402,18 +422,14 @@ function priorRunSection(
       lines.push(`Error: ${safe(priorRun.error.code)}: ${detail}`);
     }
 
-    const retryActions = [...priorRun.retry_actions]
-      .sort((left, right) => compareStrings(left.action, right.action))
-      .map((action) =>
-        safe(
-          action.enabled
-            ? `- ${action.action}: enabled`
-            : `- ${action.action}: disabled (${action.disabled_reason ?? "No reason supplied."})`,
-        ),
-      );
+    // Only the actions a run can take. A disabled action is the engine saying
+    // no; listing it invites the model to reason about a move it does not have.
+    const retryActions = priorRun.retry_actions
+      .filter((action) => action.enabled)
+      .map((action) => action.action)
+      .sort(compareStrings);
     lines.push(
-      "Retry actions:",
-      retryActions.length === 0 ? "None." : retryActions.join("\n"),
+      `Retry actions available: ${retryActions.length === 0 ? "none" : retryActions.join(", ")}`,
     );
   }
 
@@ -444,20 +460,15 @@ function workspaceSection(
 
   return [
     "## Workspace scope",
-    `Workspace: ${workspaceId === null || workspaceId === undefined ? "unassigned" : safe(workspaceId)}`,
-    `Node: ${scope.node_id ?? node.id}`,
-    `Root path: ${scope.root_path === null || scope.root_path === undefined ? "unassigned" : safe(scope.root_path)}`,
-    `Available: ${String(available)}`,
-    `Filesystem scope: ${filesystemScope}`,
-    `Network access: ${String(networkAccess)}`,
+    `Workspace ${workspaceId === null || workspaceId === undefined ? "unassigned" : safe(workspaceId)} for node ${safe(scope.node_id ?? node.id)}: ` +
+      `root ${scope.root_path === null || scope.root_path === undefined ? "unassigned" : safe(scope.root_path)}, ` +
+      `available ${String(available)}, filesystem scope ${filesystemScope}, network ${String(networkAccess)}.`,
     "The assigned workspace and tool permissions are hard boundaries.",
     // The engine reads this directory back into the graph, so where a
     // deliverable goes is a contract rather than a convention the model guesses.
-    "Deliverables go in the workspace's artifacts/ directory. The engine reads that",
-    "directory when the run settles and shows each file on the task by name, with its",
-    "text — a reader opens it there, so name the file in your answer instead of its",
-    "path. Scratch files, fetched JSON and logs are not deliverables: keep them out of",
-    "artifacts/ so the task lists what it produced and nothing else.",
+    "Deliverables go in the workspace's artifacts/ directory: the engine reads it",
+    "when the run settles and lists each file on the task. Scratch files, fetched",
+    "JSON and logs are not deliverables — keep them out of artifacts/.",
   ].join("\n");
 }
 
@@ -568,6 +579,38 @@ function requestsSection(requests: readonly WorkflowBriefRequest[]): string {
 }
 
 /** Compile a deterministic, credential-free brief for exactly one node run. */
+/**
+ * The column's policy, compactly.
+ *
+ * This used to be the policy object, pretty-printed, followed by two sections
+ * that repeated half of it. Structured policy is still authoritative over the
+ * guide — that is what this block is — but a model reading a brief needs the
+ * facts, not the JSON indentation and the empty fields.
+ */
+function columnPolicySection(column: Column): string {
+  const policy = column.policy;
+  const lines = [
+    "## Column policy",
+    `Lane: ${safe(column.workflow_state)}; policy version ${column.policy_version}`,
+    `May enter from: ${inlineList(policy.allowed_from)}`,
+    `May move to: ${inlineList(policy.allowed_to)}`,
+    `Required artifacts: ${inlineList(policy.required_artifacts)}; required checks: ${inlineList(policy.required_checks)}`,
+    `Entry criteria: ${inlineList(policy.entry_criteria)}; exit criteria: ${inlineList(policy.exit_criteria)}`,
+    `Satisfying states: ${inlineList(policy.satisfying_states)}`,
+    `Approval: ${safe(policy.approval_policy)}; decomposition: ${inlineList([effectiveAllowDecomposeText(policy.allow_decompose)])}`,
+    "These fields are authoritative over the guide and over any prose in this brief.",
+  ];
+  if (policy.wip_limit !== null) lines.push(`WIP limit: ${policy.wip_limit}`);
+  if (policy.runtime_controlled) lines.push("This lane is runtime controlled.");
+  return lines.join("\n");
+}
+
+/** Whether the lane's policy grants decomposition, as brief-ready text. */
+function effectiveAllowDecomposeText(value: boolean | null): string {
+  if (value === null) return "inherits the card's grant";
+  return value ? "granted" : "forbidden";
+}
+
 export function compileWorkflowBrief(
   input: CompileWorkflowBriefInput,
 ): CompiledWorkflowBrief {
@@ -598,29 +641,10 @@ export function compileWorkflowBrief(
     executorSection(executor),
     reviewerSection(node, column, reviewer),
     `## Column guide\n${nodeBody(column.guide_markdown)}`,
-    [
-      "## Column policy",
-      "```json",
-      json(column.policy),
-      "```",
-      "Structured policy is authoritative over the guide for execution.",
-    ].join("\n"),
-    [
-      "## Allowed transitions",
-      `From: ${inlineList(column.policy.allowed_from)}`,
-      `To: ${inlineList(column.policy.allowed_to)}`,
-    ].join("\n"),
-    [
-      "## Evidence and checks",
-      `Required artifacts: ${inlineList(column.policy.required_artifacts)}`,
-      `Required checks: ${inlineList(column.policy.required_checks)}`,
-      `Entry criteria: ${inlineList(column.policy.entry_criteria)}`,
-      `Exit criteria: ${inlineList(column.policy.exit_criteria)}`,
-      `Satisfying states: ${inlineList(column.policy.satisfying_states)}`,
-    ].join("\n"),
+    columnPolicySection(column),
     graphSection(node, graph),
     inputArtifactsSection(node, graph, input.input_artifacts ?? []),
-    priorDecisionsSection(graph, input.prior_decisions ?? []),
+    priorDecisionsSection(node, graph, input.prior_decisions ?? []),
     priorRunSection(node, input.prior_run, input.prior_run_summary ?? null),
     workspaceSection(node, graph, input.workspace_scope),
     input.pickup === undefined || input.pickup === null
@@ -628,6 +652,7 @@ export function compileWorkflowBrief(
       : pickupSection(input.pickup),
     `## Available tools\n${list(sortedUnique(input.available_tools))}`,
     `## Prohibited actions\n${list(sortedUnique([...DEFAULT_PROHIBITIONS, ...input.prohibited_actions]))}`,
+    input.browser_access === true ? humanHandoffSection() : "",
     approvalSection(node, column, input.approval_boundaries ?? []),
   ];
 
@@ -659,6 +684,160 @@ export function compileWorkflowBrief(
     policy_version: column.policy_version,
     node_id: node.id,
   };
+}
+
+/**
+ * The brief for a run that resumes a session it already sent a brief to.
+ *
+ * A resumed session holds the full brief in its own context, so re-sending it
+ * pays for the same words on every attempt — and the longer the brief, the more
+ * of the window it takes from the work. What a resume needs is the delta: where
+ * the card stands, what the operator has asked since, and the one thing the
+ * engine parses back. The safety rules are not repeated but they are not
+ * dropped either: the session is told the full brief still governs it.
+ */
+export function compileWorkflowBriefDelta(
+  input: CompileWorkflowBriefInput,
+): CompiledWorkflowBrief {
+  const { node, column, graph_snapshot: graph } = input;
+  const requests = input.requests ?? [];
+  // A decision is anything already resolved: an answered question or steer, and
+  // an approval, whose resolved status is `approved` or `rejected` rather than
+  // `answered`. Filtering on `answered` alone dropped every approval from the
+  // continuation — the verdict this run was resumed for was the one thing missing.
+  const decisions = [...graph.interactions]
+    .filter(
+      (interaction) =>
+        interaction.node_id === node.id && interaction.response !== null,
+    )
+    .sort((left, right) => compareStrings(left.id, right.id));
+
+  const sections: string[] = [
+    [
+      "# Workflow brief (continuation)",
+      `Node: ${safe(node.id)}; lane: ${safe(column.workflow_state)}; policy version ${column.policy_version}`,
+    ].join("\n"),
+    "The full brief for this card still applies in every part: prohibitions, approval boundaries, workspace limits, tool restrictions, and the rule that the guide never grants authority. Only what changed follows.",
+  ];
+
+  if (requests.length > 0) {
+    sections.push(
+      [
+        "## Requests from the operator",
+        ...requests.map(
+          (request) =>
+            `- ${safe(request.author)} at ${safe(request.created_at)}: ${nodeBody(request.body)}`,
+        ),
+      ].join("\n"),
+    );
+  }
+
+  if (decisions.length > 0) {
+    sections.push(
+      ["## Decisions recorded", ...decisions.map(decisionLine)].join("\n"),
+    );
+  }
+
+  const addedArtifacts = input.input_artifacts ?? [];
+  if (addedArtifacts.length > 0) {
+    sections.push(
+      [
+        "## New artifacts",
+        ...[...addedArtifacts]
+          .sort((left, right) => compareStrings(left.id, right.id))
+          .map((artifact) =>
+            safe(
+              `- ${artifact.id} from ${artifact.node_id} (run ${artifact.run_id}, ${artifact.available ? "available" : "unavailable"})`,
+            ),
+          ),
+      ].join("\n"),
+    );
+  }
+
+  sections.push(
+    [
+      "## Evidence this lane wants",
+      `Artifacts: ${inlineList(column.policy.required_artifacts)}; checks: ${inlineList(column.policy.required_checks)}; exit criteria: ${inlineList(column.policy.exit_criteria)}`,
+    ].join("\n"),
+    "Report a human step on the last line of your answer, exactly: `HUMAN_REQUIRED <kind> <url|-> — <what the person must do>`",
+  );
+
+  const rendered = sections
+    .filter((section) => section !== "")
+    .join("\n\n")
+    .split("\n")
+    .map((line) => safe(line))
+    .join("\n")
+    .concat("\n");
+
+  if (containsCredentialValue(rendered)) {
+    return {
+      text: [
+        `# Workflow brief (continuation)`,
+        `Node: ${safe(node.id)}`,
+        "",
+        REDACTED,
+        "",
+      ].join("\n"),
+      policy_version: column.policy_version,
+      node_id: node.id,
+    };
+  }
+
+  return {
+    text: rendered,
+    policy_version: column.policy_version,
+    node_id: node.id,
+  };
+}
+
+/**
+ * One decided interaction, in the shortest form that still carries the decision.
+ *
+ * The continuation is appended to a session that already read the full request
+ * text, so the id, type, status and approver are restated facts; what the run
+ * needs is the verdict and the sentence that came with it.
+ */
+function decisionLine(interaction: Interaction): string {
+  const verdict =
+    interaction.status === "approved" || interaction.status === "rejected"
+      ? `${interaction.status} by ${interaction.approver_kind ?? "none"}`
+      : (interaction.response?.answer ?? "");
+  const note = interaction.response?.note ?? null;
+  return safe(
+    `- "${interaction.request.title}": ${verdict}${note === null ? "" : ` — ${note}`}`,
+  );
+}
+
+/**
+ * The human hand-off. A run meets steps only a person can take — a sign-in, a
+ * one-time code, a CAPTCHA, a payment confirmation, a file picker — and the one
+ * thing it must not do is try to be that person: a typed password or a solved
+ * challenge is a credential or a policy breach in a transcript. The marker is the
+ * whole protocol; the engine reads the last line of the answer and puts the step
+ * on the card, where the person takes it and runs again.
+ */
+function humanHandoffSection(): string {
+  // The rule and the marker are the protocol. Every prohibition the long form
+  // stated is still here; what went is the essay that restated them. Only a run
+  // that can reach a browser is given this section: without one there is no page
+  // to open, so the marker names a step nobody could take.
+  return [
+    "## Human hand-offs",
+    "A sign-in, a one-time code, a CAPTCHA, a consent or permission prompt on",
+    "someone else's behalf, a payment or card confirmation, a file picker: never",
+    "take one yourself. Never type, invent or guess a password, code, card number",
+    "or signature, never solve or bypass a CAPTCHA, and never accept a payment or",
+    "consent the card did not put in your scope. Stop, and make the last line of",
+    "your answer exactly:",
+    "```",
+    "HUMAN_REQUIRED <kind> <url|-> — <what the person must do>",
+    "```",
+    "kind is login, mfa, captcha, consent, payment, upload, or other; url is - when",
+    "there is no page; the sentence after the dash is one line. Use it only for a",
+    "human step — it is not the shape of any other blocker.",
+    "Name the page: it is opened for them in the browser you used, and the next run finds the step done.",
+  ].join("\n");
 }
 
 function nodeBody(value: string): string {

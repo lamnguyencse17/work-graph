@@ -6,14 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardGraph } from "../src/lib/types";
 import { splitEdgeForInsertion } from "../src/lib/edge-insertion";
 import { InsertNodeDialog } from "../src/components/create-dialogs";
+import * as ids from "./support/ids";
 
 afterEach(cleanup);
 
 const edge: BoardGraph["edges"][number] = {
   id: "e_1",
-  board_id: "b_1",
-  source_node_id: "n_a",
-  target_node_id: "n_c",
+  board_id: ids.boardId("b_1"),
+  source_node_id: ids.nodeId("n_a"),
+  target_node_id: ids.nodeId("n_c"),
   type: "blocks",
   required: true,
   label: "delivery",

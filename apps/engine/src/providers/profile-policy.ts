@@ -1,7 +1,7 @@
 import { type ProviderProfile } from "@work-graph/contracts";
 import type { GraphRepository } from "../graph/repository";
 import type { PlatformDetectionOptions } from "./detection";
-import { effortLevelsFor } from "./effort-levels";
+import type { ProviderRegistry } from "./registry";
 import { HttpError, validationError } from "../http/errors";
 
 /** Provider-profile policy: what a profile may say about itself, and what an edit may
@@ -45,13 +45,20 @@ export function profileNameTaken(platform: string, name: string): HttpError {
 export function assertEffortForPlatform(
   platform: ProviderProfile["platform"],
   effort: string | null,
+  providers: ProviderRegistry,
 ): void {
   if (effort === null) return;
-  if (!(effortLevelsFor(platform) as readonly string[]).includes(effort)) {
+  // A platform this engine does not run offers no level at all: the profile may
+  // still be stored for a machine that does, so the check is "the adapter this
+  // process has registered would refuse this level", not "the level is unknown".
+  const registered = providers.get(platform);
+  if (registered === null) return;
+  const levels = registered.descriptor.effort_levels;
+  if (!(levels as readonly string[]).includes(effort)) {
     throw validationError(`${platform} does not offer effort ${effort}.`, [
       {
         path: ["effort"],
-        message: `Known levels for ${platform}: ${effortLevelsFor(platform).join(", ")}.`,
+        message: `Known levels for ${platform}: ${levels.join(", ")}.`,
       },
     ]);
   }

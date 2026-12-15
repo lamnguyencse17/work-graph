@@ -167,7 +167,7 @@ export type RunCommandSubmission = z.infer<typeof runCommandSubmissionSchema>;
 /** Classifies an untrusted kind before the full payload union is parsed. */
 export const runCommandKindEnvelopeSchema = z
   .object({ kind: runCommandKindSchema })
-  .passthrough();
+  .loose();
 
 type CommandStateFields = {
   readonly state: RunCommandState;

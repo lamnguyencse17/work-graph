@@ -47,7 +47,7 @@ beforeEach(async () => {
   boardId = (board.json() as { id: string }).id;
   // The scratch template's only lane is Done; the card lives there so the brief
   // has a real column and a real policy to render.
-  const stage = graph.listColumns(boardId)[0];
+  const stage = graph.listStageColumns(boardId)[0];
   const node = await request("POST", "/api/nodes", {
     board_id: boardId,
     kind: "work",
@@ -165,6 +165,81 @@ function briefFor(runId: number): string {
   });
 }
 
+describe("a resumed session", () => {
+  it("is sent only what changed since the brief it already holds", () => {
+    insertRun(11, "completed");
+    // A session id is what makes the next attempt a resume rather than a fresh
+    // conversation, so the brief can leave out everything already in it.
+    database.sqlite
+      .prepare("update runs set provider_session_id = 'sess_1' where id = 11")
+      .run();
+
+    const brief = briefFor(11);
+
+    expect(brief).toContain("# Workflow brief (continuation)");
+    expect(brief).toContain("still applies");
+    // The sections a resumed session already holds are the ones it stops paying
+    // for; the safety sentence above is what replaces them.
+    expect(brief).not.toContain("## Approval boundaries");
+    expect(brief).not.toContain("## Workspace scope");
+    expect(brief).not.toContain("## Column policy");
+  });
+
+  it("gives a fresh run the whole brief, because it holds nothing yet", () => {
+    insertRun(12, "completed");
+
+    const brief = briefFor(12);
+
+    expect(brief).toContain("# Workflow brief\n");
+    expect(brief).toContain("## Approval boundaries");
+    expect(brief).toContain("## Workspace scope");
+  });
+});
+
+describe("the reviewer the brief names", () => {
+  it("names the resolved reviewer instead of leaving the worker to guess", async () => {
+    // A worker arguing its case to nobody argues badly: it cannot know what the
+    // reviewer will check. This used to be a hardcoded null.
+    const reviewer = await request("POST", "/api/provider-profiles", {
+      platform: "hermes",
+      name: "Reviewers",
+      models: [{ id: "review-model" }],
+      role_defaults: {
+        worker: null,
+        orchestrator: null,
+        reviewer: "review-model",
+      },
+      tool_permissions: {
+        allowed_tools: ["file"],
+        denied_tools: [],
+        filesystem_scope: "workspace",
+        network_access: false,
+      },
+      effort: "medium",
+    });
+    const reviewerId = (reviewer.json() as { id: string }).id;
+    graph.updateWorkNode(nodeId, {
+      reviewer_profile_id: reviewerId,
+      review_required: true,
+    });
+    insertRun(9, "completed");
+
+    const text = briefFor(9);
+
+    expect(text).toContain(`Profile: ${reviewerId}`);
+    expect(text).toContain("Platform: hermes");
+    expect(text).toContain("Model: review-model");
+  });
+
+  it("says review is not required when the card has no reviewer", () => {
+    insertRun(10, "completed");
+
+    const text = briefFor(10);
+
+    expect(text).toContain("## Reviewer\nStatus: not required");
+  });
+});
+
 describe("a request reaching the run", () => {
   it("quotes the unread request, then never quotes it again", () => {
     const waiting = comments.create({
@@ -198,7 +273,7 @@ describe("a request reaching the run", () => {
     // Without the fallback it would begin as if the card had never run.
     const text = briefFor(4);
     expect(text).toContain("## Prior run");
-    expect(text).toContain("Run: 3");
+    expect(text).toContain("Run 3 (");
   });
 
   it("carries a request again when the run that read it was cancelled", () => {

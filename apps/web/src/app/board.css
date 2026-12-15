@@ -262,6 +262,18 @@
   min-height: 18px;
 }
 
+/* How full a limited lane is, in the row that already answers "how many cards".
+   Over the limit is the fact the limit exists to surface, so it is coloured. */
+.wip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--slate);
+}
+
+.wip-count.over {
+  color: var(--error);
+  font-weight: 600;
+}
+
 .board-column {
   display: flex;
   /* Shrinks from its 292px basis before the board scrolls, so the lanes that
@@ -342,12 +354,12 @@
 
 .column-summary .waiting {
   color: #a84400;
-  background: #fff0e6;
+  background: var(--warning-bg);
 }
 
 .column-summary .failed {
   color: #a61b1b;
-  background: #fff0f0;
+  background: var(--danger-bg);
 }
 
 /* The frame owns the lane's rule so a Show more control sits inside the
@@ -525,7 +537,7 @@
 }
 
 .card-delete:hover {
-  background: #fff0f0;
+  background: var(--danger-bg);
   color: #a61b1b;
 }
 
@@ -563,6 +575,20 @@
   color: var(--slate);
 }
 
+/* The grip is the only way to start a drag, so it stays present rather than
+   disappearing on idle cards; it rests faint and comes up when the card is under
+   the pointer or the keyboard focus is inside it. */
+.drag-handle {
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}
+
+.draggable-node:hover .drag-handle,
+.draggable-node:focus-within .drag-handle,
+.drag-handle:focus-visible {
+  opacity: 1;
+}
+
 .drag-handle:active {
   cursor: grabbing;
 }
@@ -598,6 +624,16 @@
   border-left: 3px solid var(--warning);
 }
 
+/* The card's state, readable from the edge of the board without reading the text:
+   a card being worked on is marked, and a failed one is marked differently. */
+.node-card.active {
+  border-left: 3px solid var(--primary);
+}
+
+.node-card.failed {
+  border-left: 3px solid var(--error);
+}
+
 .node-card-topline,
 .node-meta,
 .node-card-footer,
@@ -610,7 +646,7 @@
 
 .node-card-topline {
   justify-content: space-between;
-  color: var(--warning);
+  color: var(--warning-ink);
 }
 
 .node-meta,
@@ -641,12 +677,12 @@
 
 .run-state.waiting {
   color: #a84400;
-  background: #fff0e6;
+  background: var(--warning-bg);
 }
 
 .run-state.failed {
   color: #a61b1b;
-  background: #fff0f0;
+  background: var(--danger-bg);
 }
 
 /*
@@ -657,13 +693,13 @@
 
 .button.danger {
   border-color: #f0b4b4;
-  background: #fff5f5;
+  background: var(--danger-bg-soft);
   color: #a61b1b;
 }
 
 .button.danger:hover:not(:disabled) {
   border-color: #d64545;
-  background: #ffe9e9;
+  background: var(--danger-bg-strong);
 }
 
 .template-choice {
@@ -796,7 +832,7 @@
 
 .stage-danger-refusal {
   border-color: #ffc9c9;
-  background: #fff5f5;
+  background: var(--danger-bg-soft);
 }
 
 /* ------------------------------------------------------------------ */
@@ -841,7 +877,7 @@
 }
 
 .settings-tab:disabled {
-  color: var(--muted, var(--slate));
+  color: var(--ink-muted);
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -1051,7 +1087,7 @@
 
 .field-error {
   margin: 0;
-  color: var(--error);
+  color: var(--danger-ink);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1196,4 +1232,28 @@
 
 .board-view::-webkit-scrollbar-thumb:hover {
   background: var(--steel);
+}
+
+/* A refused move, said on the board where the move happened. */
+.board-refusal {
+  position: sticky;
+  left: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--warning-tint, var(--surface));
+  font-size: 13px;
+}
+
+.board-refusal button {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
 }

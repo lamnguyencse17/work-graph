@@ -5,7 +5,7 @@ import {
   useId,
   useRef,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
   type ReactNode,
 } from "react";
 import { X } from "lucide-react";
@@ -96,7 +96,15 @@ export function DialogFrame({
   }, []);
 
   return (
-    <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
+    <div
+      className="dialog-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        // Only a press on the backdrop closes: the dialog stops being the target
+        // the moment the press lands inside it.
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <section
         ref={dialogRef}
         className={wide ? "dialog dialog-wide" : "dialog"}
@@ -104,7 +112,6 @@ export function DialogFrame({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="dialog-header">
           <h2 id={titleId}>{title}</h2>
@@ -123,6 +130,54 @@ export function DialogFrame({
   );
 }
 
+/**
+ * The templates a board can start from. The list is data, so the dialog cannot
+ * offer a template the engine does not have: `boardTemplateSchema` is the one
+ * enum both sides read, and every entry here is one of its members.
+ */
+const BOARD_TEMPLATE_CHOICES: ReadonlyArray<{
+  readonly template: BoardTemplate;
+  readonly label: string;
+  readonly summary: string;
+}> = [
+  {
+    template: "default",
+    label: "Template",
+    summary:
+      "Six stages ready to run: Triage, Ready, Running, Review, Done, Archived.",
+  },
+  {
+    template: "scratch",
+    label: "Scratch",
+    summary:
+      "Build the workflow yourself, starting from the definition of done.",
+  },
+  {
+    template: "software",
+    label: "Software engineering",
+    summary:
+      "Intake, Ready to implement, Implementing, Code review, Merged, Archived. Review asks for a diff and the tests that ran.",
+  },
+  {
+    template: "research",
+    label: "Research and synthesis",
+    summary:
+      "Question, Sources ready, Synthesizing, Peer review, Published, Archived. Review asks for sources and traceable claims.",
+  },
+  {
+    template: "writing",
+    label: "Content and writing",
+    summary:
+      "Brief, Draft ready, Drafting, Editorial review, Published, Archived. Review asks for the draft and a style check.",
+  },
+  {
+    template: "ops",
+    label: "Operations and triage",
+    summary:
+      "Intake, Runbook ready, Executing, Verification, Resolved, Archived. Verification asks for a change log and evidence.",
+  },
+];
+
 export function CreateBoardDialog({
   onClose,
   onCreate,
@@ -135,7 +190,7 @@ export function CreateBoardDialog({
   const [template, setTemplate] = useState<BoardTemplate>("default");
   const [pending, setPending] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     try {
@@ -150,7 +205,12 @@ export function CreateBoardDialog({
 
   return (
     <DialogFrame title="Create board" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <label>
           Name
           <input
@@ -171,38 +231,22 @@ export function CreateBoardDialog({
         </label>
         <fieldset className="template-choice">
           <legend>Start from</legend>
-          <label className="template-option">
-            <input
-              type="radio"
-              name="board-template"
-              value="default"
-              checked={template === "default"}
-              onChange={() => setTemplate("default")}
-            />
-            <span>
-              <strong>Template</strong>
-              <span>
-                Six stages ready to run: Triage, Ready, Running, Review, Done,
-                Archived.
-              </span>
-            </span>
-          </label>
-          <label className="template-option">
-            <input
-              type="radio"
-              name="board-template"
-              value="scratch"
-              checked={template === "scratch"}
-              onChange={() => setTemplate("scratch")}
-            />
-            <span>
-              <strong>Scratch</strong>
-              <span>
-                Build the workflow yourself, starting from the definition of
-                done.
-              </span>
-            </span>
-          </label>
+          {BOARD_TEMPLATE_CHOICES.map((choice) => (
+            <div className="template-option" key={choice.template}>
+              <input
+                id={`board-template-${choice.template}`}
+                type="radio"
+                name="board-template"
+                value={choice.template}
+                checked={template === choice.template}
+                onChange={() => setTemplate(choice.template)}
+              />
+              <label htmlFor={`board-template-${choice.template}`}>
+                <strong>{choice.label}</strong>
+                <span>{choice.summary}</span>
+              </label>
+            </div>
+          ))}
         </fieldset>
         {template === "scratch" ? (
           <div className="template-preview" aria-label="What scratch creates">
@@ -261,7 +305,7 @@ export function InsertNodeDialog({
   const [error, setError] = useState<string | null>(null);
   const canSubmit = title.trim().length > 0;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     setPending(true);
@@ -282,7 +326,12 @@ export function InsertNodeDialog({
 
   return (
     <DialogFrame title="Insert node" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <p>
           Insert between <strong>{sourceTitle}</strong> and{" "}
           <strong>{targetTitle}</strong>. The new work node stays between
@@ -349,7 +398,7 @@ export function AddTaskDialog({
   const stage = stages.find((candidate) => candidate.id === stageId) ?? null;
   const canSubmit = title.trim().length > 0 && stage !== null;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit || stage === null) return;
     setPending(true);
@@ -377,7 +426,12 @@ export function AddTaskDialog({
 
   return (
     <DialogFrame title="Add task" onClose={onClose}>
-      <form className="dialog-body" onSubmit={submit}>
+      <form
+        className="dialog-body"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <label>
           Title
           <input

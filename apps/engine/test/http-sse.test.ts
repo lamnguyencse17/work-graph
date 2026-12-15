@@ -14,6 +14,7 @@ import { GraphRepository } from "../src/graph/repository";
 import { registerSseRoute, SSE_REPLAY_LIMIT } from "../src/http/sse";
 import { queueCapacityFor } from "../src/http/sse-transport";
 import { RunRepository } from "../src/runs/repository";
+import * as ids from "./support/ids";
 
 const TOKEN = "sse-test-token";
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
@@ -30,7 +31,7 @@ let boardId: string;
 
 function appendEvent(id: number) {
   const event = runs.appendEvent({
-    board_id: boardId,
+    board_id: ids.boardId(boardId),
     node_id: null,
     run_id: null,
     type: "engine.ready",
@@ -94,7 +95,7 @@ beforeEach(async () => {
   runs = new RunRepository(database);
   broker = new EventBroker();
   const board = graph.createBoard({
-    id: "b_sse",
+    id: ids.boardId("b_sse"),
     name: "SSE",
     goal: "Verify durable streaming.",
     default_executor_profile_id: null,

@@ -2,13 +2,13 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { ProviderEffort } from "@work-graph/contracts";
+import { isRecord } from "@work-graph/contracts";
+import type { Platform, ProviderEffort } from "@work-graph/contracts";
 import {
   resolveBinaryPath,
   type BinaryLookupOptions,
   type BinarySource,
 } from "./binary-lookup";
-import { effortLevelsFor } from "./effort-levels";
 import {
   parseHermesProfileList,
   type HermesCommandResult,
@@ -22,8 +22,7 @@ const COMMAND_OUTPUT_LIMIT = 65_536;
 /** One platform's picker stays usable; the endpoint is a form filler, not an index. */
 const MODEL_LIMIT = 100;
 
-export type PlatformName = "hermes" | "claude";
-export const PLATFORM_ORDER: readonly PlatformName[] = ["hermes", "claude"];
+export type PlatformName = Platform;
 export type PlatformModelSource =
   "configured" | "endpoint" | "catalog" | "documented";
 
@@ -57,7 +56,7 @@ export interface DetectedPlatform {
 }
 
 export interface PlatformDetectionOptions {
-  /** Platforms whose adapter is enabled in this process. Omitted means both. */
+  /** Platforms whose adapter is enabled in this process. Omitted means all. */
   readonly enabled?: readonly PlatformName[];
   /** Overridable so tests read their own home instead of this machine's. */
   readonly homeDirectory?: string;
@@ -66,6 +65,23 @@ export interface PlatformDetectionOptions {
   readonly hermesBinary?: string;
   readonly claudeBinary?: string;
   readonly runHermesCommand?: HermesCommandRunner;
+  /**
+   * Bound on one CLI probe. The production default is short by design; a test
+   * on a busy host passes a wider window so a slow spawn is not read as a
+   * missing binary.
+   */
+  readonly commandTimeoutMs?: number;
+  /**
+   * The endpoint an HTTP provider listens on, when one is configured. A provider
+   * that has no process has no binary to resolve, so its launch surface is the
+   * address detection asks.
+   */
+  readonly endpointBaseUrl?: string;
+  /** Reads the model ids an HTTP endpoint advertises. Injectable for tests. */
+  readonly probeEndpointModels?: (
+    baseUrl: string,
+    timeoutMs: number,
+  ) => Promise<readonly string[]>;
 }
 
 export interface PlatformsResponse {
@@ -90,10 +106,6 @@ function lookupOptions(
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readJson(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as unknown;
@@ -106,12 +118,12 @@ function readJson(path: string): unknown {
  * Runs one probe with a hard five-second bound. A missing, unexecutable, or
  * over-budget binary answers "nothing" rather than failing the whole call.
  */
-function createProbe(binary: string) {
+function createProbe(binary: string, timeoutMs = COMMAND_TIMEOUT_MS) {
   return async (args: string[]): Promise<HermesCommandResult> => {
     try {
       const result = await execFileAsync(binary, args, {
         encoding: "utf8",
-        timeout: COMMAND_TIMEOUT_MS,
+        timeout: timeoutMs,
         maxBuffer: COMMAND_OUTPUT_LIMIT,
         shell: false,
       });
@@ -245,9 +257,12 @@ async function detectHermes(
   home: string,
   binaryName: string,
   options: PlatformDetectionOptions,
+  context: DetectionContext,
 ): Promise<DetectedPlatform> {
   const binary = resolveBinaryPath(binaryName, lookupOptions(home, options));
-  const run = options.runHermesCommand ?? createProbe(binary.path);
+  const run =
+    options.runHermesCommand ??
+    createProbe(binary.path, options.commandTimeoutMs);
   // A binary that was not found is reported as such: spawning a bare name would
   // search this process's PATH for a CLI the person does not have.
   const models =
@@ -268,7 +283,7 @@ async function detectHermes(
     platform: "hermes",
     binary: { path: binary.path, source: binary.source },
     models,
-    effort_levels: effortLevelsFor("hermes"),
+    effort_levels: context.effortLevels,
   };
 }
 
@@ -284,12 +299,15 @@ function documentedClaudeModels(): DetectedModel[] {
  * be read, or names none of them, the documented list is the answer rather than
  * an empty picker.
  */
-async function claudeModels(binary: {
-  readonly path: string;
-  readonly source: BinarySource;
-}): Promise<DetectedModel[]> {
+async function claudeModels(
+  binary: {
+    readonly path: string;
+    readonly source: BinarySource;
+  },
+  timeoutMs?: number,
+): Promise<DetectedModel[]> {
   if (binary.source === "not_found") return documentedClaudeModels();
-  const help = await createProbe(binary.path)(["--help"]);
+  const help = await createProbe(binary.path, timeoutMs)(["--help"]);
   if (help.exitCode !== 0 || help.stdout.trim() === "") {
     return documentedClaudeModels();
   }
@@ -308,13 +326,86 @@ async function detectClaude(
   home: string,
   binaryName: string,
   options: PlatformDetectionOptions,
+  context: DetectionContext,
 ): Promise<DetectedPlatform> {
   const binary = resolveBinaryPath(binaryName, lookupOptions(home, options));
   return {
     platform: "claude",
     binary: { path: binary.path, source: binary.source },
-    models: collect(await claudeModels(binary)),
-    effort_levels: effortLevelsFor("claude"),
+    models: collect(await claudeModels(binary, options.commandTimeoutMs)),
+    effort_levels: context.effortLevels,
+  };
+}
+
+/** What a descriptor passes in besides the machine's own options. */
+export interface DetectionContext {
+  /** The levels the descriptor declares, reported as what the platform offers. */
+  readonly effortLevels: readonly ProviderEffort[];
+}
+
+/** Hermes on this machine: its binary, its profiles, its cached model lists. */
+export function detectHermesPlatform(context: {
+  readonly home: string;
+  readonly options: PlatformDetectionOptions;
+  readonly effortLevels: readonly ProviderEffort[];
+}): Promise<DetectedPlatform> {
+  return detectHermes(
+    context.home,
+    context.options.hermesBinary ?? "hermes",
+    context.options,
+    { effortLevels: context.effortLevels },
+  );
+}
+
+/** Claude Code on this machine: its binary and the aliases its help names. */
+export function detectClaudePlatform(context: {
+  readonly home: string;
+  readonly options: PlatformDetectionOptions;
+  readonly effortLevels: readonly ProviderEffort[];
+}): Promise<DetectedPlatform> {
+  return detectClaude(
+    context.home,
+    context.options.claudeBinary ?? "claude",
+    context.options,
+    { effortLevels: context.effortLevels },
+  );
+}
+
+/**
+ * A provider that answers over HTTP rather than as a child process.
+ *
+ * It has no binary to resolve: the address it was configured with is its launch
+ * surface, and the models it will run are whatever that endpoint advertises. An
+ * endpoint that does not answer is reported as absent rather than as a failure,
+ * exactly like a missing CLI: the form shows what exists.
+ */
+export async function detectEndpointPlatform(context: {
+  readonly platform: Platform;
+  readonly home: string;
+  readonly options: PlatformDetectionOptions;
+  readonly effortLevels: readonly ProviderEffort[];
+}): Promise<DetectedPlatform> {
+  const baseUrl = context.options.endpointBaseUrl?.trim() ?? "";
+  if (baseUrl === "") {
+    return {
+      platform: context.platform,
+      // No address configured is the HTTP provider's "not installed".
+      binary: { path: "", source: "not_found" },
+      models: [],
+      effort_levels: context.effortLevels,
+    };
+  }
+  const timeoutMs = context.options.commandTimeoutMs ?? COMMAND_TIMEOUT_MS;
+  const probe = context.options.probeEndpointModels;
+  const ids =
+    probe === undefined ? [] : await probe(baseUrl, timeoutMs).catch(() => []);
+  return {
+    platform: context.platform,
+    binary: { path: baseUrl, source: "absolute" },
+    models: collect(
+      ids.map((id) => ({ id, source: "endpoint" as const, provider: baseUrl })),
+    ),
+    effort_levels: context.effortLevels,
   };
 }
 
@@ -322,20 +413,43 @@ async function detectClaude(
  * Answers "what can this machine run" from files and short probes only. It
  * never reads a credential: a source that would need a key is absent, not
  * fetched.
+ *
+ * The platforms and their probes are the registered descriptors, so this
+ * endpoint and the adapters the engine can actually start cannot disagree about
+ * which platforms exist.
  */
 export async function detectPlatforms(
   options: PlatformDetectionOptions = {},
+  descriptors: readonly DetectedPlatformDescriptor[],
 ): Promise<PlatformsResponse> {
   const home = options.homeDirectory ?? process.env.HOME ?? "";
-  const enabled = new Set<PlatformName>(options.enabled ?? PLATFORM_ORDER);
+  const enabled = new Set<PlatformName>(
+    options.enabled ?? descriptors.map((descriptor) => descriptor.platform),
+  );
   const platforms: DetectedPlatform[] = [];
-  for (const platform of PLATFORM_ORDER) {
-    if (!enabled.has(platform)) continue;
+  for (const descriptor of descriptors) {
+    if (!enabled.has(descriptor.platform)) continue;
     platforms.push(
-      platform === "hermes"
-        ? await detectHermes(home, options.hermesBinary ?? "hermes", options)
-        : await detectClaude(home, options.claudeBinary ?? "claude", options),
+      await descriptor.detect({
+        home,
+        options,
+        effortLevels: descriptor.effort_levels,
+      }),
     );
   }
   return { platforms };
+}
+
+/**
+ * The part of a provider descriptor detection reads. Stated structurally so
+ * this module does not import the registry that imports it.
+ */
+export interface DetectedPlatformDescriptor {
+  readonly platform: PlatformName;
+  readonly effort_levels: readonly ProviderEffort[];
+  readonly detect: (context: {
+    readonly home: string;
+    readonly options: PlatformDetectionOptions;
+    readonly effortLevels: readonly ProviderEffort[];
+  }) => Promise<DetectedPlatform>;
 }

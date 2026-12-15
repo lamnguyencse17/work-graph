@@ -22,6 +22,26 @@ const express = (
   ceiling: string[] = CEILING,
 ) => expressToolsets(hermesToolGrant(permissions(overrides) as never), ceiling);
 
+const LANE_CEILING = [
+  "file",
+  "web",
+  "browser",
+  "skills",
+  "terminal",
+  "delegation",
+  "todo",
+];
+
+const expressLane = (
+  lane: { browser: boolean | null; skills: boolean | null },
+  overrides: Record<string, unknown> = {},
+  ceiling: string[] = LANE_CEILING,
+) =>
+  expressToolsets(
+    hermesToolGrant(permissions(overrides) as never, lane),
+    ceiling,
+  );
+
 describe("expressToolsets", () => {
   it("gives a workspace profile that grants no network the file and todo toolsets", () => {
     // The ordinary profile: the form starts with no tool list, scope workspace, no
@@ -98,5 +118,53 @@ describe("expressToolsets", () => {
     expect(toolsetRefusal(expression, profileNamed("Mcp"))).toContain(
       "grants no tool class that a Hermes toolset can carry",
     );
+  });
+});
+
+describe("expressToolsets with a lane", () => {
+  it("adds the browser toolset a lane grants where the profile has no network", () => {
+    const expression = expressLane(
+      { browser: true, skills: null },
+      { allowed_tools: ["Read"], network_access: false },
+    );
+
+    expect(expression.toolsets).toContain("browser");
+    expect(expression.blocked).toEqual([]);
+    expect(toolsetRefusal(expression, profileNamed("Researcher"))).toBeNull();
+  });
+
+  it("refuses a lane browser grant the engine was not started with", () => {
+    // The ceiling is what the operator configured. Narrowing silently would run a
+    // child whose brief promises a browser it was never given.
+    const expression = expressLane(
+      { browser: true, skills: null },
+      { allowed_tools: ["Read"], network_access: false },
+      ["file", "todo"],
+    );
+
+    expect(expression.blocked).toContain("browser");
+    expect(toolsetRefusal(expression, profileNamed("Researcher"))).toContain(
+      "needs the Hermes toolset browser",
+    );
+  });
+
+  it("adds the skills toolset a lane grants", () => {
+    const expression = expressLane(
+      { browser: null, skills: true },
+      { allowed_tools: ["Read"], network_access: false },
+    );
+
+    expect(expression.toolsets).toContain("skills");
+    expect(toolsetRefusal(expression, profileNamed("Writer"))).toBeNull();
+  });
+
+  it("drops the web toolset a lane refuses even with network on the profile", () => {
+    const expression = expressLane(
+      { browser: false, skills: null },
+      { allowed_tools: [], network_access: true },
+    );
+
+    expect(expression.toolsets).not.toContain("web");
+    expect(expression.toolsets).toContain("file");
   });
 });

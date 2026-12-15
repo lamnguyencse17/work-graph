@@ -27,7 +27,7 @@ const bodySchema = z
   .min(1)
   .max(4_000)
   .refine((value) => value.trim().length > 0, {
-    message: "a question must say something",
+    error: "a question must say something",
   });
 
 /** A screenshot is the usual way a person shows a card's defect; four is plenty. */
@@ -53,7 +53,7 @@ export const questionAttachmentInputSchema = z
       .min(1)
       .max(200)
       .refine((value) => !value.includes("/") && !value.includes("\\"), {
-        message: "an attachment name is a file name, not a path",
+        error: "an attachment name is a file name, not a path",
       }),
     media_type: questionAttachmentMediaTypeSchema,
     data_base64: z.string().min(1),

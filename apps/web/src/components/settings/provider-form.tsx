@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type {
-  FilesystemScope,
-  ProviderRoleDefaults,
-  ProviderRoleEfforts,
-  ToolPermissions,
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
+import {
+  providerEffortSchema,
+  type FilesystemScope,
+  type ProviderEffort,
+  type ProviderRoleDefaults,
+  type ProviderRoleEfforts,
+  type ToolPermissions,
 } from "@work-graph/contracts";
 import { useBoard } from "../board-context";
 import { ErrorList } from "../error-list";
@@ -58,6 +60,20 @@ const FILESYSTEM_OPTIONS: ReadonlyArray<{
   { value: "read_only", label: "Read only — inspect files, change nothing" },
   { value: "none", label: "None — no filesystem access" },
 ];
+
+/**
+ * A level the contract accepts, or null for "the model's own".
+ *
+ * The select offers the platform's advertised levels, which come from a CLI and
+ * are plain strings. The request body is typed by the schema the engine
+ * validates, so a level the contract does not know is a payload the engine would
+ * refuse: reading the choice through that schema keeps the two in one place.
+ */
+function contractEffort(value: string | undefined): ProviderEffort | null {
+  if (value === undefined) return null;
+  const parsed = providerEffortSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
 export function ProviderProfileForm({
   profile,
@@ -226,7 +242,7 @@ export function ProviderProfileForm({
     }));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !canSubmit) return;
     setPending(true);
@@ -241,8 +257,7 @@ export function ProviderProfileForm({
       name: name.trim(),
       models: models.map((id) => ({
         id,
-        effort:
-          efforts[id] === undefined || efforts[id] === "" ? null : efforts[id],
+        effort: contractEffort(efforts[id]),
         // Detection knows where an id came from; a hand-typed one does not.
         provider: detectedProviders[id] ?? null,
       })),
@@ -273,7 +288,9 @@ export function ProviderProfileForm({
     <form
       ref={formRef}
       className="dialog-body profile-form"
-      onSubmit={submit}
+      onSubmit={(event) => {
+        void submit(event);
+      }}
       aria-label={
         profile === undefined ? "Add provider profile" : "Edit provider profile"
       }

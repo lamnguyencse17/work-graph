@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   closeDatabase,
@@ -85,7 +85,7 @@ beforeEach(async () => {
     template: "scratch",
   });
   const boardId = (board.json() as { id: string }).id;
-  const stage = graph.listColumns(boardId)[0];
+  const stage = graph.listStageColumns(boardId)[0];
   const node = await request("POST", "/api/nodes", {
     board_id: boardId,
     kind: "work",
@@ -255,6 +255,80 @@ describe("handing a question to a run", () => {
     expect(questions.get(questionId)?.escalated_run_id).toBe(body.run.id);
   });
 
+  it("starts no run when the hand-over cannot be recorded", async () => {
+    // The hand-over is the link between the question and the run that answers it.
+    // Committing the run and then failing to write the link leaves a question
+    // pointing at nothing and a run nobody can tie back to it, so the link is
+    // written inside the same transaction as the run and the comment.
+    const asked_ = await request("POST", `/api/nodes/${nodeId}/questions`, {
+      body: "Which commit introduced the away rule?",
+    });
+    const questionId = (asked_.json() as { question: { id: string } }).question
+      .id;
+    expect((await settled(questionId))?.status).toBe("answered");
+    const runsBefore = new RunRepository(database).listRuns(nodeId).length;
+
+    const link = vi.spyOn(questions, "handedTo").mockImplementation(() => {
+      throw new Error("the link could not be written");
+    });
+    const handed = await request(
+      "POST",
+      `/api/nodes/${nodeId}/questions/${questionId}/escalate`,
+      {},
+    );
+    link.mockRestore();
+
+    expect(handed.status).toBe(500);
+    expect(new RunRepository(database).listRuns(nodeId)).toHaveLength(
+      runsBefore,
+    );
+    const thread = await request("GET", `/api/nodes/${nodeId}/comments`);
+    const comments = (thread.json() as { comments: { body: string }[] })
+      .comments;
+    expect(
+      comments.some((comment) =>
+        comment.body.includes("A question asked beside the card"),
+      ),
+    ).toBe(false);
+  });
+
+  it("leaves no comment behind when the hand-off cannot start a run", async () => {
+    // The hand-off writes the question into the card's thread and then starts a
+    // run. When the start is refused, the refusal must take the comment with it:
+    // a card left holding a request for a run that does not exist reads as work
+    // in flight that nobody is doing.
+    const asked_ = await request("POST", `/api/nodes/${nodeId}/questions`, {
+      body: "Which commit introduced the away rule?",
+    });
+    const questionId = (asked_.json() as { question: { id: string } }).question
+      .id;
+    expect((await settled(questionId))?.status).toBe("answered");
+
+    // A live run on the node is what makes the second start a refusal.
+    const live = await request("POST", `/api/nodes/${nodeId}/runs`, {});
+    expect(live.status).toBe(201);
+    const before = (
+      (await request("GET", `/api/nodes/${nodeId}/comments`)).json() as {
+        comments: unknown[];
+      }
+    ).comments.length;
+
+    const handed = await request(
+      "POST",
+      `/api/nodes/${nodeId}/questions/${questionId}/escalate`,
+      {},
+    );
+
+    expect(handed.status).toBe(409);
+    const after = (
+      (await request("GET", `/api/nodes/${nodeId}/comments`)).json() as {
+        comments: unknown[];
+      }
+    ).comments.length;
+    expect(after).toBe(before);
+    expect(questions.get(questionId)?.escalated_run_id).toBeNull();
+  });
+
   it("refuses to hand over a question that is still being answered", async () => {
     // A row that is still open is the one state the hand-off must refuse: the
     // runner owns it, and a run started now would race the answer being written.
@@ -300,7 +374,7 @@ describe("asking a question beside a card", () => {
     const blocked = new Promise<string>((resolve) => {
       release = () => resolve("Answered late.");
     });
-    app.close();
+    await app.close();
     const runs = new RunRepository(database);
     app = buildServer({
       database,
@@ -325,9 +399,9 @@ describe("asking a question beside a card", () => {
     expect(response.status).toBe(202);
     expect(questions.list(nodeId)[0]?.status).not.toBe("answered");
     release();
-    void (await settled(
+    await settled(
       (response.json() as { question: { id: string } }).question.id,
-    ));
+    );
   });
 
   it("refuses a second question while one is open", async () => {
@@ -367,7 +441,7 @@ describe("asking a question beside a card", () => {
       "QUESTION_OPEN",
     );
     release();
-    void (await settled(questions.list(nodeId)[0]!.id));
+    await settled(questions.list(nodeId)[0]!.id);
   });
 
   it("refuses an empty question and one carrying a credential", async () => {
@@ -458,7 +532,7 @@ describe("asking a question beside a card", () => {
     // Announcing is bookkeeping. It runs after the row is written, so a failure
     // there must not relabel the answer or announce a second time.
     const reported: unknown[] = [];
-    app.close();
+    await app.close();
     const runs = new RunRepository(database);
     const announced: string[] = [];
     app = buildServer({

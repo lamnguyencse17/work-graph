@@ -1,4 +1,24 @@
+import {
+  RUN_STATUS_CLASS,
+  actorTypeSchema,
+  artifactStatusSchema,
+  boardStatusSchema,
+  checkStatusSchema,
+  commentAuthorSchema,
+  edgeTypeSchema,
+  interactionStatusSchema,
+  interactionTypeSchema,
+  nodeKindSchema,
+  platformSchema,
+  retryabilitySchema,
+  runCommandKindSchema,
+  runCommandStateSchema,
+  runRelationSchema,
+  runRoleSchema,
+  runStatusSchema,
+} from "@work-graph/contracts";
 import { sql } from "drizzle-orm";
+import { sqlIn, sqlList } from "./sql-enum";
 import {
   type AnySQLiteColumn,
   check,
@@ -13,16 +33,17 @@ import {
 const ISO_TIMESTAMP_GLOB_SQL = sql.raw(
   "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'",
 );
-const LIVE_RUN_STATUSES_SQL = sql.raw(
-  "('queued','starting','running','paused','waiting_input','waiting_approval','review','completing')",
+// Read from the contracts rather than restated: a status added there is a value
+// this database accepts, and one removed stops being insertable in the same edit.
+const LIVE_RUN_STATUSES_SQL = sqlList(
+  runStatusSchema.options.filter((status) => {
+    const statusClass = RUN_STATUS_CLASS[status];
+    return statusClass === "pre_start" || statusClass === "active";
+  }),
 );
-const RUN_STATUSES_SQL = sql.raw(
-  "('queued','starting','running','paused','waiting_input','waiting_approval','review','completing','completed','failed','cancelled','reclaimed')",
-);
-const RUN_COMMAND_KINDS_SQL = sql.raw("('interrupt','steer','answer')");
-const RUN_COMMAND_STATES_SQL = sql.raw(
-  "('accepted','claimed','applied','rejected','expired','abandoned')",
-);
+const RUN_STATUSES_SQL = sqlList(runStatusSchema.options);
+const RUN_COMMAND_KINDS_SQL = sqlList(runCommandKindSchema.options);
+const RUN_COMMAND_STATES_SQL = sqlList(runCommandStateSchema.options);
 
 export const providerProfiles = sqliteTable(
   "provider_profiles",
@@ -45,7 +66,7 @@ export const providerProfiles = sqliteTable(
   (table) => [
     check(
       "provider_profiles_platform_check",
-      sql`${table.platform} in ('hermes', 'claude')`,
+      sqlIn(table.platform, platformSchema),
     ),
     check(
       "provider_profiles_created_at_check",
@@ -157,7 +178,7 @@ export const nodes = sqliteTable(
       .where(sql`kind = 'stage'`),
     index("nodes_stage_node_idx").on(table.stageNodeId),
     index("nodes_parent_idx").on(table.parentNodeId),
-    check("nodes_kind_check", sql`${table.kind} in ('stage', 'work')`),
+    check("nodes_kind_check", sqlIn(table.kind, nodeKindSchema)),
     check(
       "nodes_stage_config_check",
       sql`(${table.kind} = 'stage' and ${table.stageJson} is not null and ${table.stageNodeId} is null) or (${table.kind} = 'work' and ${table.stageJson} is null)`,
@@ -207,10 +228,7 @@ export const edges = sqliteTable(
       table.type,
     ),
     index("edges_target_type_idx").on(table.targetNodeId, table.type),
-    check(
-      "edges_type_check",
-      sql`${table.type} in ('blocks', 'decomposes', 'informs', 'follows', 'relates')`,
-    ),
+    check("edges_type_check", sqlIn(table.type, edgeTypeSchema)),
     check(
       "edges_not_self_check",
       sql`${table.sourceNodeId} <> ${table.targetNodeId}`,
@@ -239,10 +257,7 @@ export const workspaces = sqliteTable(
   },
   (table) => [
     uniqueIndex("workspaces_node_unique").on(table.nodeId),
-    check(
-      "workspaces_status_check",
-      sql`${table.status} in ('active', 'paused', 'archived')`,
-    ),
+    check("workspaces_status_check", sqlIn(table.status, boardStatusSchema)),
     check(
       "workspaces_created_at_check",
       sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
@@ -302,16 +317,14 @@ export const runs = sqliteTable(
       .where(sql`${table.status} in ${LIVE_RUN_STATUSES_SQL}`),
     index("runs_node_created_idx").on(table.nodeId, table.createdAt),
     index("runs_status_lease_idx").on(table.status, table.leaseExpiresAt),
-    check(
-      "runs_platform_check",
-      sql`${table.platform} in ('hermes', 'claude')`,
-    ),
-    check(
-      "runs_role_check",
-      sql`${table.role} in ('worker', 'orchestrator', 'reviewer')`,
-    ),
+    check("runs_platform_check", sqlIn(table.platform, platformSchema)),
+    check("runs_role_check", sqlIn(table.role, runRoleSchema)),
     check("runs_attempt_check", sql`${table.attempt} >= 1`),
     check("runs_status_check", sql`${table.status} in ${RUN_STATUSES_SQL}`),
+    check(
+      "runs_retryability_check",
+      sqlIn(table.retryability, retryabilitySchema),
+    ),
     check(
       "runs_created_at_check",
       sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
@@ -331,6 +344,32 @@ export const runs = sqliteTable(
     check(
       "runs_ended_at_check",
       sql`${table.endedAt} is null or ${table.endedAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    check(
+      "runs_heartbeat_at_check",
+      sql`${table.heartbeatAt} is null or ${table.heartbeatAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    // A run that ended before it started is a clock or a caller that cannot be
+    // trusted with either timestamp.
+    check(
+      "runs_time_order_check",
+      sql`${table.startedAt} is null or ${table.endedAt} is null or ${table.startedAt} <= ${table.endedAt}`,
+    ),
+    // A run never reviews itself, and a reviewer is exactly a run with a subject.
+    // The trigger beside these in 0025 fixes the identity columns; this fixes the
+    // relation between a run and the one it reads.
+    check(
+      "runs_reviewed_run_not_self_check",
+      sql`${table.reviewedRunId} is null or ${table.reviewedRunId} <> ${table.id}`,
+    ),
+    check(
+      "runs_review_relation_check",
+      sql`(${table.role} = 'reviewer') = (${table.reviewedRunId} is not null)`,
+    ),
+    check(
+      "runs_lineage_not_self_check",
+      sql`(${table.retryOfRunId} is null or ${table.retryOfRunId} <> ${table.id})
+        and (${table.continuationOfRunId} is null or ${table.continuationOfRunId} <> ${table.id})`,
     ),
   ],
 );
@@ -501,7 +540,12 @@ export const events = sqliteTable(
     // append-only trigger already refuses to delete it. A cascade here would turn every
     // node deletion into a constraint failure instead of a fact that happened.
     nodeId: text("node_id"),
-    runId: integer("run_id").references(() => runs.id, { onDelete: "cascade" }),
+    // `set null`, for the same reason: the run goes, the statement about it stays.
+    // This used to cascade, which meant deleting a card with runs aborted on its own
+    // audit trail.
+    runId: integer("run_id").references(() => runs.id, {
+      onDelete: "set null",
+    }),
     type: text("type").notNull(),
     actorType: text("actor_type").notNull(),
     actorId: text("actor_id").notNull(),
@@ -512,10 +556,7 @@ export const events = sqliteTable(
     index("events_board_id_idx").on(table.boardId, table.id),
     index("events_run_id_idx").on(table.runId, table.id),
     index("events_node_id_idx").on(table.nodeId, table.id),
-    check(
-      "events_actor_type_check",
-      sql`${table.actorType} in ('human', 'orchestrator', 'worker', 'engine')`,
-    ),
+    check("events_actor_type_check", sqlIn(table.actorType, actorTypeSchema)),
     check(
       "events_created_at_check",
       sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
@@ -555,13 +596,10 @@ export const interactions = sqliteTable(
   (table) => [
     index("interactions_node_status_idx").on(table.nodeId, table.status),
     index("interactions_run_idx").on(table.runId),
-    check(
-      "interactions_type_check",
-      sql`${table.type} in ('question', 'approval', 'steer')`,
-    ),
+    check("interactions_type_check", sqlIn(table.type, interactionTypeSchema)),
     check(
       "interactions_status_check",
-      sql`${table.status} in ('waiting', 'answered', 'approved', 'rejected', 'expired', 'cancelled', 'stale')`,
+      sqlIn(table.status, interactionStatusSchema),
     ),
     check(
       "interactions_created_at_check",
@@ -593,10 +631,7 @@ export const artifacts = sqliteTable(
   (table) => [
     uniqueIndex("artifacts_node_name_unique").on(table.nodeId, table.name),
     check("artifacts_size_check", sql`${table.sizeBytes} >= 0`),
-    check(
-      "artifacts_status_check",
-      sql`${table.status} in ('available', 'unavailable')`,
-    ),
+    check("artifacts_status_check", sqlIn(table.status, artifactStatusSchema)),
     check(
       "artifacts_created_at_check",
       sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
@@ -624,10 +659,7 @@ export const checkResults = sqliteTable(
   },
   (table) => [
     uniqueIndex("check_results_run_name_unique").on(table.runId, table.name),
-    check(
-      "check_results_status_check",
-      sql`${table.status} in ('passed', 'failed', 'skipped')`,
-    ),
+    check("check_results_status_check", sqlIn(table.status, checkStatusSchema)),
     check(
       "check_results_created_at_check",
       sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
@@ -660,7 +692,7 @@ export const transitions = sqliteTable(
     index("transitions_node_created_idx").on(table.nodeId, table.createdAt),
     check(
       "transitions_actor_type_check",
-      sql`${table.actorType} in ('human', 'orchestrator', 'worker', 'engine')`,
+      sqlIn(table.actorType, actorTypeSchema),
     ),
     check(
       "transitions_created_at_check",
@@ -676,7 +708,6 @@ export const policyVersions = sqliteTable(
     boardId: text("board_id")
       .notNull()
       .references(() => boards.id, { onDelete: "cascade" }),
-    columnId: text("column_id"),
     stageNodeId: text("stage_node_id").references(() => nodes.id, {
       onDelete: "cascade",
     }),
@@ -718,7 +749,7 @@ export const runRetryLinks = sqliteTable(
     ),
     check(
       "run_retry_links_relation_check",
-      sql`${table.relation} in ('retry_of', 'continuation_of', 'reviewed')`,
+      sqlIn(table.relation, runRelationSchema),
     ),
   ],
 );
@@ -750,7 +781,7 @@ export const nodeComments = sqliteTable(
       .where(sql`${table.runId} is not null`),
     check(
       "node_comments_author_check",
-      sql`${table.author} in ('human', 'agent', 'engine')`,
+      sqlIn(table.author, commentAuthorSchema),
     ),
     check("node_comments_body_check", sql`length(trim(${table.body})) > 0`),
     check(
@@ -828,6 +859,41 @@ export const nodeQuestions = sqliteTable(
     uniqueIndex("node_questions_one_open_idx")
       .on(table.nodeId)
       .where(sql`${table.status} in ('queued', 'running')`),
+    check(
+      "node_questions_status_check",
+      sql`${table.status} in ('queued', 'running', 'answered', 'failed', 'cancelled')`,
+    ),
+    check("node_questions_body_check", sql`length(trim(${table.body})) > 0`),
+    check(
+      "node_questions_platform_check",
+      sql`${table.platform} is null or ${table.platform} in ('hermes', 'claude')`,
+    ),
+    check(
+      "node_questions_created_at_check",
+      sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    check(
+      "node_questions_answered_at_check",
+      sql`${table.answeredAt} is null or ${table.answeredAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+    // The panel parses these back; a row that is not JSON is a row it cannot render.
+    check(
+      "node_questions_error_json_check",
+      sql`${table.errorJson} is null or json_valid(${table.errorJson})`,
+    ),
+    check(
+      "node_questions_usage_json_check",
+      sql`${table.usageJson} is null or json_valid(${table.usageJson})`,
+    ),
+    check(
+      "node_questions_attachments_json_check",
+      sql`${table.attachmentsJson} is null or json_valid(${table.attachmentsJson})`,
+    ),
+    // An answered question has an answer and no other state claims one.
+    check(
+      "node_questions_answer_state_check",
+      sql`(${table.status} = 'answered') = (${table.answer} is not null)`,
+    ),
   ],
 );
 
@@ -851,6 +917,39 @@ export const commentReads = sqliteTable(
   ],
 );
 
+/**
+ * A command an operator approved for a whole board. The row is the standing
+ * permission itself, which is why it is audited: who gave it, when, and — after
+ * revocation — who took it back. A revoked row stays so the history of the
+ * permission survives it, and only live rows take part in a match.
+ */
+export const approvalRules = sqliteTable(
+  "approval_rules",
+  {
+    id: text("id").primaryKey(),
+    boardId: text("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
+    pattern: text("pattern").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    revokedBy: text("revoked_by"),
+    revokedAt: text("revoked_at"),
+  },
+  (table) => [
+    // One live rule per pattern per board: a second identical approval would be
+    // a permission recorded twice, and revoking one copy would leave the other.
+    uniqueIndex("approval_rules_live_pattern_idx")
+      .on(table.boardId, table.pattern)
+      .where(sql`${table.revokedAt} is null`),
+    index("approval_rules_board_idx").on(table.boardId, table.createdAt),
+    check(
+      "approval_rules_created_at_check",
+      sql`${table.createdAt} glob ${ISO_TIMESTAMP_GLOB_SQL}`,
+    ),
+  ],
+);
+
 export const schema = {
   providerProfiles,
   boards,
@@ -868,4 +967,5 @@ export const schema = {
   runRetryLinks,
   nodeComments,
   commentReads,
+  approvalRules,
 };

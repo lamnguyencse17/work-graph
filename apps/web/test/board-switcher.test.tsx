@@ -101,3 +101,34 @@ describe("board switcher", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("board switcher keys", () => {
+  it("walks the menu items with the arrows", async () => {
+    render(<BoardSwitcher />);
+
+    fireEvent.click(screen.getByRole("button", { name: /board menu/i }));
+    // Opening the menu puts focus on the board being shown.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitemradio", { name: /Editing/ }),
+      ).toHaveFocus(),
+    );
+
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(
+      screen.getByRole("menuitemradio", { name: /Release train/ }),
+    ).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    expect(
+      screen.getByRole("menuitemradio", { name: /Editing/ }),
+    ).toHaveFocus();
+
+    // Up from the first item wraps to the last, which keeps a short menu a
+    // single sequence rather than a dead end.
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    expect(
+      screen.getByRole("menuitemradio", { name: /Release train/ }),
+    ).toHaveFocus();
+  });
+});

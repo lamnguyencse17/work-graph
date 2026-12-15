@@ -1,3 +1,4 @@
+import { eventTypeSchema } from "@work-graph/contracts";
 import { describe, expect, it } from "vitest";
 import { isBoardStateEvent } from "../src/lib/board-stream";
 
@@ -19,5 +20,15 @@ describe("board state events", () => {
     // node.transition_accepted, and the board kept the old column until a manual
     // refresh put the card where the engine already had it.
     expect(isBoardStateEvent({ type: "node.transition_accepted" })).toBe(true);
+  });
+
+  it("answers for every event the contract defines, so a new one cannot default to no", () => {
+    // The list used to be a set of the interesting events, which made every other
+    // answer "no" without anybody deciding it: an event that moved a card could
+    // be added to the contract and the board would keep drawing where it was.
+    for (const type of eventTypeSchema.options) {
+      expect(typeof isBoardStateEvent({ type })).toBe("boolean");
+    }
+    expect(eventTypeSchema.options.length).toBeGreaterThan(40);
   });
 });

@@ -8,6 +8,8 @@ import {
   type PlatformsResponse,
   detectPlatforms,
 } from "../../providers/detection";
+import { descriptorOnlyRegistry } from "../../providers/descriptors";
+import type { ProviderRegistry } from "../../providers/registry";
 import {
   assertEffortForPlatform,
   assertReviewerModelKept,
@@ -22,6 +24,7 @@ import {
   providerProfileCreateSchema,
   providerProfilePatchSchema,
 } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export function registerProfileRoutes(
   app: FastifyInstance,
@@ -29,9 +32,19 @@ export function registerProfileRoutes(
     graph: GraphRepository;
     database: DatabaseHandle;
     platforms: PlatformDetectionOptions | undefined;
+    /** Where a timestamp this route writes comes from. */
+    readonly clock?: Clock;
+    /**
+     * The adapters this process runs; detection probes exactly these. Absent in
+     * a test server that has no adapters, where the shipped declarations are
+     * still what a profile and the picker are checked against.
+     */
+    providers?: ProviderRegistry;
   },
 ): void {
   const { graph, database, platforms } = deps;
+  const clock = deps.clock ?? systemClock;
+  const providers = deps.providers ?? descriptorOnlyRegistry();
 
   app.get("/api/provider-profiles", async () => ({
     profiles: graph.listProviderProfiles().map(providerProfileView),
@@ -51,14 +64,17 @@ export function registerProfileRoutes(
     if (lastDetection !== null && now - lastDetection.at < detectionTtlMs) {
       return lastDetection.value;
     }
-    const value = await detectPlatforms(platforms);
+    const value = await detectPlatforms(
+      platforms,
+      providers.list().map((provider) => provider.descriptor),
+    );
     lastDetection = { at: now, value };
     return value;
   });
 
   app.post("/api/provider-profiles", async (request, reply) => {
     const input = parseInput(providerProfileCreateSchema, request.body);
-    const now = new Date().toISOString();
+    const now = clock();
     // The full contract validates the assembled row: the secret scan, unique
     // model ids, and role defaults that name a model the profile does not carry.
     const candidate = providerProfileSchema.parse({
@@ -67,7 +83,11 @@ export function registerProfileRoutes(
       created_at: now,
       updated_at: now,
     });
-    assertEffortForPlatform(candidate.platform, candidate.effort ?? null);
+    assertEffortForPlatform(
+      candidate.platform,
+      candidate.effort ?? null,
+      providers,
+    );
 
     const duplicate = graph
       .listProviderProfiles()
@@ -103,9 +123,13 @@ export function registerProfileRoutes(
       ...patch,
       id,
       created_at: existing.created_at,
-      updated_at: new Date().toISOString(),
+      updated_at: clock(),
     });
-    assertEffortForPlatform(candidate.platform, candidate.effort ?? null);
+    assertEffortForPlatform(
+      candidate.platform,
+      candidate.effort ?? null,
+      providers,
+    );
     if (candidate.role_defaults.worker === null) {
       assertWorkerModelKept(graph, id, null);
     }

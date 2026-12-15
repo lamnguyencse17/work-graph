@@ -31,7 +31,7 @@ vi.mock("../src/components/board-context", () => ({
 }));
 
 vi.mock("../src/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/lib/api")>();
+  const actual = await importOriginal<typeof apiModule>();
   return {
     ...actual,
     api: { ...actual.api, listPlatforms: mocks.listPlatforms },
@@ -40,6 +40,7 @@ vi.mock("../src/lib/api", async (importOriginal) => {
 
 import { ApiError } from "../src/lib/api";
 import { SettingsDialog } from "../src/components/settings";
+import type * as apiModule from "../src/lib/api";
 
 const profile: ProviderProfileSummary = {
   id: "pp_hermes",
@@ -48,6 +49,14 @@ const profile: ProviderProfileSummary = {
   models: [{ id: "gpt-5.4-mini", effort: null, provider: null }],
   capabilities: {},
   role_defaults: { worker: "gpt-5.4-mini", orchestrator: null, reviewer: null },
+  role_efforts: { worker: null, orchestrator: null, reviewer: null },
+  effort: null,
+  tool_permissions: {
+    allowed_tools: [],
+    denied_tools: [],
+    filesystem_scope: "workspace",
+    network_access: false,
+  },
 };
 
 const detection = {

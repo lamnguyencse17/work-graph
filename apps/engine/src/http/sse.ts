@@ -5,7 +5,7 @@ import { idSchema, type Event } from "@work-graph/contracts";
 import type { DatabaseHandle } from "../db/client";
 import { mapEvent } from "../db/mappers";
 import { events } from "../db/schema";
-import { EventBroker } from "../events";
+import type { EventBroker } from "../events";
 import {
   DEFAULT_DRAIN_TIMEOUT_MS,
   formatHeartbeat,
@@ -116,6 +116,7 @@ export function registerSseRoute(
       queue.close();
       if (heartbeat !== undefined) clearInterval(heartbeat);
       socket.off("close", cleanup);
+      socket.off("error", cleanup);
     };
     const queue = new SseSubscriberQueue({
       capacity: queueCapacityFor(SSE_REPLAY_LIMIT),
@@ -126,6 +127,10 @@ export function registerSseRoute(
     });
     unsubscribe = options.eventBroker.subscribe(parsed.data.board_id, queue);
     socket.on("close", cleanup);
+    // A failed write is a disconnect with no close of its own. Listening for it
+    // is what removes the subscriber and stops the heartbeat, instead of leaving
+    // both alive for the life of the process.
+    socket.on("error", cleanup);
 
     const replay = replayEvents(options.database, parsed.data.board_id, after);
     // The extra row is the truncation probe, not a frame: sending it would replay
@@ -146,7 +151,7 @@ export function registerSseRoute(
     });
     socket.write("retry: 1000\n\n");
     const heartbeat = setInterval(() => {
-      if (!socket.destroyed && socket.writableNeedDrain === false) {
+      if (!socket.destroyed && !socket.writableNeedDrain) {
         socket.write(formatHeartbeat());
       }
     }, heartbeatMs);

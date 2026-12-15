@@ -27,6 +27,7 @@ import {
   NO_TERMINAL_SUMMARY,
   terminalSummary,
 } from "../runtime/terminal-output";
+import { systemClock, type Clock } from "../runtime/clock";
 import { foldUsage } from "../runtime/usage";
 
 /**
@@ -40,6 +41,12 @@ import { foldUsage } from "../runtime/usage";
 export function questionRun(input: {
   readonly node: WorkNode;
   readonly platform: Platform;
+  /**
+   * The clock the throwaway run is stamped with. A question run is never stored,
+   * but its `created_at` is still a read of "now", so it comes from the same
+   * source as every other timestamp in the process.
+   */
+  readonly clock: Clock;
 }): Run {
   return runSchema.parse({
     id: 1,
@@ -52,7 +59,7 @@ export function questionRun(input: {
     attempt: 1,
     status: "queued",
     retryability: "not_applicable",
-    created_at: new Date().toISOString(),
+    created_at: input.clock(),
   });
 }
 
@@ -84,6 +91,8 @@ export interface QuestionRunnerOptions {
   readonly hermes?: HermesRuntimeConfig;
   readonly claude?: ClaudeRuntimeConfig;
   readonly answerer?: QuestionAnswerer;
+  /** Where every timestamp this runner writes comes from. */
+  readonly clock?: Clock;
   /**
    * Told when a question settles, so the board stream can carry it. The row is the
    * answer; this is only the signal that there is one to read.
@@ -114,7 +123,7 @@ function usageFrom(
     outputs
       .filter((output) => output.type === "usage.recorded")
       .map((output) => ({
-        usage: output.payload.usage as Record<string, unknown> | null,
+        usage: output.payload.usage,
       })),
   );
   if (folded === null) return null;
@@ -133,9 +142,16 @@ function usageFrom(
  * here because there is nothing here that writes to it.
  */
 export class QuestionRunner {
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<
+    string,
+    { controller: AbortController; task: Promise<void> }
+  >();
 
-  constructor(private readonly options: QuestionRunnerOptions) {}
+  private readonly clock: Clock;
+
+  constructor(private readonly options: QuestionRunnerOptions) {
+    this.clock = options.clock ?? systemClock;
+  }
 
   /** The rows this runner writes, so the routes read the same instance. */
   get repository(): QuestionRepository {
@@ -149,8 +165,7 @@ export class QuestionRunner {
    */
   start(node: WorkNode, question: NodeQuestion): void {
     const controller = new AbortController();
-    this.running.set(question.id, controller);
-    void this.answer(node, question, controller.signal)
+    const task = this.answer(node, question, controller.signal)
       .catch((error: unknown) => {
         // Nothing above awaits this promise: without a catch here a throw on the
         // way out would end the engine, and the row would stay open for good.
@@ -165,13 +180,28 @@ export class QuestionRunner {
       .finally(() => {
         this.running.delete(question.id);
       });
+    this.running.set(question.id, { controller, task });
   }
 
   cancel(questionId: string): boolean {
-    const controller = this.running.get(questionId);
-    if (controller === undefined) return false;
-    controller.abort();
+    const entry = this.running.get(questionId);
+    if (entry === undefined) return false;
+    entry.controller.abort();
     return true;
+  }
+
+  /**
+   * Stops every question in flight and waits for its row to settle.
+   *
+   * The answer writes to the question's row, so a shutdown that only closes the
+   * database leaves that write landing on a closed handle — or, worse, half
+   * finished. Aborting ends a provider that has stopped answering; waiting is
+   * what makes the close safe.
+   */
+  async stop(): Promise<void> {
+    const inFlight = [...this.running.values()];
+    for (const entry of inFlight) entry.controller.abort();
+    await Promise.allSettled(inFlight.map((entry) => entry.task));
   }
 
   async answer(
@@ -267,7 +297,7 @@ export class QuestionRunner {
     node: WorkNode,
   ): { platform: Platform; model: string } | null {
     if (node.stage_node_id === null) return null;
-    const column = this.options.graph.getColumn(node.stage_node_id);
+    const column = this.options.graph.getStageColumn(node.stage_node_id);
     const board = this.options.graph.getBoard(node.board_id);
     if (column === null || board === null) return null;
     const resolved = resolveExecutor({
@@ -462,7 +492,7 @@ export class QuestionRunner {
     );
     mkdirSync(directory, { recursive: true, mode: 0o700 });
 
-    const run = questionRun({ node, platform });
+    const run = questionRun({ node, platform, clock: this.clock });
 
     const outputs: RunProviderOutput[] = [];
     for await (const output of provider.execute({

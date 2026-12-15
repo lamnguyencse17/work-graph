@@ -1,65 +1,76 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
-import {
-  edgeSchema,
-  stageNodeSchema,
-  type Event,
-  type JsonRecord,
-} from "@work-graph/contracts";
-import { evaluateAllReadiness, type ReadinessResult } from "@work-graph/graph";
+import { timingSafeEqual } from "node:crypto";
+import type { GraphSnapshot } from "@work-graph/graph";
 import Fastify, {
   type FastifyInstance,
   type FastifyLoggerOptions,
   type FastifyRequest,
 } from "fastify";
 import { resolveExecutor } from "@work-graph/workflow";
-import { policyVersions } from "../db/schema";
 import type { PlatformDetectionOptions } from "../providers/detection";
 import type { DatabaseHandle } from "../db/client";
 import { EventBroker } from "../events";
-import { buildBoardStages } from "../graph/board-templates";
 import {
   appendEngineEvent,
-  assertStageOrderFree as assertStageOrderFreeIn,
   loadGraphSnapshot as loadGraphSnapshotOf,
 } from "../graph/engine-state";
 import { GraphRepository } from "../graph/repository";
 import { CommentRepository } from "../comments/repository";
 import type { QuestionRunner } from "../questions/runner";
 import { RunRepository } from "../runs/repository";
-import { RunCommandError, RunCommandService } from "../runs/commands";
+import { RunCommandService } from "../runs/commands";
 import { RunCommandRepository } from "../runs/commands-repository";
 import { DurableRunCommandService } from "../runs/commands-service";
+import { ApprovalRulesRepository } from "../runtime/approval-rules";
 import { WorkflowMetadataRepository } from "../workflow/repository";
 import {
   engineError,
   HttpError,
   installErrorHandler,
   notFound,
-  validationError,
 } from "./errors";
-import { assertUsableDefault } from "../providers/profile-policy";
+import { registerBoardRoutes } from "./routes/boards";
+import { registerStageRoutes } from "./routes/stages";
+import { registerRunRoutes } from "./routes/runs";
+import { registerEdgeRoutes } from "./routes/edges";
 import { registerChildRoutes } from "./routes/children";
 import { registerNodeRoutes } from "./routes/nodes";
 import { registerTransitionRoutes } from "./routes/transitions";
 import { registerProfileRoutes } from "./routes/profiles";
+import { registerSkillRoutes } from "./routes/skills";
+import {
+  DEFAULT_BROWSER_CDP_URL,
+  registerBrowserRoutes,
+  type BrowserSessionAllocator,
+} from "./routes/browser";
+import type { SkillEntry } from "../skills/catalog";
+import type { ProviderRegistry } from "../providers/registry";
 import { registerArtifactRoutes } from "./routes/artifacts";
 import { registerCommentRoutes } from "./routes/comments";
+import { registerApprovalRuleRoutes } from "./routes/approval-rules";
 import { registerQuestionRoutes } from "./routes/questions";
-import {
-  boardCreateSchema,
-  boardPatchSchema,
-  stagePatchSchema,
-  edgeCreateSchema,
-  idParamsSchema,
-  nodeQuestionParamsSchema,
-  parseInput,
-  runIdParamsSchema,
-  runRetrySchema,
-  runStartSchema,
-} from "./schemas";
+import { idParamsSchema, parseInput } from "./schemas";
 import { registerSseRoute } from "./sse";
 import { registerRunCommandRoutes } from "./run-commands";
+import { registerHealthRoutes } from "./routes/health";
+import { systemClock, type Clock } from "../runtime/clock";
+import type { SupervisorHealth } from "../runtime/supervisor";
+
+/**
+ * What the composition root may call on the app.
+ *
+ * The dispatcher is decorated here and called from `server.ts`, so the two
+ * halves of the hand-off — a settlement asking for the next run, and the boot
+ * pass that starts cards already sitting in a lane — are typed instead of
+ * reached through a cast.
+ */
+declare module "fastify" {
+  interface FastifyInstance {
+    /** Asks for the card's own run, then for the cards it unblocked. */
+    dispatchSettled: (nodeId: string) => void;
+    /** One pass over every board, before any run exists. */
+    dispatchPending: () => void;
+  }
+}
 
 const JSON_BODY_LIMIT = 1_048_576;
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -79,10 +90,50 @@ export interface BuildServerOptions {
    */
   readonly platforms?: PlatformDetectionOptions;
   /**
+   * The adapters this process runs. `GET /api/platforms` probes these and
+   * nothing else, and a profile's effort level is checked against the descriptor
+   * of the platform it names.
+   */
+  readonly providers?: ProviderRegistry;
+  /**
+   * Per-run browser endpoints. Absent means only the shared operator endpoint
+   * exists, which is what a server without adapters has.
+   */
+  readonly browserSessions?: BrowserSessionAllocator;
+  /**
    * Answers side questions. Absent means the surface is off — a build without a
    * provider cannot answer one, and saying so beats a route that always fails.
    */
   readonly questionRunner?: QuestionRunner;
+  /**
+   * The skills installed on this machine, for the lane form to offer. Absent
+   * means the surface reports none, which is honest for a build with no roots.
+   */
+  readonly skills?: () => readonly SkillEntry[];
+  /**
+   * The CDP endpoint of the browser a run drives. A human hand-off opens the
+   * page there, so the session a person creates is the one the next run sees.
+   * `null` disables the hand-off's button rather than pointing it elsewhere.
+   */
+  readonly browserCdpUrl?: string | null;
+  /**
+   * Where every timestamp this server writes comes from. Injected so a test can
+   * pin a board's `created_at` and so a run created by a route agrees with the
+   * clock its supervisor leases it under.
+   */
+  readonly clock?: Clock;
+  /**
+   * This process's supervisor, read per request so `/health` reports the loop as
+   * it is now rather than as it was when the app was built. Absent means this
+   * server runs no work, which the route reports as no supervisor at all.
+   */
+  readonly supervisorHealth?: () => SupervisorHealth | null;
+  /** How long a supervisor may go without a sweep before `/health` says so. */
+  readonly sweepStaleMs?: number;
+  /** How long a run may be silent before `/health` counts it as stalled. */
+  readonly stallAfterMs?: number;
+  /** The write-ahead log size at which `/health` reports the engine unhealthy. */
+  readonly walBytesLimit?: number;
   readonly logger?: FastifyLoggerOptions | false;
 }
 
@@ -104,27 +155,6 @@ function validateOrigin(request: FastifyRequest, allowedOrigin: string): void {
   if (typeof origin !== "string" || origin !== allowedOrigin) {
     throw new HttpError(403, "ORIGIN_REJECTED", "Origin is not allowed.");
   }
-}
-
-function latestEventId(database: DatabaseHandle, boardId: string): number {
-  const row = database.sqlite
-    .prepare("select coalesce(max(id), 0) as id from events where board_id = ?")
-    .get(boardId) as { id: number };
-  return row.id;
-}
-
-function changedReadiness(
-  before: readonly ReadinessResult[],
-  after: readonly ReadinessResult[],
-): string[] {
-  const afterByNode = new Map(after.map((result) => [result.node_id, result]));
-  return before
-    .filter((result) => {
-      const next = afterByNode.get(result.node_id);
-      return next === undefined || !isDeepStrictEqual(result, next);
-    })
-    .map((result) => result.node_id)
-    .sort();
 }
 
 /**
@@ -162,13 +192,15 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   }
 
   const database = options.database;
+  const clock = options.clock ?? systemClock;
   const graph = new GraphRepository(database);
-  const runs = new RunRepository(database);
-  const comments = new CommentRepository(database);
+  const runs = new RunRepository(database, { clock });
+  const comments = new CommentRepository(database, { clock });
   const workflow = new WorkflowMetadataRepository(database);
   const eventBroker = options.eventBroker ?? new EventBroker();
   const runCommands =
-    options.runCommands ?? new RunCommandService({ database, runs, graph });
+    options.runCommands ??
+    new RunCommandService({ database, runs, graph, clock });
   const durableCommands =
     options.durableCommands ??
     new DurableRunCommandService({
@@ -197,8 +229,16 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   );
 
   app.addHook("onRequest", async (request) => {
-    // No token configured means no boundary to enforce; the engine is loopback-only
-    // and single-user. Setting one turns the check back on for every API path.
+    // The Origin check is the cross-site boundary and it does not depend on the
+    // token. A token is optional: this engine is loopback-only and single-user,
+    // so most installs run without one. Leaving the origin check inside that
+    // branch meant a tokenless engine accepted a POST from any page the person
+    // had open, and executed it as itself — which is the whole CSRF surface.
+    if (isApiPath(request.routeOptions.url)) {
+      validateOrigin(request, options.allowedOrigin);
+    }
+
+    // No token configured means no bearer boundary to enforce.
     if (options.localToken === undefined) {
       return;
     }
@@ -237,23 +277,18 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   // The engine's shared reads and writes take their repositories as arguments; these
   // bindings exist so each handler reads as `loadGraphSnapshot(id)`.
   const persistEngineEvent = (
-    type: Event["type"],
+    type: Parameters<typeof appendEngineEvent>[1],
     boardId: string,
-    payload: JsonRecord = {},
+    payload: Parameters<typeof appendEngineEvent>[3] = {},
     nodeId: string | null = null,
     runId: number | null = null,
   ) => appendEngineEvent(runs, type, boardId, payload, nodeId, runId);
-  const assertStageOrderFree = (
-    boardId: string,
-    order: number,
-    exceptStageId: string | null,
-  ) => assertStageOrderFreeIn(graph, boardId, order, exceptStageId);
   // This engine provisions a workspace for a run that needs one
   // (`workspaceRoot` is passed to the supervisor unconditionally), so every
   // snapshot it hands the readiness evaluator has to say so. Reporting the default
   // — no creation — made every human move into a lane that runs a card answer
   // GRAPH_NOT_READY, and the card could not leave Intake at all.
-  const loadGraphSnapshot = (boardId: string) =>
+  const loadGraphSnapshot = (boardId: string): GraphSnapshot =>
     loadGraphSnapshotOf(graph, boardId, { canCreateWorkspace: true });
 
   /**
@@ -286,21 +321,14 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     }
   };
 
-  registerNodeRoutes(app, {
-    graph,
-    database,
-    platforms: options.platforms,
-    persistEvent: persistEngineEvent,
-    publishEvent: (event) => eventBroker.publish(event),
-    transaction: (callback) => database.transaction(callback),
-    runs,
-    onSettled: dispatchSettled,
-  });
-
   // Splitting a card is a write the picking-up run asks for, so it is a route of
   // its own: the grant, the bound and the edge wiring are decided in one place.
   // The boot pass reads the same two lanes the hook does; it is exposed rather
   // than run here so tests keep their own starting point.
+  // A settlement asks the dispatcher directly, so a card the flow just moved
+  // into Ready — or a card the finished one was blocking — starts without a
+  // click. Late-bound like the boot pass, for the same reason.
+  app.decorate("dispatchSettled", dispatchSettled);
   app.decorate("dispatchPending", () =>
     dispatchPendingNodes(graph, dispatchSettled, (nodeId) =>
       runs
@@ -315,6 +343,56 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     ),
   );
 
+  registerBoardRoutes(app, {
+    graph,
+    database,
+    platforms: options.platforms,
+    loadSnapshot: loadGraphSnapshot,
+    clock,
+  });
+
+  registerStageRoutes(app, {
+    graph,
+    database,
+    platforms: options.platforms,
+    persistEvent: persistEngineEvent,
+    publishEvent: (event) => eventBroker.publish(event),
+    clock,
+  });
+
+  registerRunRoutes(app, {
+    graph,
+    runs,
+    runCommands,
+    comments,
+    questions: options.questionRunner?.repository,
+    transaction: (callback) => database.transaction(callback),
+    publishEvent: (event) => eventBroker.publish(event),
+    enqueueRun: options.enqueueRun,
+    cancelRun: options.cancelRun,
+  });
+
+  registerEdgeRoutes(app, {
+    graph,
+    database,
+    loadSnapshot: loadGraphSnapshot,
+    persistEvent: persistEngineEvent,
+    publishEvent: (event) => eventBroker.publish(event),
+    clock,
+  });
+
+  registerNodeRoutes(app, {
+    graph,
+    database,
+    platforms: options.platforms,
+    persistEvent: persistEngineEvent,
+    publishEvent: (event) => eventBroker.publish(event),
+    transaction: (callback) => database.transaction(callback),
+    runs,
+    onSettled: dispatchSettled,
+    clock,
+  });
+
   registerChildRoutes(app, {
     graph,
     runs,
@@ -323,6 +401,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     publishEvent: (event) => eventBroker.publish(event),
     transaction: (callback) => database.transaction(callback),
     onSettled: dispatchSettled,
+    clock,
   });
 
   registerTransitionRoutes(app, {
@@ -335,6 +414,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     publishEvent: (event) => eventBroker.publish(event),
     transaction: (callback) => database.transaction(callback),
     onSettled: dispatchSettled,
+    clock,
   });
 
   registerSseRoute(app, {
@@ -356,142 +436,22 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     transaction: (callback) => database.transaction(callback),
   });
 
-  app.get("/health", async () => ({
-    status: "ok",
-    engine: "ready",
-    version: "dev",
-  }));
-
-  app.get("/api/boards", async () => {
-    const boards = graph.listBoards().map((board) => ({
-      ...board,
-      latest_event_id: latestEventId(database, board.id),
-    }));
-    return { boards };
-  });
-
-  app.post("/api/boards", async (request, reply) => {
-    const input = parseInput(boardCreateSchema, request.body);
-    assertUsableDefault(
-      graph,
-      options.platforms,
-      input.default_executor_profile_id,
-      "worker",
-      "default_executor_profile_id",
-    );
-    assertUsableDefault(
-      graph,
-      options.platforms,
-      input.default_reviewer_profile_id,
-      "reviewer",
-      "default_reviewer_profile_id",
-    );
-    const now = new Date().toISOString();
-    const board = database.transaction(() => {
-      const created = graph.createBoard({
-        id: `b_${randomUUID()}`,
-        name: input.name,
-        goal: input.goal,
-        default_executor_profile_id: input.default_executor_profile_id,
-        default_reviewer_profile_id: input.default_reviewer_profile_id,
-        allow_decompose: input.allow_decompose,
-        created_at: now,
-        updated_at: now,
-      });
-
-      for (const stage of buildBoardStages(
-        created.id,
-        input.template,
-        input.stages,
-        now,
-      )) {
-        graph.createStageNode(stage);
-      }
-
-      return created;
-    });
-
-    return reply.code(201).send({
-      ...board,
-      latest_event_id: latestEventId(database, board.id),
-    });
-  });
-
-  app.patch("/api/boards/:id", async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    const patch = parseInput(boardPatchSchema, request.body);
-    const existing = graph.getBoard(id);
-    if (existing === null) {
-      throw new HttpError(
-        404,
-        "BOARD_NOT_FOUND",
-        `Board ${id} was not found.`,
-        {
-          resource: "board",
-          id,
-        },
-      );
-    }
-
-    if (patch.default_executor_profile_id !== undefined) {
-      assertUsableDefault(
-        graph,
-        options.platforms,
-        patch.default_executor_profile_id,
-        "worker",
-        "default_executor_profile_id",
-      );
-    }
-    if (patch.default_reviewer_profile_id !== undefined) {
-      assertUsableDefault(
-        graph,
-        options.platforms,
-        patch.default_reviewer_profile_id,
-        "reviewer",
-        "default_reviewer_profile_id",
-      );
-    }
-
-    const updated = graph.updateBoard(id, {
-      ...patch,
-      updated_at: new Date().toISOString(),
-    });
-
-    return {
-      ...updated,
-      latest_event_id: latestEventId(database, updated.id),
-    };
-  });
-
-  app.get("/api/boards/:id/graph", async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    const board = graph.getBoard(id);
-    if (board === null) {
-      throw notFound("board", id);
-    }
-
-    const snapshot = loadGraphSnapshot(id);
-    const readiness = evaluateAllReadiness(snapshot);
-    const ready = readiness.filter((result) => result.ready).length;
-    const latestEvent = latestEventId(database, id);
-
-    return {
-      board: { ...board, latest_event_id: latestEvent },
-      stage_nodes: graph.listStageNodes(id),
-      work_nodes: graph.listWorkNodes(id),
-      columns: snapshot.columns,
-      nodes: snapshot.nodes,
-      edges: snapshot.edges,
-      runs: snapshot.runs,
-      interactions: snapshot.interactions,
-      latest_event_id: latestEvent,
-      readiness,
-      readiness_summary: {
-        total: readiness.length,
-        ready,
-        blocked: readiness.length - ready,
-      },
-    };
+  registerHealthRoutes(app, {
+    database,
+    eventBroker,
+    ...(options.supervisorHealth === undefined
+      ? {}
+      : { supervisor: options.supervisorHealth }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.sweepStaleMs === undefined
+      ? {}
+      : { sweepStaleMs: options.sweepStaleMs }),
+    ...(options.stallAfterMs === undefined
+      ? {}
+      : { stallAfterMs: options.stallAfterMs }),
+    ...(options.walBytesLimit === undefined
+      ? {}
+      : { walBytesLimit: options.walBytesLimit }),
   });
 
   /**
@@ -506,7 +466,9 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
       throw notFound("node", id);
     }
     const column =
-      node.stage_node_id === null ? null : graph.getColumn(node.stage_node_id);
+      node.stage_node_id === null
+        ? null
+        : graph.getStageColumn(node.stage_node_id);
     const board = graph.getBoard(node.board_id);
     if (column === null || board === null) {
       throw new HttpError(
@@ -537,6 +499,10 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
 
   registerArtifactRoutes(app, { graph, workflow, runs });
   registerCommentRoutes(app, { graph, comments });
+  registerApprovalRuleRoutes(app, {
+    graph,
+    rules: new ApprovalRulesRepository(database),
+  });
   if (options.questionRunner !== undefined) {
     registerQuestionRoutes(app, {
       graph,
@@ -545,320 +511,25 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     });
   }
 
-  /**
-   * A question the snapshot could not answer, handed to a run.
-   *
-   * The question is written into the card's requests first: a run reads those, and a
-   * run started without one would not know what it was started for. Then the run is
-   * queued through the same path a manual start takes, and the row keeps the pointer
-   * so the panel can say where the answer went.
-   */
-  app.post("/api/nodes/:id/questions/:qid/escalate", async (request, reply) => {
-    const { id, qid } = parseInput(nodeQuestionParamsSchema, request.params);
-    parseInput(runStartSchema, request.body);
-    if (options.questionRunner === undefined) {
-      throw new HttpError(
-        409,
-        "QUESTIONS_UNAVAILABLE",
-        "Questions are not enabled on this engine.",
-      );
-    }
-    const node = graph.getNode(id);
-    if (node === null) throw notFound("node", id);
-    const questions = options.questionRunner.repository;
-    const question = questions.get(qid);
-    if (question === null || question.node_id !== id) {
-      throw notFound("question", qid);
-    }
-    if (question.status === "queued" || question.status === "running") {
-      throw new HttpError(
-        409,
-        "QUESTION_OPEN",
-        "This question is still being answered; stop it before handing it to a run.",
-        { node_id: id, question_id: qid },
-      );
-    }
-    comments.create({
-      node_id: id,
-      author: "human",
-      body: `${question.body}\n\n(A question asked beside the card; this run is started to answer it.)`,
-    });
-    let queued;
-    try {
-      queued = runCommands.startManual(id);
-    } catch (error) {
-      if (!(error instanceof RunCommandError)) throw error;
-      throw new HttpError(
-        error.code === "NODE_NOT_FOUND" ? 404 : 409,
-        error.code,
-        error.message,
-        error.details,
-      );
-    }
-    for (const event of queued.events) eventBroker.publish(event);
-    options.enqueueRun?.(queued.run.id);
-    const handed = questions.handedTo(qid, queued.run.id);
-    return reply
-      .code(201)
-      .send({ run: queued.run, question: handed ?? question });
-  });
-
-  app.post("/api/nodes/:id/runs", async (request, reply) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    parseInput(runStartSchema, request.body);
-    let queued;
-    try {
-      queued = runCommands.startManual(id);
-    } catch (error) {
-      if (!(error instanceof RunCommandError)) throw error;
-      const status = error.code === "NODE_NOT_FOUND" ? 404 : 409;
-      throw new HttpError(status, error.code, error.message, error.details);
-    }
-    for (const event of queued.events) eventBroker.publish(event);
-    options.enqueueRun?.(queued.run.id);
-    return reply
-      .code(201)
-      .send({ run: queued.run, event_id: queued.events[0]!.id });
-  });
-
-  app.post("/api/runs/:id/retry", async (request, reply) => {
-    const { id } = parseInput(runIdParamsSchema, request.params);
-    const input = parseInput(runRetrySchema, request.body);
-    const failed = runs.getRun(id);
-    if (failed === null) {
-      throw notFound("run", id);
-    }
-    let queued;
-    try {
-      queued = runCommands.replacementFor(failed, input);
-    } catch (error) {
-      if (!(error instanceof RunCommandError)) throw error;
-      // A missing node is a missing resource; everything else the service
-      // refuses is a conflict with state the caller can see.
-      throw new HttpError(
-        error.code === "NODE_NOT_FOUND" ? 404 : 409,
-        error.code,
-        error.message,
-        error.details,
-      );
-    }
-    for (const event of queued.events) eventBroker.publish(event);
-    options.enqueueRun?.(queued.run.id);
-    return reply
-      .code(201)
-      .send({ run: queued.run, event_id: queued.events[0]!.id });
-  });
-
-  app.post("/api/runs/:id/cancel", async (request) => {
-    const { id } = parseInput(runIdParamsSchema, request.params);
-    parseInput(runStartSchema, request.body);
-    if (options.cancelRun === undefined) {
-      throw new HttpError(
-        409,
-        "RUNTIME_UNAVAILABLE",
-        "Run supervisor is unavailable.",
-      );
-    }
-    const cancelled = await options.cancelRun(id);
-    if (!cancelled) {
-      throw new HttpError(
-        409,
-        "RUN_NOT_CANCELLABLE",
-        "Run is not active or not owned by this engine.",
-      );
-    }
-    return { cancelled: true };
-  });
-
   registerProfileRoutes(app, {
     graph,
     database,
     platforms: options.platforms,
+    clock,
+    ...(options.providers === undefined
+      ? {}
+      : { providers: options.providers }),
   });
 
-  app.patch("/api/stages/:id", async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    const stage = graph.getStageNode(id);
-    if (stage === null) {
-      throw notFound("stage", id);
-    }
-    const patch = parseInput(stagePatchSchema, request.body);
-    // A patch leaves out the fields it does not change, so each one falls back to
-    // the stage it already has rather than to the contract's default.
-    const next = {
-      title: patch.name ?? stage.title,
-      body: patch.description ?? stage.body,
-      workflow_state: patch.workflow_state ?? stage.workflow_state,
-      order: patch.order ?? stage.order,
-      guide_markdown: patch.guide_markdown ?? stage.stage.guide_markdown,
-      color_token:
-        patch.color_token === undefined
-          ? stage.stage.color_token
-          : patch.color_token,
-      icon: patch.icon === undefined ? stage.stage.icon : patch.icon,
-      policy: patch.policy ?? stage.stage.policy,
-      retry_policy: patch.retry_policy ?? stage.stage.retry_policy,
-      default_executor_profile_id:
-        patch.default_executor_profile_id === undefined
-          ? stage.stage.default_executor_profile_id
-          : patch.default_executor_profile_id,
-      default_reviewer_profile_id:
-        patch.default_reviewer_profile_id === undefined
-          ? stage.stage.default_reviewer_profile_id
-          : patch.default_reviewer_profile_id,
-    };
-    assertUsableDefault(
-      graph,
-      options.platforms,
-      next.default_executor_profile_id,
-      "worker",
-      "default_executor_profile_id",
-      { requirePlatform: false },
-    );
-    assertUsableDefault(
-      graph,
-      options.platforms,
-      next.default_reviewer_profile_id,
-      "reviewer",
-      "default_reviewer_profile_id",
-      { requirePlatform: false },
-    );
-    assertStageOrderFree(stage.board_id, next.order, id);
-
-    const now = new Date().toISOString();
-    const policyVersion = stage.stage.policy_version + 1;
-    const updatedStage = stageNodeSchema.parse({
-      ...stage,
-      title: next.title,
-      body: next.body,
-      workflow_state: next.workflow_state,
-      order: next.order,
-      stage: {
-        ...stage.stage,
-        description: next.body,
-        guide_markdown: next.guide_markdown,
-        color_token: next.color_token,
-        icon: next.icon,
-        policy: next.policy,
-        default_executor_profile_id: next.default_executor_profile_id,
-        default_reviewer_profile_id: next.default_reviewer_profile_id,
-        retry_policy: next.retry_policy,
-        policy_version: policyVersion,
-      },
-      updated_at: now,
-    });
-
-    const write = database.transaction(() => {
-      const updated = graph.updateStageNode(updatedStage);
-      database.orm
-        .insert(policyVersions)
-        .values({
-          id: `pv_${randomUUID()}`,
-          boardId: updated.board_id,
-          // The stage is the row that owns this policy; the column id it mirrors is
-          // this stage's id, kept because older rows were written that way.
-          columnId: updated.id,
-          stageNodeId: updated.id,
-          version: policyVersion,
-          policyJson: JSON.stringify(updated.stage.policy),
-          createdBy: "user",
-          createdAt: now,
-        })
-        .run();
-      const event = persistEngineEvent(
-        "node.updated",
-        updated.board_id,
-        {},
-        updated.id,
-      );
-      return { updated, event };
-    });
-    eventBroker.publish(write.event);
-
-    return graph.getStageNode(id)!;
-  });
-
-  app.post("/api/edges", async (request, reply) => {
-    const input = parseInput(edgeCreateSchema, request.body);
-    if (graph.getBoard(input.board_id) === null) {
-      throw notFound("board", input.board_id);
-    }
-
-    const source = graph.getNode(input.source_node_id);
-    if (source === null) {
-      throw notFound("node", input.source_node_id);
-    }
-    const target = graph.getNode(input.target_node_id);
-    if (target === null) {
-      throw notFound("node", input.target_node_id);
-    }
-    if (
-      source.board_id !== input.board_id ||
-      target.board_id !== input.board_id
-    ) {
-      throw validationError("Edge endpoints must belong to the board.", [
-        {
-          path: ["board_id"],
-          message: "Both edge endpoints must belong to board_id.",
-        },
-      ]);
-    }
-
-    const candidate = edgeSchema.parse({
-      id: `e_${randomUUID()}`,
-      board_id: input.board_id,
-      source_node_id: input.source_node_id,
-      target_node_id: input.target_node_id,
-      type: input.type,
-      required: input.required,
-      label: input.label,
-      metadata: input.metadata,
-      created_at: new Date().toISOString(),
-    });
-
-    const write = database.transaction(() => {
-      const edge = graph.createEdge(candidate);
-      const event = persistEngineEvent("edge.created", edge.board_id, {
-        edge_id: edge.id,
-        source_node_id: edge.source_node_id,
-        target_node_id: edge.target_node_id,
-        type: edge.type,
-      });
-      return { edge, event };
-    });
-    eventBroker.publish(write.event);
-
-    return reply.code(201).send(write.edge);
-  });
-
-  app.delete("/api/edges/:id", async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    const existing = graph.getEdge(id);
-    if (existing === null) {
-      throw notFound("edge", id);
-    }
-
-    const before = evaluateAllReadiness(loadGraphSnapshot(existing.board_id));
-    const write = database.transaction(() => {
-      const deleted = graph.deleteEdge(id);
-      if (!deleted) {
-        throw notFound("edge", id);
-      }
-      const event = persistEngineEvent("edge.removed", existing.board_id, {
-        edge_id: existing.id,
-        source_node_id: existing.source_node_id,
-        target_node_id: existing.target_node_id,
-        type: existing.type,
-      });
-      return { deleted, event };
-    });
-    eventBroker.publish(write.event);
-    const after = evaluateAllReadiness(loadGraphSnapshot(existing.board_id));
-
-    return {
-      deleted: write.deleted,
-      readiness_changed: changedReadiness(before, after),
-    };
+  registerSkillRoutes(app, { skills: options.skills ?? (() => []) });
+  registerBrowserRoutes(app, {
+    ...(options.browserSessions === undefined
+      ? {}
+      : { sessions: options.browserSessions }),
+    cdpUrl:
+      options.browserCdpUrl === undefined
+        ? DEFAULT_BROWSER_CDP_URL
+        : options.browserCdpUrl,
   });
 
   return app;

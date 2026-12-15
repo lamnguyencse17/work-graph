@@ -8,9 +8,9 @@ const retryPolicy = {
   auto_retry: false,
   prefer_checkpoint_resume: false,
   requires_human_approval: false,
-  allowed_platforms: [] as readonly string[],
-  allowed_models: [] as readonly string[],
-  non_retriable_reasons: [] as readonly string[],
+  allowed_platforms: [] as ("hermes" | "claude")[],
+  allowed_models: [] as string[],
+  non_retriable_reasons: [] as string[],
 };
 
 function work(overrides: Partial<WorkNode> = {}): WorkNode {
@@ -18,11 +18,9 @@ function work(overrides: Partial<WorkNode> = {}): WorkNode {
     id: "w_1",
     board_id: "b_1",
     kind: "work",
-    type: "task",
     title: "Ship release",
     body: "",
     workflow_state: "todo",
-    column_id: "s_1",
     stage_node_id: "s_1",
     executor_platform: null,
     executor_profile_id: null,
@@ -41,6 +39,8 @@ function work(overrides: Partial<WorkNode> = {}): WorkNode {
     last_run_id: null,
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-01T00:00:00.000Z",
+    completed_at: null,
+    policy_version: 1,
     ...overrides,
   } as WorkNode;
 }
@@ -50,12 +50,12 @@ function stage(defaultProfileId: string | null): StageNode {
     id: "s_1",
     board_id: "b_1",
     kind: "stage",
-    type: "stage",
     title: "Todo",
     body: "",
     workflow_state: "todo",
     stage_node_id: null,
     parent_node_id: null,
+    order: 0,
     stage: {
       description: "",
       guide_markdown: "Guide.",
@@ -75,6 +75,11 @@ function stage(defaultProfileId: string | null): StageNode {
         wip_limit: null,
         runtime_controlled: false,
         allow_decompose: false,
+        advance_on_complete: null,
+        allow_browser: null,
+        allow_skills: null,
+        allowed_skills: [],
+        workspace_mode: "shared",
       },
       default_executor_profile_id: defaultProfileId,
       default_reviewer_profile_id: null,
@@ -92,7 +97,26 @@ function profile(
   platform: "hermes" | "claude",
   models: string[],
 ): ProviderProfileSummary {
-  return { id, platform, name: id, models, capabilities: {} };
+  return {
+    id,
+    platform,
+    name: id,
+    models: models.map((model) => ({
+      id: model,
+      effort: null,
+      provider: null,
+    })),
+    capabilities: {},
+    role_defaults: { worker: null, orchestrator: null, reviewer: null },
+    role_efforts: { worker: null, orchestrator: null, reviewer: null },
+    effort: null,
+    tool_permissions: {
+      allowed_tools: [],
+      denied_tools: [],
+      filesystem_scope: "workspace",
+      network_access: false,
+    },
+  };
 }
 
 function run(

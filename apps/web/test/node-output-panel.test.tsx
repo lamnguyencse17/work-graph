@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Run, WorkNode } from "@work-graph/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({ nodeOutput: vi.fn() }));
 
@@ -48,7 +49,11 @@ beforeEach(() => {
         },
       },
       {
-        run: run({ id: 9, status: "failed", retry_reason: "provider_failed" }),
+        run: run({
+          id: ids.runId(9),
+          status: "failed",
+          retry_reason: "provider_failed",
+        }),
         stage: { name: "Intake" },
         answer: {
           summary: null,
@@ -86,6 +91,38 @@ describe("a task's output", () => {
     expect(newest).toHaveTextContent("Decision");
     expect(newest).toHaveTextContent("done");
     expect(newest).toHaveTextContent("Review delivered.");
+  });
+
+  it("opens an answer that ran past the clip, in place", async () => {
+    // The clipped tail was the part a reader wanted; sending them to the console
+    // made them leave the answer they were reading.
+    const long = "x".repeat(2_500);
+    mocks.nodeOutput.mockResolvedValue({
+      node_id: "n_1",
+      stage: { id: "c_review", name: "Review" },
+      runs: [
+        {
+          run: run(),
+          stage: { name: "Decision" },
+          answer: { summary: null, final_text: long },
+        },
+      ],
+      artifacts: [],
+    });
+    render(<NodeOutputPanel node={node} />);
+
+    const more = await screen.findByRole("button", {
+      name: /show full answer/i,
+    });
+    expect(more).toHaveTextContent("500 more characters");
+    expect(screen.queryByText(long)).not.toBeInTheDocument();
+
+    fireEvent.click(more);
+
+    expect(screen.getByText(long)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /show full answer/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps an older answer folded until it is asked for", async () => {

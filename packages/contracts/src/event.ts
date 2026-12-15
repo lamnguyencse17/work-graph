@@ -6,7 +6,12 @@ import { retryabilitySchema } from "./run";
 import { retryPolicySchema } from "./retry";
 import { runCommandKindSchema, type RunCommand } from "./run-command";
 import {
+  boardIdSchema,
+  eventIdSchema,
   idSchema,
+  interactionIdSchema,
+  nodeIdSchema,
+  runIdSchema,
   intIdSchema,
   platformSchema,
   timestampSchema,
@@ -38,6 +43,10 @@ export const eventTypeSchema = z.enum([
   "run.failed",
   "run.cancelled",
   "run.reclaimed",
+  // The engine stopped hearing from a provider that is still holding the run:
+  // the turn is alive, it is just silent. Not a terminal state — a warning a
+  // person and a watchdog can act on.
+  "run.stalled",
   "run.review_refused",
   "run.continued",
   "run.command.accepted",
@@ -60,12 +69,14 @@ export const eventTypeSchema = z.enum([
   "node.invalidated",
   "node.reopened",
   "node.deleted",
+  "node.human_required",
   "edge.created",
   "edge.removed",
   "policy.versioned",
   "interaction.requested",
   "interaction.answered",
   "interaction.approved",
+  "interaction.auto_approved",
   "interaction.rejected",
   "interaction.expired",
   "interaction.cancelled",
@@ -99,6 +110,7 @@ export const EVENT_SCOPE: Record<EventType, EventScope> = {
   "run.failed": "run",
   "run.cancelled": "run",
   "run.reclaimed": "run",
+  "run.stalled": "run",
   // Scoped to the run that earned no reviewer, because that is what a reader
   // looks up when a node finished without a review.
   "run.review_refused": "run",
@@ -125,12 +137,15 @@ export const EVENT_SCOPE: Record<EventType, EventScope> = {
   "node.invalidated": "node",
   "node.reopened": "node",
   "node.deleted": "node",
+  // The run stopped at a step only a person can take, and the card holds it.
+  "node.human_required": "node",
   "edge.created": "board",
   "edge.removed": "board",
   "policy.versioned": "board",
   "interaction.requested": "interaction",
   "interaction.answered": "interaction",
   "interaction.approved": "interaction",
+  "interaction.auto_approved": "interaction",
   "interaction.rejected": "interaction",
   "interaction.expired": "interaction",
   "interaction.cancelled": "interaction",
@@ -159,10 +174,10 @@ const SCOPE_REQUIREMENTS: Record<EventScope, readonly ScopedField[]> = {
 
 const eventObjectSchema = z
   .object({
-    id: intIdSchema,
-    board_id: idSchema,
-    node_id: idSchema.nullable().default(null),
-    run_id: intIdSchema.nullable().default(null),
+    id: eventIdSchema,
+    board_id: boardIdSchema,
+    node_id: nodeIdSchema.nullable().default(null),
+    run_id: runIdSchema.nullable().default(null),
     type: eventTypeSchema,
     actor_type: actorTypeSchema,
     /**
@@ -226,9 +241,9 @@ const retryEventPayloadSchema = runEventPayloadSchema.extend({
   retryability: retryabilitySchema,
   strategy: z.string().min(1),
   attempt: intIdSchema.refine((attempt) => attempt >= 2, {
-    message: "must be at least 2",
+    error: "must be at least 2",
   }),
-  prior_run_id: intIdSchema,
+  prior_run_id: runIdSchema,
 });
 
 const completedRunEventPayloadSchema = runEventPayloadSchema.extend({
@@ -244,7 +259,7 @@ const failedRunEventPayloadSchema = runEventPayloadSchema.extend({
 
 const reviewerAssignedEventPayloadSchema = z.object({
   reviewer_profile_id: idSchema,
-  reviewed_run_id: intIdSchema,
+  reviewed_run_id: runIdSchema,
 });
 
 /**
@@ -260,31 +275,53 @@ const reviewerAssignedEventPayloadSchema = z.object({
 export const nodeDeletedEventPayloadSchema = z.object({
   run_count: z.number().int().nonnegative(),
   reason: z.string().refine((reason) => reason.trim().length > 0, {
-    message: "must not be blank",
+    error: "must not be blank",
   }),
 });
 
+/**
+ * A run stopped at a step only a person can take, and named it. The URL is a
+ * display value: the card renders it as text and the browser route accepts only
+ * http(s), so nothing that reads this payload fetches it. The instruction is the
+ * model's sentence, shown as text and bounded by the parser.
+ */
+export const nodeHumanRequiredEventPayloadSchema = z.object({
+  run_id: z.number().int().positive(),
+  kind: z.enum([
+    "login",
+    "mfa",
+    "captcha",
+    "consent",
+    "payment",
+    "upload",
+    "other",
+  ]),
+  url: z.string().min(1).max(2048).nullable(),
+  host: z.string().min(1).max(255).nullable(),
+  instruction: z.string().max(300),
+});
+
 export const invalidatedEventPayloadSchema = z.object({
-  ancestor_node_id: idSchema,
+  ancestor_node_id: nodeIdSchema,
   reason: z.string().refine((reason) => reason.trim().length > 0, {
-    message: "must not be blank",
+    error: "must not be blank",
   }),
 });
 
 const interactionEventPayloadSchema = z.object({
-  interaction_id: idSchema,
+  interaction_id: interactionIdSchema,
 });
 
 const edgeEventPayloadSchema = z.object({
   edge_id: idSchema,
-  source_node_id: idSchema,
-  target_node_id: idSchema,
+  source_node_id: nodeIdSchema,
+  target_node_id: nodeIdSchema,
   type: edgeTypeSchema,
 });
 
 const artifactCreatedEventPayloadSchema = z.object({
   artifact_id: idSchema,
-  node_id: idSchema,
+  node_id: nodeIdSchema,
   run_id: intIdSchema,
 });
 
@@ -292,7 +329,9 @@ const artifactCreatedEventPayloadSchema = z.object({
  * Check outcomes mirror the terminal check evidence vocabulary so an event
  * and its transition evidence cannot disagree about what counts as a result.
  */
-const checkStatusSchema = z.enum(["passed", "failed", "skipped"]);
+/** The verdict a check left: it ran and passed, ran and failed, or did not run. */
+export const checkStatusSchema = z.enum(["passed", "failed", "skipped"]);
+export type CheckStatus = z.infer<typeof checkStatusSchema>;
 
 const checkFinishedEventPayloadSchema = z.object({
   name: z.string().min(1),
@@ -307,7 +346,7 @@ const fileChangedEventPayloadSchema = z.object({
   run_id: intIdSchema,
 });
 
-const usageRecordSchema = z.record(z.string().min(1), z.number().finite());
+const usageRecordSchema = z.record(z.string().min(1), z.number());
 
 const usageRecordedEventPayloadSchema = z.object({
   usage: usageRecordSchema,
@@ -401,6 +440,12 @@ export const EVENT_PAYLOAD_SCHEMA: Record<EventType, z.ZodType | null> = {
   "run.failed": failedRunEventPayloadSchema,
   "run.cancelled": runEventPayloadSchema,
   "run.reclaimed": runEventPayloadSchema,
+  "run.stalled": runEventPayloadSchema.extend({
+    /** How long the run had been silent when the sweep noticed. */
+    silent_for_ms: z.number().int().nonnegative(),
+    /** The phase it was silent in, so a reader knows what was quiet. */
+    phase: z.enum(["preparing", "executing", "settling"]),
+  }),
   "run.continued": z.object({
     continuation_of_run_id: z.number().int().positive(),
     interaction_id: z.string().min(1),
@@ -436,12 +481,14 @@ export const EVENT_PAYLOAD_SCHEMA: Record<EventType, z.ZodType | null> = {
   "node.invalidated": invalidatedEventPayloadSchema,
   "node.reopened": null,
   "node.deleted": nodeDeletedEventPayloadSchema,
+  "node.human_required": nodeHumanRequiredEventPayloadSchema,
   "edge.created": edgeEventPayloadSchema,
   "edge.removed": edgeEventPayloadSchema,
   "policy.versioned": null,
   "interaction.requested": interactionEventPayloadSchema,
   "interaction.answered": interactionEventPayloadSchema,
   "interaction.approved": interactionEventPayloadSchema,
+  "interaction.auto_approved": interactionEventPayloadSchema,
   "interaction.rejected": interactionEventPayloadSchema,
   "interaction.expired": interactionEventPayloadSchema,
   "interaction.cancelled": interactionEventPayloadSchema,
@@ -547,7 +594,7 @@ function isPayloadRecord(value: unknown): value is Record<string, unknown> {
     return false;
   }
 
-  const prototype = Object.getPrototypeOf(value);
+  const prototype = Object.getPrototypeOf(value) as object | null;
   return prototype === Object.prototype || prototype === null;
 }
 

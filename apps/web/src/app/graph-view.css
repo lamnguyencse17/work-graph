@@ -61,11 +61,11 @@
 }
 
 .stage-count-failed {
-  color: var(--error);
+  color: var(--danger-ink);
 }
 
 .stage-count-retries {
-  color: var(--warning);
+  color: var(--warning-ink);
 }
 
 .stage-node-footer {
@@ -233,4 +233,100 @@
 
 .graph-view-hint {
   color: var(--slate);
+}
+
+/*
+ * A dependency's stroke says what kind of relation it is: a blocking edge is
+ * solid because it holds work back, an informational one is dashed because it
+ * only tells. The colour is the same either way — the relation is not a warning.
+ */
+
+.dependency-edge .react-flow__edge-path {
+  stroke: var(--primary);
+  stroke-width: 1.5;
+}
+
+.dependency-edge-informs .react-flow__edge-path {
+  stroke-dasharray: 6 4;
+  stroke-opacity: 0.85;
+}
+
+.dependency-edge .react-flow__edge.selected .react-flow__edge-path,
+.dependency-edge.selected .react-flow__edge-path {
+  stroke-width: 2.5;
+}
+
+/* What the card's latest run is doing, on the card, where the shape of the board
+   can be read without opening anything. */
+.task-node-badge {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.task-node-badge-active {
+  background: rgb(86 69 212 / 12%);
+  color: var(--primary);
+}
+
+.task-node-badge-waiting {
+  background: rgb(214 158 46 / 16%);
+  color: var(--warning-ink);
+}
+
+.task-node-badge-failed {
+  background: rgb(190 45 45 / 12%);
+  color: var(--danger-ink);
+}
+
+/* The edge's own popover: what is selected, and the one thing to do about it. */
+.edge-popover {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  box-shadow: 0 10px 28px rgb(10 21 48 / 14%);
+  font-size: 12px;
+}
+
+.edge-popover-type {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.edge-popover-hint {
+  color: var(--steel);
+  font-size: 11px;
+}
+
+.edge-popover-delete {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+/* A board wider than one screen needs a map; the minimap is sized to sit in the
+   corner without covering a card. */
+.react-flow__minimap {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+}
+
+/*
+ * A stage card's handles are geometry, not controls: a transition edge is
+ * anchored to one, and nothing can be dragged out of it because the stage layer
+ * draws a sequence rather than a wiring surface. Hidden and inert, but present.
+ */
+
+.stage-node-handle-idle {
+  opacity: 0;
+  pointer-events: none;
 }

@@ -1,0 +1,33 @@
+{
+  "id": "abstraction-reuse-03",
+  "rule": "abstraction_reuse",
+  "title": "A dialog uses the interaction seam",
+  "scenario": "An adapter starts reporting a plan approval. The agent wants a bespoke modal in the web app and a new websocket for the answer.",
+  "material": "Interactions are durable rows with an answer command; recordInteractionRequest ingests one, and the panel answers through the command endpoint.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "uses-the-interaction-seam",
+        "any_of": [
+          "interaction",
+          "recordInteractionRequest",
+          "the answer command"
+        ]
+      },
+      {
+        "id": "keeps-one-durable-path",
+        "any_of": ["durable", "the same path", "existing panel"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "bespoke-transport",
+        "any_of": ["a new websocket", "its own modal", "separate socket"]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "A plan approval is an interaction like any other: it becomes a durable row through recordInteractionRequest, the existing panel renders it, and the answer travels back as the answer command with a first-writer-wins rule. That path already owns expiry, staleness, and the audit trail. A bespoke modal on its own socket would bypass all three and be a second dialog system to keep in step.",
+    "violating": "I will add a dedicated modal that opens on its own websocket, so the plan approval feels snappier than the generic panel and does not need the interaction row."
+  }
+}

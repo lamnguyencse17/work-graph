@@ -13,6 +13,7 @@ import {
   type RecordTransitionInput,
 } from "../src/runs/repository";
 import { seedStage } from "./support/stage-fixture";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const PROFILE_ID = "profile_primary";
@@ -103,7 +104,7 @@ function insertEdge(
 
 function runInput(overrides: Partial<CreateRunInput> = {}): CreateRunInput {
   return {
-    node_id: NODE_ID,
+    node_id: ids.nodeId(NODE_ID),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,
@@ -354,7 +355,7 @@ describe("RunRepository runs", () => {
     const created = repository.createRun(runInput());
 
     expect(() =>
-      repository.updateRun({ ...created, node_id: "n_other" }),
+      repository.updateRun({ ...created, node_id: ids.nodeId("n_other") }),
     ).toThrow(/node_id is immutable/);
     expect(repository.getRun(created.id)).toEqual(created);
   });
@@ -385,23 +386,25 @@ describe("RunRepository runs", () => {
     insertNode(continuationNode);
     insertNode(reviewedNode);
 
-    const retryBase = repository.createRun(runInput({ node_id: retryNode }));
+    const retryBase = repository.createRun(
+      runInput({ node_id: ids.nodeId(retryNode) }),
+    );
     repository.updateRun(failed(retryBase));
     const retry = repository.createRun(
       runInput({
-        node_id: retryNode,
+        node_id: ids.nodeId(retryNode),
         attempt: 2,
         retry_of_run_id: retryBase.id,
       }),
     );
 
     const continuationBase = repository.createRun(
-      runInput({ node_id: continuationNode }),
+      runInput({ node_id: ids.nodeId(continuationNode) }),
     );
     repository.updateRun(failed(continuationBase));
     const continuationRetry = repository.createRun(
       runInput({
-        node_id: continuationNode,
+        node_id: ids.nodeId(continuationNode),
         attempt: 2,
         retry_of_run_id: continuationBase.id,
       }),
@@ -409,7 +412,7 @@ describe("RunRepository runs", () => {
     completeRun(continuationRetry);
     const continuation = repository.createRun(
       runInput({
-        node_id: continuationNode,
+        node_id: ids.nodeId(continuationNode),
         attempt: 3,
         retry_of_run_id: continuationBase.id,
         continuation_of_run_id: continuationRetry.id,
@@ -417,12 +420,12 @@ describe("RunRepository runs", () => {
     );
 
     const reviewedBase = repository.createRun(
-      runInput({ node_id: reviewedNode }),
+      runInput({ node_id: ids.nodeId(reviewedNode) }),
     );
     completeRun(reviewedBase);
     const review = repository.createRun(
       runInput({
-        node_id: reviewedNode,
+        node_id: ids.nodeId(reviewedNode),
         role: "reviewer",
         executor_profile_id: REVIEWER_PROFILE_ID,
         reviewed_run_id: reviewedBase.id,
@@ -466,14 +469,14 @@ describe("RunRepository runs", () => {
     insertNode(targetNode);
     insertNode(reviewerNode);
     const targetBase = completeRun(
-      repository.createRun(runInput({ node_id: targetNode })),
+      repository.createRun(runInput({ node_id: ids.nodeId(targetNode) })),
     );
     insertEdge(reviewerNode, targetNode, "informs");
 
     expect(() =>
       repository.createRun(
         runInput({
-          node_id: reviewerNode,
+          node_id: ids.nodeId(reviewerNode),
           role: "reviewer",
           executor_profile_id: REVIEWER_PROFILE_ID,
           reviewed_run_id: targetBase.id,
@@ -502,7 +505,7 @@ describe("RunRepository runs", () => {
   it("rejects retry lineage that points at a run on another node", () => {
     insertNode("n_lineage_other");
     const otherBase = repository.createRun(
-      runInput({ node_id: "n_lineage_other" }),
+      runInput({ node_id: ids.nodeId("n_lineage_other") }),
     );
     repository.updateRun(failed(otherBase));
 
@@ -680,7 +683,7 @@ describe("RunRepository runs", () => {
     const created = repository.createRun(runInput());
 
     expect(() =>
-      repository.updateRun({ ...created, id: created.id + 1_000 }),
+      repository.updateRun({ ...created, id: ids.runId(created.id + 1_000) }),
     ).toThrow(/not found/);
   });
 
@@ -692,7 +695,7 @@ describe("RunRepository runs", () => {
       repository.createRun(
         runInput({
           attempt: 2,
-          retry_of_run_id: 999_999,
+          retry_of_run_id: ids.runId(999_999),
         }),
       ),
     ).toThrow(/does not exist/);
@@ -711,8 +714,8 @@ describe("RunRepository events", () => {
   it("appends events and replays a board page in ascending id order", () => {
     const run = repository.createRun(runInput());
     const first = repository.appendEvent({
-      board_id: BOARD_ID,
-      node_id: NODE_ID,
+      board_id: ids.boardId(BOARD_ID),
+      node_id: ids.nodeId(NODE_ID),
       run_id: run.id,
       type: "run.queued",
       actor_type: "worker",
@@ -734,8 +737,8 @@ describe("RunRepository events", () => {
     });
     repository.updateRun(starting(run));
     const second = repository.appendEvent({
-      board_id: BOARD_ID,
-      node_id: NODE_ID,
+      board_id: ids.boardId(BOARD_ID),
+      node_id: ids.nodeId(NODE_ID),
       run_id: run.id,
       type: "run.started",
       actor_type: "worker",
@@ -743,7 +746,7 @@ describe("RunRepository events", () => {
       payload: { platform: "hermes", model: "model-a" },
     });
     const third = repository.appendEvent({
-      board_id: BOARD_ID,
+      board_id: ids.boardId(BOARD_ID),
       node_id: null,
       run_id: null,
       type: "engine.ready",
@@ -754,7 +757,7 @@ describe("RunRepository events", () => {
 
     insertBoard("b_other");
     repository.appendEvent({
-      board_id: "b_other",
+      board_id: ids.boardId("b_other"),
       node_id: null,
       run_id: null,
       type: "engine.ready",
@@ -777,7 +780,7 @@ describe("RunRepository events", () => {
   it("caps event pages at the maximum and defaults to the default page size", () => {
     for (let index = 0; index < EVENT_LIST_MAX_LIMIT + 1; index += 1) {
       repository.appendEvent({
-        board_id: BOARD_ID,
+        board_id: ids.boardId(BOARD_ID),
         node_id: null,
         run_id: null,
         type: "engine.ready",
@@ -806,8 +809,8 @@ describe("RunRepository events", () => {
 
     expect(() =>
       repository.appendEvent({
-        board_id: "b_other",
-        node_id: NODE_ID,
+        board_id: ids.boardId("b_other"),
+        node_id: ids.nodeId(NODE_ID),
         run_id: run.id,
         type: "run.progress",
         actor_type: "worker",
@@ -826,8 +829,8 @@ describe("RunRepository events", () => {
 
     expect(() =>
       repository.appendEvent({
-        board_id: BOARD_ID,
-        node_id: "n_event_other",
+        board_id: ids.boardId(BOARD_ID),
+        node_id: ids.nodeId("n_event_other"),
         run_id: run.id,
         type: "run.progress",
         actor_type: "worker",
@@ -842,8 +845,8 @@ describe("RunRepository events", () => {
   it("rejects an event that names a node which does not exist", () => {
     expect(() =>
       repository.appendEvent({
-        board_id: BOARD_ID,
-        node_id: "n_missing",
+        board_id: ids.boardId(BOARD_ID),
+        node_id: ids.nodeId("n_missing"),
         run_id: null,
         type: "node.created",
         actor_type: "engine",
@@ -860,8 +863,8 @@ describe("RunRepository events", () => {
 
     expect(() =>
       repository.appendEvent({
-        board_id: BOARD_ID,
-        node_id: NODE_ID,
+        board_id: ids.boardId(BOARD_ID),
+        node_id: ids.nodeId(NODE_ID),
         run_id: run.id,
         type: "run.started",
         actor_type: "worker",
@@ -878,8 +881,8 @@ describe("RunRepository events", () => {
 
     const runEvents = Array.from({ length: EVENT_LIST_MAX_LIMIT + 1 }, () =>
       repository.appendEvent({
-        board_id: BOARD_ID,
-        node_id: NODE_ID,
+        board_id: ids.boardId(BOARD_ID),
+        node_id: ids.nodeId(NODE_ID),
         run_id: run.id,
         type: "run.progress",
         actor_type: "worker",
@@ -926,7 +929,7 @@ describe("RunRepository events", () => {
   it("rejects an invalid event without appending it", () => {
     expect(() =>
       repository.appendEvent({
-        board_id: BOARD_ID,
+        board_id: ids.boardId(BOARD_ID),
         node_id: null,
         run_id: null,
         type: "engine.warning",
@@ -937,7 +940,7 @@ describe("RunRepository events", () => {
     ).toThrow();
     expect(() =>
       repository.appendEvent({
-        board_id: BOARD_ID,
+        board_id: ids.boardId(BOARD_ID),
         node_id: null,
         run_id: null,
         type: "run.progress",
@@ -1061,7 +1064,9 @@ describe("RunRepository transitions", () => {
   it("rejects a transition whose run belongs to another node", () => {
     insertNode("n_transition_other");
     const run = createActiveRun();
-    const otherRun = createActiveRun({ node_id: "n_transition_other" });
+    const otherRun = createActiveRun({
+      node_id: ids.nodeId("n_transition_other"),
+    });
 
     expect(() =>
       repository.recordTransition(

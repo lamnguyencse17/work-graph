@@ -21,6 +21,7 @@ import type {
   ProviderProfileSummary,
 } from "../src/lib/types";
 import type { ExecutorResolution } from "../src/lib/api";
+import * as ids from "./support/ids";
 
 const mocks = vi.hoisted(() => ({
   startRun: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock("../src/components/board-context", () => ({
 // The panel asks the engine whether this node can run; every case supplies
 // the verdict the engine would send instead of the client deriving its own.
 vi.mock("../src/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/lib/api")>();
+  const actual = await importOriginal<typeof apiModule>();
   return {
     ...actual,
     api: { ...actual.api, executorResolution: mocks.executorResolution },
@@ -57,6 +58,7 @@ vi.mock("../src/lib/api", async (importOriginal) => {
 import { ApiError } from "../src/lib/api";
 import { NodeWorkPanel } from "../src/components/node-work-panel";
 import { NodeCard } from "../src/components/node-card";
+import type * as apiModule from "../src/lib/api";
 
 const retryPolicy: RetryPolicy = {
   max_attempts: 2,
@@ -69,10 +71,12 @@ const retryPolicy: RetryPolicy = {
 };
 
 const board: BoardSummary = {
-  id: "b_1",
+  id: ids.boardId("b_1"),
   name: "Release board",
   goal: "Ship it.",
   default_executor_profile_id: null,
+  default_reviewer_profile_id: null,
+  allow_decompose: false,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
 };
@@ -88,7 +92,6 @@ function stage(
     id: "s_1",
     board_id: "b_1",
     kind: "stage",
-    type: "stage",
     title: "Running",
     body: "",
     workflow_state: "running",
@@ -113,6 +116,12 @@ function stage(
         executor_override: executorOverride,
         wip_limit: null,
         runtime_controlled: false,
+        advance_on_complete: null,
+        allow_decompose: null,
+        allow_browser: null,
+        allow_skills: null,
+        allowed_skills: [],
+        workspace_mode: "shared",
       },
       default_executor_profile_id: defaultExecutorProfileId,
       default_reviewer_profile_id: null,
@@ -126,22 +135,21 @@ function stage(
 }
 
 const work: WorkNode = {
-  id: "n_1",
-  board_id: "b_1",
+  id: ids.nodeId("n_1"),
+  board_id: ids.boardId("b_1"),
   kind: "work",
   title: "Review change",
   body: "Verify the change.",
   workflow_state: "running",
-  stage_node_id: "s_1",
-  column_id: "s_1",
+  stage_node_id: ids.stageId("s_1"),
   parent_node_id: null,
   order: 0,
-  stage: null,
   executor_platform: null,
   executor_profile_id: null,
   model_override: null,
   reviewer_profile_id: null,
   review_required: false,
+  allow_decompose_override: null,
   retry_policy: retryPolicy,
   workspace_id: null,
   priority: 0,
@@ -160,13 +168,15 @@ const profile: ProviderProfileSummary = {
   id: "pp_hermes",
   platform: "hermes",
   name: "Local Hermes",
-  models: ["gpt-5.4-mini"],
+  models: [{ id: "gpt-5.4-mini", effort: null, provider: null }],
   capabilities: {},
   role_defaults: {
     worker: "gpt-5.4-mini",
     orchestrator: null,
     reviewer: null,
   },
+  role_efforts: { worker: null, orchestrator: null, reviewer: null },
+  effort: null,
   tool_permissions: {
     allowed_tools: [],
     denied_tools: [],
@@ -434,7 +444,11 @@ describe("the board projection of a started run", () => {
       />,
     );
 
-    expect(screen.getByText("queued")).toBeInTheDocument();
+    // The wire value is `queued`; a person reads "Queued". Both the label and the
+    // absence of the raw token are asserted, because printing the enum would satisfy
+    // a case that only looked for text.
+    expect(screen.getByText("Queued")).toBeInTheDocument();
+    expect(screen.queryByText("queued")).not.toBeInTheDocument();
   });
 
   it("names the reviewer that resolves even when the card's own flag is off", () => {
@@ -486,7 +500,7 @@ describe("the board projection of a started run", () => {
       <NodeCard
         node={{
           ...work,
-          stage_node_id: "s_decision",
+          stage_node_id: ids.stageId("s_decision"),
           metadata: {
             advance_pending: {
               run_id: 42,
@@ -506,7 +520,9 @@ describe("the board projection of a started run", () => {
     expect(screen.queryByText("ready for Decision")).not.toBeInTheDocument();
   });
 
-  it("says no reviewer is assigned when none resolves", () => {
+  it("says nothing about a reviewer when none resolves and none is required", () => {
+    // "no reviewer assigned" is the absence of a decision printed on every idle
+    // card; a card that has nothing to say about review keeps quiet instead.
     render(
       <NodeCard
         node={{ ...work, review_required: false }}
@@ -517,6 +533,7 @@ describe("the board projection of a started run", () => {
       />,
     );
 
-    expect(screen.getByText("no reviewer assigned")).toBeInTheDocument();
+    expect(screen.queryByText(/no reviewer assigned/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/reviewer required/i)).not.toBeInTheDocument();
   });
 });

@@ -4,14 +4,15 @@ import {
   InteractionAnswerError,
   resolveAnswerInteraction,
 } from "../src/runs/interaction-answer";
+import * as ids from "./support/ids";
 
 const NOW = "2026-11-30T00:00:00.000Z";
 
 function waiting(type: "question" | "approval") {
   return {
-    id: "i_1_req",
-    node_id: "n_1",
-    run_id: 1,
+    id: ids.interactionId("i_1_req"),
+    node_id: ids.nodeId("n_1"),
+    run_id: ids.runId(1),
     type,
     status: "waiting" as const,
     request: {
@@ -87,6 +88,24 @@ describe("resolveAnswerInteraction", () => {
     );
     expect(rejected.status).toBe("rejected");
     expect(interactionResolvedEventType(rejected)).toBe("interaction.rejected");
+  });
+
+  it("announces an approval a standing rule gave as its own event", () => {
+    // The event is how the history tells a click from a stored permission; an
+    // automatic approval recorded as a person's would be a decision nobody made.
+    const auto = resolveAnswerInteraction(
+      waiting("approval"),
+      {
+        approved: true,
+        responded_by: "board_standing_rule",
+        note: "Approved automatically by this board's standing rule: pnpm test",
+      },
+      NOW,
+    );
+    expect(auto.status).toBe("approved");
+    expect(interactionResolvedEventType(auto)).toBe(
+      "interaction.auto_approved",
+    );
   });
 
   it("records which reviewer run approved", () => {

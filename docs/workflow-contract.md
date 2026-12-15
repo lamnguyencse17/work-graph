@@ -28,6 +28,10 @@ Custom columns define how work progresses. Each column combines a human-readable
         executor_override
         wip_limit
         runtime_controlled
+        allow_decompose
+        allow_browser
+        allow_skills
+        allowed_skills[]
     default_executor_profile_id
     default_reviewer_profile_id
     retry_policy
@@ -40,6 +44,61 @@ The guide is natural-language instruction for humans and agents.
 The policy is authoritative structured behavior.
 
 If they conflict, the structured policy wins for execution and the conflict is surfaced to the human.
+
+## Per-lane tool access
+
+A lane answers two questions about the tools its runs may use, and the executor
+profile answers them by default:
+
+- `allow_browser` — whether a run on this lane may reach the network through a
+  browser. `null` inherits the profile's `network_access`; `true` grants the
+  browser tools on this lane; `false` withholds them.
+- `allow_skills` — whether a run on this lane may use skills. `null` inherits the
+  profile's grant; `true` grants the skill tools; `false` withholds them.
+- `allowed_skills` — the skills this lane offers, by catalog name. Empty means
+  every skill installed for the adapter. Naming a skill is itself a grant, so the
+  contract refuses a selection beside `allow_skills: false`.
+
+The lane sits above the profile's defaults and below its explicit denials: a lane
+can grant browser or skill access a permissive profile default withheld, and can
+withhold what the profile would have offered, but a tool named in the profile's
+`denied_tools` stays denied. The resolved list reaches the child as argv — the
+`browser` and `skills` toolsets plus `--skills` on Hermes, `WebFetch`/`WebSearch`
+and `Skill(name)` on Claude — and the compiled brief names the same grant and each
+withheld tool with its reason. The skills a lane can offer are crawled from this
+machine's skill folders (`GET /api/skills`), so the form presents real names.
+
+## Human hand-offs
+
+Some steps only a person can take: a sign-in, a one-time code, a CAPTCHA or "verify
+you are human", a consent or permission prompt on someone's behalf, a payment or
+card confirmation, choosing a file in a picker, or anything else the page or the
+command needs a human for. A run must never take one: typing a password or solving
+a challenge on the person's behalf is the exact behaviour the brief forbids, and
+the engine holds no credential to type.
+
+So the hand-off is explicit. A run that meets such a step stops and ends its
+answer with one line:
+
+    HUMAN_REQUIRED <kind> <url|-> — <what the person must do>
+
+`kind` is one of `login`, `mfa`, `captcha`, `consent`, `payment`, `upload`,
+`other`; `url` is the page's address, or `-` when the step has no page (a CLI
+sign-in, a code read from a phone); the sentence after the dash is what the card
+shows the person. The engine reads that line at settlement, strips it from the
+answer the thread quotes, and records `human_required` on the card — the run that
+wrote it, the kind, the page, and the sentence.
+
+The card shows the kind and the host as a chip on the board and, in the run panel,
+the sentence and a button that opens the page in the browser the agent itself
+drives (`POST /api/browser/open`, the CDP endpoint). The Run button below is the
+way forward: the browser keeps what the person did there, so the next run finds
+the step already done. The note is stale the moment a newer run exists, so the
+card stops asking.
+
+Only `http` and `https` addresses are accepted, an address carrying a username or
+password is refused, the instruction is bounded and rendered as text, and the
+engine never fetches the page itself — it asks the browser to open it.
 
 ## Default columns
 

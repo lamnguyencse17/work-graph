@@ -1,0 +1,34 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    // `drizzle.config.ts` sits at the repo root but `drizzle-kit` is installed in
+    // `apps/engine`, where the schema it points at lives. This mapping is what lets
+    // the lint program resolve the type instead of treating the call as untyped.
+    "baseUrl": ".",
+    "paths": {
+      "drizzle-kit": ["./apps/engine/node_modules/drizzle-kit"]
+    }
+  },
+  "include": [
+    "eslint.config.mjs",
+    "scripts/**/*.mjs",
+    "apps/engine/scripts/**/*.mjs",
+    "apps/engine/test/spikes/**/*.mjs",
+    "apps/web/e2e/**/*.mjs",
+    "drizzle.config.ts",
+    "vitest.config.ts",
+    "vitest.perf.config.ts",
+    "apps/engine/vitest.config.ts",
+    "apps/web/vitest.config.ts",
+    "apps/web/next.config.ts",
+    "apps/web/playwright.config.ts",
+    "apps/web/playwright.live.config.ts"
+  ]
+}

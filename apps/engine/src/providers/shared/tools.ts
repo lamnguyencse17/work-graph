@@ -19,6 +19,11 @@ interface Reach {
   readonly files: "write" | "read" | "none";
   readonly network: boolean;
   readonly needsApproval: boolean;
+  /**
+   * Never part of a derived default: the capability is granted by an explicit
+   * list entry or by a lane, because offering it unasked is a choice nobody made.
+   */
+  readonly explicitOnly?: boolean;
 }
 
 // The task list, the plan-mode switch: nothing to reach, nothing to approve.
@@ -78,11 +83,42 @@ const MCP: Reach = {
   network: true,
   needsApproval: false,
 };
+/**
+ * Browser automation drives a real browser: it reads authenticated pages and
+ * types into them, so it reaches the network and is never in a derived default.
+ * A lane grants it explicitly, or the profile lists the tools.
+ */
+const BROWSER: Reach = {
+  name: "browser",
+  files: "none",
+  network: true,
+  needsApproval: true,
+  explicitOnly: true,
+};
+/**
+ * Listing and reading a skill: instruction files on this machine, read-only. The
+ * management tool writes skill files and stays a write the profile must name.
+ */
+const SKILL: Reach = {
+  name: "skill",
+  files: "read",
+  network: false,
+  needsApproval: false,
+  explicitOnly: true,
+};
 
 const MCP_PREFIX = "mcp__";
 
 export type ToolClass =
-  "read" | "write" | "network" | "approval" | "spawn" | "planning" | "mcp";
+  | "read"
+  | "write"
+  | "network"
+  | "approval"
+  | "spawn"
+  | "planning"
+  | "mcp"
+  | "browser"
+  | "skill";
 
 /**
  * The one table: each row pairs a reach with every base name that has it. A new
@@ -95,6 +131,8 @@ const CLASSES: readonly (readonly [Reach, readonly string[]])[] = [
   [WRITE, ["Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookWrite"]],
   [READ, ["Read", "Glob", "Grep", "LS", "NotebookRead"]],
   [NETWORK, ["WebFetch", "WebSearch"]],
+  [BROWSER, ["browser_exec", "browser_cdp", "browser_dialog", "browser_vault"]],
+  [SKILL, ["skills_list", "skill_view"]],
   [APPROVAL, ["Bash", "BashOutput", "KillShell"]],
   [SPAWN, ["Task", "Agent", "SlashCommand", "Skill"]],
   [NONE, ["TodoWrite", "TodoRead", "ExitPlanMode"]],
@@ -129,6 +167,19 @@ export function toolClass(tool: string): ToolClass | null {
   return reach(tool)?.name ?? null;
 }
 
+export interface LaneToolAccess {
+  /**
+   * Whether a lane grants browser access. Null inherits the profile; true grants
+   * the network and browser tools on that lane; false withholds them there.
+   */
+  readonly browser: boolean | null;
+  /**
+   * Whether a lane grants skill access. Null inherits the profile; true grants
+   * the skill tools on that lane; false withholds them there.
+   */
+  readonly skills: boolean | null;
+}
+
 export interface ToolGrantInput {
   readonly allowedTools: readonly string[];
   readonly deniedTools: readonly string[];
@@ -147,6 +198,25 @@ export interface ToolGrantInput {
    * the tool stays withheld rather than reaching a child that would block.
    */
   readonly dialogApprovals: boolean;
+  /**
+   * The column's own answer, when the run sits in one. A lane may widen the
+   * profile for these two capabilities — that is what configuring them per lane
+   * means — but the profile's explicit `denied_tools` still wins, because a
+   * denial is a fact about a tool rather than a default about a class.
+   */
+  readonly lane?: LaneToolAccess;
+  /**
+   * The tools this adapter uses to express each lane capability. Names are the
+   * adapter's own — `WebFetch` on Claude, `browser_exec` on Hermes — so one
+   * decision function serves both without handing either a vocabulary it cannot
+   * call.
+   */
+  readonly laneTools?: LaneToolSet;
+}
+
+export interface LaneToolSet {
+  readonly browser: readonly string[];
+  readonly skills: readonly string[];
 }
 
 export interface ToolGrant {
@@ -214,14 +284,15 @@ function scopeBlocks(
       return files === "none"
         ? null
         : "the profile grants no filesystem access";
-    default: {
-      // A scope value added to the contract must not fall through to granted:
-      // an unknown scope is a policy the engine cannot honour, so it withholds.
-      const unmapped: never = scope;
-      void unmapped;
-      return "the profile's filesystem scope is not recognised";
-    }
   }
+
+  // A scope added to the contract before this switch learns it withholds rather
+  // than falling through to granted, and the `never` binding is what makes that
+  // new value a compile error here. `void` marks it read without pretending the
+  // value carries anything the reason could quote.
+  const unmapped: never = scope;
+  void unmapped;
+  return "the profile's filesystem scope is not recognised";
 }
 
 /**
@@ -243,6 +314,7 @@ function defaultAllowedTools(input: ToolGrantInput): readonly string[] {
     // Commands and spawns: an approval path is a precondition, an explicit entry is the
     // only way in, and a derived default is neither.
     if (reachClass.needsApproval) continue;
+    if (reachClass.explicitOnly === true) continue;
     if (reachClass.files === "write" && input.filesystemScope !== "workspace") {
       continue;
     }
@@ -250,7 +322,6 @@ function defaultAllowedTools(input: ToolGrantInput): readonly string[] {
       continue;
     }
     if (reachClass.network && !input.networkAccess) continue;
-    if (reachClass.needsApproval && !input.unattendedApprovals) continue;
     allowed.push(...names);
   }
   return allowed;
@@ -319,6 +390,72 @@ export function resolveToolGrant(input: ToolGrantInput): ToolGrant {
       continue;
     }
     granted.push(tool);
+  }
+
+  // The lane sits above the profile's defaults and below its explicit denials:
+  // configuring browser or skill access per lane is exactly the power to grant
+  // what the profile's defaults withheld, so the profile's own `denied_tools`
+  // is the only thing this may not overrule.
+  const lane = input.lane;
+  if (lane !== undefined) {
+    const browserTools = input.laneTools?.browser ?? [];
+    const skillTools = input.laneTools?.skills ?? [];
+    const grantLane = (tool: string): void => {
+      const wanted = className(tool);
+      // A profile denial is a fact about the tool, whichever parameter it names.
+      if (input.deniedTools.some((denial) => className(denial) === wanted))
+        return;
+      // A lane grant never buys filesystem scope: a skill reads instruction files
+      // on the machine, and a profile that grants no filesystem access still says no.
+      if (
+        scopeBlocks(reach(tool)?.files ?? "none", input.filesystemScope) !==
+        null
+      ) {
+        return;
+      }
+      if (granted.some((entry) => className(entry) === wanted)) return;
+      const withheldIndex = withheld.findIndex(
+        (entry) => className(entry.tool) === wanted,
+      );
+      if (withheldIndex !== -1) withheld.splice(withheldIndex, 1);
+      const askedIndex = asked.findIndex(
+        (entry) => className(entry) === wanted,
+      );
+      if (askedIndex !== -1) asked.splice(askedIndex, 1);
+      granted.push(tool);
+    };
+    const denyLane = (
+      classes: ReadonlySet<string>,
+      names: ReadonlySet<string>,
+      reason: string,
+    ): void => {
+      for (let index = granted.length - 1; index >= 0; index -= 1) {
+        const tool = granted[index] ?? "";
+        const name = className(tool);
+        const target = toolClass(tool);
+        if ((target !== null && classes.has(target)) || names.has(name)) {
+          granted.splice(index, 1);
+          withhold(tool, reason);
+        }
+      }
+    };
+
+    if (lane.browser === true) browserTools.forEach(grantLane);
+    if (lane.browser === false) {
+      denyLane(
+        new Set(["network", "browser"]),
+        new Set(),
+        "the lane withholds browser access",
+      );
+    }
+    if (lane.skills === true) skillTools.forEach(grantLane);
+    if (lane.skills === false) {
+      denyLane(
+        new Set(),
+        new Set(skillTools.map(className)),
+        "the lane withholds skills",
+      );
+    }
   }
 
   const denied = [

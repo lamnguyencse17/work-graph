@@ -1,4 +1,6 @@
+import { type JsonValue } from "@work-graph/contracts";
 import {
+  boardIdSchema,
   columnSchema,
   edgeSchema,
   eventSchema,
@@ -204,7 +206,7 @@ export function mapRun(row: typeof runs.$inferSelect): Run {
         if (!Array.isArray(value)) {
           throw new Error("retry_actions_json must contain an array");
         }
-        return value;
+        return value as readonly JsonValue[];
       },
     }),
     retry_of_run_id: row.retryOfRunId,
@@ -306,7 +308,7 @@ export function mapProviderProfile(
 
 export function mapBoard(row: typeof boards.$inferSelect): BoardRecord {
   return {
-    id: row.id,
+    id: boardIdSchema.parse(row.id),
     name: row.name,
     goal: row.goal,
     default_executor_profile_id: row.defaultExecutorProfileId,
@@ -420,7 +422,7 @@ export function mapPolicyVersion(
   return {
     id: row.id,
     board_id: row.boardId,
-    column_id: row.columnId,
+    stage_node_id: row.stageNodeId,
     version: row.version,
     policy: parseJson(row.policyJson, jsonRecordSchema),
     created_by: row.createdBy,

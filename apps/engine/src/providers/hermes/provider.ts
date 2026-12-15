@@ -14,9 +14,11 @@ import {
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import {
+  containsCredentialValue,
   intIdSchema,
   type ProviderRuntimeSnapshot,
   type Run,
+  type RunProviderOutput,
 } from "@work-graph/contracts";
 import {
   MAX_RUN_BUDGET_SECONDS,
@@ -30,6 +32,7 @@ import {
   type CloseResult,
 } from "../shared/process";
 import { effortArguments } from "../effort-levels";
+import { HERMES_DESCRIPTOR } from "./descriptor";
 import { hermesChildEnvironment } from "./environment";
 import type { HermesProfileSnapshot } from "./discovery";
 import {
@@ -62,6 +65,15 @@ function clipSummary(summary: string): string {
   return `${cut}${CLIP_NOTE}`;
 }
 
+/**
+ * `--skills` takes a comma-separated list; an empty string is not "no skills
+ * named", it is an argument the CLI would have to interpret, so nothing is sent.
+ */
+function namedSkillArguments(skills: string): string[] {
+  const value = skills.trim();
+  return value === "" ? [] : ["--skills", value];
+}
+
 export interface HermesProviderOptions {
   readonly binary: string;
   readonly profile: HermesProfileSnapshot;
@@ -77,6 +89,12 @@ export interface HermesProviderOptions {
    * exists because an empty list on a run would be a grant nobody chose.
    */
   readonly allowNoToolsets?: boolean;
+  /**
+   * The skills this lane preloads, comma separated. Read when argv is built like
+   * everything else, so a lane that changed since the run was queued is read at
+   * execution. Empty means the toolset is the grant, not a named preload.
+   */
+  readonly skills?: () => string;
   readonly maxTurns: number;
   readonly runBudgetSeconds: number;
   readonly rawRoot: string;
@@ -125,6 +143,7 @@ export class HermesProvider implements RunProvider {
   private readonly binary: string;
   private readonly profile: HermesProfileSnapshot;
   private readonly toolsets: () => string;
+  private readonly skills: () => string;
   private readonly allowNoToolsets: boolean;
   private readonly maxTurns: number;
   private readonly runBudgetSeconds: number;
@@ -162,6 +181,7 @@ export class HermesProvider implements RunProvider {
     };
     this.profile = options.profile;
     this.toolsets = options.toolsets;
+    this.skills = options.skills ?? (() => "");
     this.allowNoToolsets = options.allowNoToolsets === true;
     this.maxTurns = options.maxTurns;
     this.runBudgetSeconds = options.runBudgetSeconds;
@@ -207,7 +227,7 @@ export class HermesProvider implements RunProvider {
     run: Run;
     workspacePath: string;
     signal: AbortSignal;
-  }): AsyncIterableIterator<import("@work-graph/contracts").RunProviderOutput> {
+  }): AsyncIterableIterator<RunProviderOutput> {
     const { run, workspacePath, signal } = input;
     this.validateResume(run);
     const brief = this.brief(input);
@@ -219,25 +239,6 @@ export class HermesProvider implements RunProvider {
     const directory = runDirectory(this.rawRoot, run.id);
     const briefPath = join(directory, "brief.txt");
     const rawPath = join(directory, "stream.jsonl");
-    try {
-      writeFileSync(briefPath, brief, { mode: 0o600, flag: "wx" });
-    } catch {
-      throw new ProviderRunError("invalid_raw_root", "non_retriable");
-    }
-    let rawFd: number;
-    try {
-      rawFd = openSync(
-        rawPath,
-        constants.O_WRONLY |
-          constants.O_CREAT |
-          constants.O_EXCL |
-          (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-    } catch {
-      throw new ProviderRunError("invalid_raw_root", "non_retriable");
-    }
-
     const args = [
       "--profile",
       this.profile.name,
@@ -253,9 +254,16 @@ export class HermesProvider implements RunProvider {
       this.profile.provider,
       // A level the platform does not advertise throws here, before a child
       // exists, so the run is refused rather than run without the setting.
-      ...effortArguments("hermes", this.effort()),
+      ...effortArguments(HERMES_DESCRIPTOR, this.effort()),
       "--toolsets",
       this.resolvedToolsets(),
+      // Named skills are a launch argument: a resumed session keeps the policy it
+      // was launched under, so preloading is only sent when this run starts its
+      // own session. A lane that names skills still gets the `skills` toolset
+      // from the grant, which is what lets it list and read them.
+      ...(run.provider_session_id === null
+        ? namedSkillArguments(this.skills())
+        : []),
       // A resumed session keeps the policy it was launched under and Hermes
       // refuses a launch argument that differs, so the turn budget is only sent
       // when this run starts its own session. The timer below still bounds every
@@ -273,6 +281,34 @@ export class HermesProvider implements RunProvider {
     ];
     if (run.provider_session_id !== null) {
       args.push("--resume", run.provider_session_id);
+    }
+    // The argv is the last surface before a child exists, and a command line is
+    // readable by any process on this machine. Checked here, before the brief and
+    // the raw transcript are written, so a refused turn leaves nothing behind -
+    // and the refusal names no value, because the run record is durable.
+    if (args.some((argument) => containsCredentialValue(argument))) {
+      throw new ProviderRunError("provider_argv_rejected", "non_retriable", {
+        message:
+          "The provider arguments carried a credential-shaped value, so the turn was refused before the process started.",
+      });
+    }
+    try {
+      writeFileSync(briefPath, brief, { mode: 0o600, flag: "wx" });
+    } catch {
+      throw new ProviderRunError("invalid_raw_root", "non_retriable");
+    }
+    let rawFd: number;
+    try {
+      rawFd = openSync(
+        rawPath,
+        constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_EXCL |
+          (constants.O_NOFOLLOW ?? 0),
+        0o600,
+      );
+    } catch {
+      throw new ProviderRunError("invalid_raw_root", "non_retriable");
     }
 
     const controller = new AbortController();
@@ -389,14 +425,18 @@ export class HermesProvider implements RunProvider {
       if (spawnError !== null) {
         throw new ProviderRunError("provider_start_failed", "non_retriable");
       }
-      if (controller.signal.aborted) {
-        throw new ProviderRunError(
-          timedOut ? "provider_timeout" : "provider_interrupted",
-          "retriable",
-        );
+      if (timedOut) {
+        throw new ProviderRunError("provider_timeout", "retriable");
       }
+      // The terminal record is read before the caller's signal: a cancel that
+      // lost the race with a finished turn must not rewrite it as interrupted.
+      // A genuinely cancelled turn has no terminal record (the child is
+      // signalled), so the abort check below is still what reports it - and
+      // `failActive` settles an aborted controller as cancelled either way.
       if (terminal === null) {
-        throw new ProviderRunError("invalid_provider_stream", "non_retriable");
+        throw controller.signal.aborted
+          ? new ProviderRunError("provider_interrupted", "retriable")
+          : new ProviderRunError("invalid_provider_stream", "non_retriable");
       }
       if (
         terminal.exitCode !== 0 ||

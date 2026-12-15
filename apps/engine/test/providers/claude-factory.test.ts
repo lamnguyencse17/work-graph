@@ -7,6 +7,7 @@ import {
   createClaudeQuestionProvider,
 } from "../../src/providers/claude/factory";
 import type { RunRepository } from "../../src/runs/repository";
+import * as ids from "../support/ids";
 
 const HELP_TEXT = [
   "-p, --print",
@@ -36,6 +37,9 @@ const PROFILE = {
 function graph(overrides: Record<string, unknown> = {}): GraphRepository {
   return {
     listProviderProfiles: () => [{ ...PROFILE, ...overrides }],
+    // The lane a run sits in is read for browser and skill access; no lane is the
+    // "inherit the profile" case every fixture here exercises.
+    getStageColumn: () => null,
   } as unknown as GraphRepository;
 }
 
@@ -110,7 +114,7 @@ describe("createClaudeProviderFactory", () => {
     });
 
     await create({ run: claudeRun(), node });
-    await create({ run: claudeRun({ id: 2 }), node });
+    await create({ run: claudeRun({ id: ids.runId(2) }), node });
 
     expect(probes).toBe(1);
   });
@@ -134,7 +138,15 @@ describe("createClaudeProviderFactory", () => {
       },
     })({ run: claudeRun(), node });
 
-    expect(provider?.snapshot).toBeDefined();
+    // What "no narrowing" has to look like from outside: the provider is built from
+    // the real profile and the probed CLI, not refused and not built from nothing.
+    // The grant itself is measured on the wire in `claude-provider.test.ts:521`, where
+    // `--allowedTools` is read from the spawned argv; an empty grant is the next case.
+    expect(provider?.snapshot).toMatchObject({
+      version: "2.1.333 (Claude Code)",
+      profile: "claude-default",
+      provider: "claude",
+    });
   });
 
   it("fails closed when the derived grant is denied entirely", async () => {
@@ -264,11 +276,18 @@ describe("a question on a Claude card", () => {
       probe: async () => ({ version: "2.1.339", helpText: HELP_TEXT }),
     };
 
-    await expect(
-      createClaudeQuestionProvider(runtime as never, {
-        model: "model-a",
-        prompt: () => "snapshot",
-      }),
-    ).resolves.toBeTruthy();
+    const provider = await createClaudeQuestionProvider(runtime as never, {
+      model: "model-a",
+      prompt: () => "snapshot",
+    });
+
+    // `profile: "question"` is what records this child as an answer rather than a
+    // run: it is a distinct profile precisely so a question cannot be mistaken for
+    // work in the history. The version proves it came from the probe, not a default.
+    expect(provider.snapshot).toMatchObject({
+      version: "2.1.339",
+      profile: "question",
+      provider: "claude",
+    });
   });
 });

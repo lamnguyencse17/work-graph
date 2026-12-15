@@ -5,11 +5,12 @@ import {
   formatHeartbeat,
   SseSubscriberQueue,
 } from "../../src/http/sse-transport";
+import * as ids from "../support/ids";
 
 function makeEvent(id: number): Event {
   return {
-    id,
-    board_id: "b_1",
+    id: ids.eventId(id),
+    board_id: ids.boardId("b_1"),
     node_id: null,
     run_id: null,
     type: "engine.ready",
@@ -82,7 +83,7 @@ describe("SseSubscriberQueue", () => {
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     "rejects invalid capacity %s",
     (capacity) => {
-      expect(() => new SseSubscriberQueue({ capacity })).toThrowError(
+      expect(() => new SseSubscriberQueue({ capacity })).toThrow(
         "capacity must be a positive integer",
       );
     },

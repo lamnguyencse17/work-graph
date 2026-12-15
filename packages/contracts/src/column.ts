@@ -2,7 +2,12 @@ import { z } from "zod";
 import { jsonValueSchema } from "./json";
 import { retryPolicySchema } from "./retry";
 import { addReviewerSeparationIssue } from "./reviewer";
-import { idSchema, intIdSchema, platformSchema } from "./scalars";
+import {
+  boardIdSchema,
+  idSchema,
+  intIdSchema,
+  platformSchema,
+} from "./scalars";
 
 export const approvalPolicySchema = z.enum([
   "none",
@@ -82,9 +87,44 @@ export const columnPolicySchema = z
      * grant does not cover.
      */
     allow_decompose: z.boolean().nullable().default(null),
+    /**
+     * Whether a run in this lane may reach the network through a browser.
+     * Null inherits the executor profile's `network_access`; true grants it on
+     * this lane, false withholds it here. The profile's own denials still win:
+     * a lane can widen the profile's default, never its explicit refusals.
+     */
+    allow_browser: z.boolean().nullable().default(null),
+    /**
+     * Whether a run in this lane may use skills. Null inherits the profile's
+     * grant, true grants the skill tools on this lane, false withholds them.
+     */
+    allow_skills: z.boolean().nullable().default(null),
+    /**
+     * Where a run in this lane does its work. `shared` (the default) uses the
+     * node's workspace, which every run of the card reuses. `git_worktree` gives
+     * the node its own checkout on `wg/<node-id>`, cut from the configured
+     * repository, so parallel coding tasks cannot edit each other's files and
+     * the run's diff is captured as an artifact. Opt-in per lane: a non-coding
+     * board, or an install with no repository configured, never meets it.
+     */
+    workspace_mode: z.enum(["shared", "git_worktree"]).default("shared"),
+    /**
+     * The skills this lane offers its runs, by catalog name. Empty means every
+     * skill installed for the adapter. A selection is itself a grant, so it may
+     * not sit beside `allow_skills: false`.
+     */
+    allowed_skills: z.array(z.string().min(1)).default([]),
   })
   .strict()
   .superRefine((policy, ctx) => {
+    if (policy.allow_skills === false && policy.allowed_skills.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["allowed_skills"],
+        message:
+          "allowed_skills cannot name skills while allow_skills is false.",
+      });
+    }
     if (
       policy.advance_on_complete !== null &&
       !policy.allowed_to.includes(policy.advance_on_complete)
@@ -121,7 +161,7 @@ export type ColumnPolicy = z.infer<typeof columnPolicySchema>;
 export const columnSchema = z
   .object({
     id: idSchema,
-    board_id: idSchema,
+    board_id: boardIdSchema,
     name: z.string().min(1),
     description: z.string().default(""),
     guide_markdown: z.string().min(1),

@@ -1,6 +1,12 @@
 import { z, type RefinementCtx } from "zod";
 import { jsonRecordSchema } from "./json";
-import { idSchema, intIdSchema, timestampSchema } from "./scalars";
+import {
+  interactionIdSchema,
+  idSchema,
+  intIdSchema,
+  nodeIdSchema,
+  timestampSchema,
+} from "./scalars";
 import { validateNoSecrets } from "./security";
 
 export const interactionTypeSchema = z.enum(["question", "approval", "steer"]);
@@ -69,13 +75,13 @@ function nonBlankTextSchema(message: string) {
   return z
     .string()
     .min(1)
-    .refine((value) => value.trim().length > 0, { message });
+    .refine((value) => value.trim().length > 0, { error: message });
 }
 
 /** Fields every interaction carries, whatever its status. */
 const interactionBaseShape = {
-  id: idSchema,
-  node_id: idSchema,
+  id: interactionIdSchema,
+  node_id: nodeIdSchema,
   run_id: intIdSchema,
   request: interactionRequestSchema,
   created_at: timestampSchema,
@@ -86,6 +92,16 @@ const responseMetaShape = {
   note: z.string().nullable().default(null),
   responded_by: idSchema,
 };
+
+/**
+ * How far an approval reaches. `once` is what an approval always meant: this
+ * ask, and the next one asks again. `this_run` extends it to the rest of the run
+ * that asked, and `board_prefix` remembers the command for the board, which is a
+ * standing permission and therefore a separate, audited record rather than a
+ * property of one answer.
+ */
+export const approvalScopeSchema = z.enum(["once", "this_run", "board_prefix"]);
+export type ApprovalScope = z.infer<typeof approvalScopeSchema>;
 
 /**
  * Answers and notes are free-form text, so a credential pasted into either
@@ -178,7 +194,7 @@ function validateStaleReason(
 const approverBindingShape = {
   approver_kind: approverKindSchema,
   approver_run_id: intIdSchema.nullable().default(null),
-  approver_node_id: idSchema.nullable().default(null),
+  approver_node_id: nodeIdSchema.nullable().default(null),
 };
 
 /**

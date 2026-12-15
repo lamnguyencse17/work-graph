@@ -3,7 +3,10 @@ import { metadataSchema } from "./json";
 import { retryPolicySchema } from "./retry";
 import { addReviewerSeparationIssue } from "./reviewer";
 import {
+  boardIdSchema,
   idSchema,
+  nodeIdSchema,
+  stageNodeIdSchema,
   intIdSchema,
   platformSchema,
   prioritySchema,
@@ -26,8 +29,8 @@ export type NodeResult = z.infer<typeof nodeResultSchema>;
 
 const nodeObjectSchema = z
   .object({
-    id: idSchema,
-    board_id: idSchema,
+    id: nodeIdSchema,
+    board_id: boardIdSchema,
     title: z.string().min(1),
     body: z.string().default(""),
     workflow_state: z.string().min(1),
@@ -50,7 +53,7 @@ const nodeObjectSchema = z
     created_at: timestampSchema,
     updated_at: timestampSchema,
     completed_at: timestampSchema.nullable().default(null),
-    parent_node_id: idSchema.nullable().default(null),
+    parent_node_id: nodeIdSchema.nullable().default(null),
     external_ref: z.string().min(1).nullable().default(null),
     policy_version: intIdSchema.nullable().default(null),
     last_run_id: intIdSchema.nullable().default(null),
@@ -113,10 +116,17 @@ function refineNode(node: RefinableNode, ctx: z.RefinementCtx) {
  * Canonical work-node shape: the node plus where it sits. `stage_node_id: null` is
  * work the board owns but no lane holds yet.
  */
+/**
+ * The two things a node can be: a stage in the flow, or a unit of work in one.
+ * The engine's CHECK constraint is generated from this list.
+ */
+export const nodeKindSchema = z.enum(["stage", "work"]);
+export type NodeKind = z.infer<typeof nodeKindSchema>;
+
 export const workNodeSchema = nodeObjectSchema
   .extend({
     kind: z.literal("work").default("work"),
-    stage_node_id: idSchema.nullable().default(null),
+    stage_node_id: stageNodeIdSchema.nullable().default(null),
     order: z.number().int().min(0).default(0),
   })
   .superRefine(refineNode);

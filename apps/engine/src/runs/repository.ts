@@ -11,6 +11,7 @@ import {
   transitionProposalSchema,
   type Event,
   type Run,
+  isRecord,
 } from "@work-graph/contracts";
 import type { TransitionValidationResult } from "@work-graph/workflow";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
@@ -25,6 +26,7 @@ import {
   transitions,
 } from "../db/schema";
 import type { TransitionRecord } from "../types";
+import { systemClock, type Clock } from "../runtime/clock";
 import { assertRunStatusTransition, LIVE_RUN_STATUSES } from "./lifecycle";
 
 export { RUN_STATUS_TRANSITIONS } from "./lifecycle";
@@ -91,10 +93,6 @@ const RUN_LIFECYCLE_EVENT_STATUS: Partial<
 interface LineageLink {
   readonly relatedRunId: number;
   readonly relation: LineageRelation;
-}
-
-function timestampNow(): string {
-  return new Date().toISOString();
 }
 
 function runInsertValues(run: Run, updatedAt: string): RunInsert {
@@ -235,10 +233,6 @@ function isTerminalRunStatus(status: Run["status"]): boolean {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function parseTransitionValidation(
   value: TransitionValidationResult,
 ): TransitionValidationResult {
@@ -268,12 +262,29 @@ function parseTransitionValidation(
   return value;
 }
 
+export interface RunRepositoryOptions {
+  /**
+   * The clock every row this repository writes is stamped with. Injected rather
+   * than read from the machine so a run's `created_at`, its lease and the events
+   * about it all come from one source — a simulation can make that source move,
+   * and two engines cannot disagree about what "now" was.
+   */
+  readonly clock?: Clock;
+}
+
 export class RunRepository {
-  constructor(private readonly handle: DatabaseHandle) {}
+  private readonly clock: Clock;
+
+  constructor(
+    private readonly handle: DatabaseHandle,
+    options: RunRepositoryOptions = {},
+  ) {
+    this.clock = options.clock ?? systemClock;
+  }
 
   createRun(input: CreateRunInput): Run {
     return this.handle.transaction(() => {
-      const timestamp = timestampNow();
+      const timestamp = this.clock();
       const candidate = runSchema.parse({
         ...input,
         id: VALIDATION_ROW_ID,
@@ -483,7 +494,7 @@ export class RunRepository {
         const storedCapabilities =
           stored.providerCapabilitiesJson === null
             ? undefined
-            : JSON.parse(stored.providerCapabilitiesJson);
+            : (JSON.parse(stored.providerCapabilitiesJson) as unknown);
         const snapshotMatches =
           run.provider_version === stored.providerVersion &&
           run.provider_profile === stored.providerProfile &&
@@ -497,7 +508,7 @@ export class RunRepository {
       const parsed = runSchema.parse(run);
       this.handle.orm
         .update(runs)
-        .set(mutableRunValues(parsed, timestampNow()))
+        .set(mutableRunValues(parsed, this.clock()))
         .where(eq(runs.id, parsed.id))
         .run();
 
@@ -507,7 +518,7 @@ export class RunRepository {
 
   appendEvent(input: AppendEventInput): Event {
     return this.handle.transaction(() => {
-      const timestamp = timestampNow();
+      const timestamp = this.clock();
       const candidate = eventSchema.parse({
         ...input,
         id: VALIDATION_ROW_ID,
@@ -608,7 +619,7 @@ export class RunRepository {
       const validation = parseTransitionValidation(input.validation);
       const actorType = actorTypeSchema.parse(input.actor_type);
       const actorId = idSchema.parse(input.actor_id);
-      const timestamp = timestampNow();
+      const timestamp = this.clock();
 
       const board = this.handle.orm
         .select({ id: boards.id })

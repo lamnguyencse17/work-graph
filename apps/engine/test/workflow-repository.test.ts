@@ -15,6 +15,7 @@ import type {
   WorkspaceRecord,
 } from "../src/types";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const ANSWERED_AT = "2026-11-29T00:05:00.000Z";
@@ -230,7 +231,9 @@ function seed(handle: DatabaseHandle): void {
         1,
         "completed",
         "not_applicable",
-        1,
+        // Only a reviewer run names a subject; this row exists to prove an
+        // orchestrator is refused as an approver, not to describe a review.
+        null,
         CREATED_AT,
         CREATED_AT,
       ],
@@ -244,8 +247,8 @@ function seed(handle: DatabaseHandle): void {
 
 function waitingInteraction(): WaitingInteraction {
   return {
-    id: "i_01",
-    node_id: "n_task",
+    id: ids.interactionId("i_01"),
+    node_id: ids.nodeId("n_task"),
     run_id: 1,
     type: "question",
     status: "waiting",
@@ -292,8 +295,8 @@ function answeredInteraction(base: WaitingInteraction): AnsweredInteraction {
 
 function approvedInteraction(): ApprovedInteraction {
   return {
-    id: "i_approved",
-    node_id: "n_task",
+    id: ids.interactionId("i_approved"),
+    node_id: ids.nodeId("n_task"),
     run_id: 1,
     type: "approval",
     status: "approved",
@@ -322,7 +325,7 @@ function approvedInteraction(): ApprovedInteraction {
 function reviewerApprovedInteraction(): ApprovedInteraction {
   return {
     ...approvedInteraction(),
-    id: "i_reviewer_approved",
+    id: ids.interactionId("i_reviewer_approved"),
     request: {
       title: "Approve the reviewed work",
       prompt: "Did the reviewer accept this run?",
@@ -331,7 +334,7 @@ function reviewerApprovedInteraction(): ApprovedInteraction {
     },
     approver_kind: "reviewer_run",
     approver_run_id: 2,
-    approver_node_id: "n_reviewer",
+    approver_node_id: ids.nodeId("n_reviewer"),
   };
 }
 
@@ -395,12 +398,15 @@ function checkResult(id: string, name: string): CheckResultRecord {
 function policyVersion(
   id: string,
   version: number,
-  columnId: string | null,
+  stageNodeId: string | null,
 ): PolicyVersionRecord {
   return {
     id,
     board_id: "b_01",
-    column_id: columnId,
+    // The scope is the stage node: `policy_versions.column_id` was the retired
+    // mirror of this column and the migration that dropped it is the reason this
+    // fixture names a stage.
+    stage_node_id: stageNodeId,
     version,
     policy: { required_checks: ["typecheck"] },
     created_by: "human_local",
@@ -505,7 +511,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         ...approvedInteraction(),
         approver_kind: "reviewer_run",
         approver_run_id: 1,
-        approver_node_id: "n_reviewer",
+        approver_node_id: ids.nodeId("n_reviewer"),
       }),
     ).toThrow();
     expect(rowCount("interactions")).toBe(0);
@@ -517,7 +523,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         ...approvedInteraction(),
         approver_kind: "reviewer_run",
         approver_run_id: 2,
-        approver_node_id: "n_other",
+        approver_node_id: ids.nodeId("n_other"),
       }),
     ).toThrow();
     expect(rowCount("interactions")).toBe(0);
@@ -560,7 +566,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         ...approved,
         approver_kind: "reviewer_node",
         approver_run_id: null,
-        approver_node_id: "n_reviewer",
+        approver_node_id: ids.nodeId("n_reviewer"),
       }),
     ).toMatchObject({
       status: "approved",
@@ -581,7 +587,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         repository.createInteraction({
           ...reviewerApprovedInteraction(),
           approver_run_id: approverRunId,
-          approver_node_id: "n_reviewer",
+          approver_node_id: ids.nodeId("n_reviewer"),
         }),
       ).toThrow(/reviewer role/);
       expect(rowCount("interactions")).toBe(0);
@@ -652,7 +658,7 @@ describe("WorkflowMetadataRepository interactions", () => {
         status: "stale",
         approver_kind: "reviewer_run",
         approver_run_id: 2,
-        approver_node_id: "n_reviewer",
+        approver_node_id: ids.nodeId("n_reviewer"),
         stale_at: STALE_AT,
         stale_reason: "A reviewer replaced the original human approval.",
       }),
@@ -842,7 +848,7 @@ describe("WorkflowMetadataRepository artifacts and checks", () => {
 });
 
 describe("WorkflowMetadataRepository policy versions", () => {
-  it("creates and lists board-wide and column-scoped policy versions", () => {
+  it("creates and lists board-wide and stage-scoped policy versions", () => {
     const boardV1 = repository.createPolicyVersion(
       policyVersion("pv_01", 1, null),
     );
@@ -872,7 +878,7 @@ describe("WorkflowMetadataRepository policy versions", () => {
     expect(rowCount("policy_versions")).toBe(1);
   });
 
-  it("rejects a column-scoped version bound to a column on another board", () => {
+  it("rejects a stage-scoped version bound to a stage on another board", () => {
     expect(() =>
       repository.createPolicyVersion(policyVersion("pv_cross", 1, "c_02")),
     ).toThrow();

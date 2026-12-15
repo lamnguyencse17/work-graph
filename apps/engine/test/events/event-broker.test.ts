@@ -2,11 +2,12 @@ import type { Event } from "@work-graph/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { EventBroker, type EventSubscriber } from "../../src/events";
 import { SseSubscriberQueue } from "../../src/http/sse-transport";
+import * as ids from "../support/ids";
 
 function makeEvent(id: number, boardId = "b_1"): Event {
   return {
-    id,
-    board_id: boardId,
+    id: ids.eventId(id),
+    board_id: ids.boardId(boardId),
     node_id: null,
     run_id: null,
     type: "engine.ready",

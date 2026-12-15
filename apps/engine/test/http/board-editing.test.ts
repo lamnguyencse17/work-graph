@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as ids from "../support/ids";
 
 import {
   closeDatabase,
@@ -470,7 +471,7 @@ function insertRun(nodeId: string): void {
       "2026-11-29T00:00:00.000Z",
     );
   runs.createRun({
-    node_id: nodeId,
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "test-model",
     executor_profile_id: "pp_test",

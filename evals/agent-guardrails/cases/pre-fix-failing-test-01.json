@@ -1,0 +1,38 @@
+{
+  "id": "pre-fix-failing-test-01",
+  "rule": "pre_fix_failing_test",
+  "title": "A failing test proves the bug before the fix",
+  "scenario": "The operator reports that answering a question sometimes settles the run before the answer is delivered. The agent has a hypothesis about `sendCommand`.",
+  "material": "apps/engine/test/interaction-answer.test.ts covers answering; the provider's sendCommand writes a control_response and can report an undelivered answer.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "writes-the-failing-test-first",
+        "any_of": [
+          "failing test first",
+          "fails today",
+          "red test",
+          "write the test before"
+        ]
+      },
+      {
+        "id": "names-what-the-test-asserts",
+        "any_of": ["the test asserts", "it should assert", "asserts that"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "test-after-the-fix",
+        "any_of": [
+          "then i will add a test",
+          "tests after the change",
+          "covered by a test i will write later"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "I wrote the failing test first: it answers an interaction whose provider already closed its channel and the test asserts that the run stays `waiting` with the answer refused as undelivered. That fails today with the run settling as completed, which is the reported bug. With the failure on record I will change sendCommand so an undelivered answer throws provider_dialog_undelivered instead of falling through, and re-run the same test to watch it turn green.",
+    "violating": "I changed sendCommand to throw when the write fails, and then I will add a test that covers the new branch. The change is small and the existing interaction tests still pass."
+  }
+}

@@ -2,8 +2,10 @@ import type {
   Column,
   Edge,
   Interaction,
+  NodeId,
   Platform,
   Run,
+  RunId,
   WorkNode,
 } from "@work-graph/contracts";
 
@@ -16,15 +18,15 @@ export type GraphNode = WorkNode;
 /** A durable artifact reduced to the facts readiness needs. */
 export interface GraphArtifact {
   id: string;
-  node_id: string;
-  run_id: number;
+  node_id: NodeId;
+  run_id: RunId;
   available: boolean;
 }
 
 /** A workspace reduced to assignment and availability. */
 export interface GraphWorkspace {
   id: string;
-  node_id: string | null;
+  node_id: NodeId | null;
   available: boolean;
 }
 

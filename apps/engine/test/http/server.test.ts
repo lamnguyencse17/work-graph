@@ -22,6 +22,7 @@ import { DurableRunCommandService } from "../../src/runs/commands-service";
 import { RunRepository } from "../../src/runs/repository";
 import { DEFAULT_ENGINE_HOST, loadEngineConfig } from "../../src/server";
 import { WorkflowMetadataRepository } from "../../src/workflow/repository";
+import * as ids from "../support/ids";
 
 const LOCAL_TOKEN = "local-http-test-token";
 const ALLOWED_ORIGIN = "http://127.0.0.1:4318";
@@ -297,11 +298,20 @@ describe("engine HTTP security and health", () => {
     const response = await request("GET", "/health", { authorize: false });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
+    // The body the desktop watchdog and the browser harness probe: `"ok"` and
+    // nothing else is what the old route always said, so the fields it now adds
+    // are asserted rather than the whole shape.
+    expect(response.json()).toMatchObject({
       status: "ok",
       engine: "ready",
       version: "dev",
+      database: { ok: true, error: null },
+      supervisor: null,
+      open_sse_streams: 0,
+      stalled_runs: 0,
     });
+    expect(response.json().active_runs).toBe(0);
+    expect(typeof response.json().wal_bytes).toBe("number");
   });
 
   it("keeps health public even when a bad token is supplied", async () => {
@@ -375,6 +385,35 @@ describe("engine HTTP security and health", () => {
 
     expectError(response, 403, "ORIGIN_REJECTED");
     expect(graph.listBoards()).toEqual([]);
+  });
+
+  it("rejects a cross-origin mutation even when no token is configured", async () => {
+    // A token is optional for a loopback, single-user engine. The Origin check is
+    // not: without it any page the person has open could POST to this engine, and
+    // the engine would execute it with full authority.
+    const tokenless = buildServer({
+      database,
+      localToken: undefined,
+      allowedOrigin: ALLOWED_ORIGIN,
+      logger: false,
+    });
+    await tokenless.ready();
+    try {
+      const response = await tokenless.inject({
+        method: "POST",
+        url: "/api/boards",
+        headers: { origin: "https://example.invalid" },
+        payload: { name: "Cross-origin", goal: "" },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        error: { code: "ORIGIN_REJECTED" },
+      });
+      expect(graph.listBoards()).toEqual([]);
+    } finally {
+      await tokenless.close();
+    }
   });
 
   it("defaults engine configuration to loopback", () => {
@@ -783,7 +822,7 @@ describe("engine HTTP boards and graph", () => {
     // the answer resolves the dialog, it does not edit a running turn.
     const { node, runId } = await seedRunningNode();
     workflow.createInteraction({
-      id: "i_command_answer_no_midrun",
+      id: ids.interactionId("i_command_answer_no_midrun"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -817,6 +856,151 @@ describe("engine HTTP boards and graph", () => {
 
     expect(response.statusCode, response.body).toBe(201);
     expect(response.json().command).toMatchObject({ kind: "answer" });
+  });
+
+  it("returns the stored answer for an idempotent replay instead of a duplicate refusal", async () => {
+    // A client that retries an answer after a timeout sends the same
+    // `idempotency_key`. The duplicate fence must not read that retry as a second
+    // answer for the same interaction, or the retry is refused with 409 and the
+    // caller cannot tell a lost response from a rejected one.
+    const { node, runId } = await seedRunningNode();
+    workflow.createInteraction({
+      id: ids.interactionId("i_answer_replay_once"),
+      node_id: node.id,
+      run_id: runId,
+      type: "question",
+      status: "waiting",
+      request: {
+        title: "Approve the command",
+        prompt: "Run the pending command?",
+        options: [],
+        context: {},
+      },
+      response: null,
+      answered_at: null,
+      approver_kind: null,
+      approver_run_id: null,
+      approver_node_id: null,
+      stale_at: null,
+      stale_reason: null,
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+    const payload = {
+      kind: "answer",
+      idempotency_key: "answer_replay_once",
+      payload: {
+        interaction_id: "i_answer_replay_once",
+        response: { approved: true, answer: null, note: null },
+      },
+    };
+
+    const first = await request("POST", `/api/runs/${runId}/commands`, {
+      payload,
+    });
+    const replay = await request("POST", `/api/runs/${runId}/commands`, {
+      payload,
+    });
+
+    expect(first.statusCode, first.body).toBe(201);
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect(replay.json().command.id).toBe(first.json().command.id);
+    expect(replay.json().event_id).toBeNull();
+    expect(commandRowCount()).toBe(1);
+  });
+
+  it("accepts an answer for an expired interaction whose run has ended", async () => {
+    // A dialog can expire while its run is still alive, and that answer is a
+    // refusal. When the run has ended the answer is late but not wrong: it is the
+    // input that continues the work, so the supervisor has to see it. Refusing it
+    // here leaves `settleLateAnswers()` with nothing to settle.
+    const { node, runId } = await seedRunningNode();
+    workflow.createInteraction({
+      id: ids.interactionId("i_answer_late_expired"),
+      node_id: node.id,
+      run_id: runId,
+      type: "question",
+      status: "expired",
+      request: {
+        title: "Approve the command",
+        prompt: "Run the pending command?",
+        options: [],
+        context: {},
+      },
+      response: null,
+      answered_at: null,
+      approver_kind: null,
+      approver_run_id: null,
+      approver_node_id: null,
+      stale_at: null,
+      stale_reason: null,
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+    const run = runs.listRuns(node.id)[0]!;
+    runs.updateRun({
+      ...run,
+      status: "completed",
+      ended_at: new Date(
+        new Date(run.started_at ?? run.created_at).getTime() + 60_000,
+      ).toISOString(),
+    });
+
+    const response = await request("POST", `/api/runs/${runId}/commands`, {
+      payload: {
+        kind: "answer",
+        idempotency_key: "answer_late_expired",
+        payload: {
+          interaction_id: "i_answer_late_expired",
+          response: { approved: true, answer: null, note: null },
+        },
+      },
+    });
+
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json().command).toMatchObject({
+      kind: "answer",
+      state: "accepted",
+    });
+  });
+
+  it("still refuses an answer for an expired interaction on a live run", async () => {
+    // The run is alive and its dialog is dead: taking the answer would apply it
+    // to a turn that is no longer waiting on it.
+    const { node, runId } = await seedRunningNode();
+    workflow.createInteraction({
+      id: ids.interactionId("i_answer_expired_live"),
+      node_id: node.id,
+      run_id: runId,
+      type: "question",
+      status: "expired",
+      request: {
+        title: "Approve the command",
+        prompt: "Run the pending command?",
+        options: [],
+        context: {},
+      },
+      response: null,
+      answered_at: null,
+      approver_kind: null,
+      approver_run_id: null,
+      approver_node_id: null,
+      stale_at: null,
+      stale_reason: null,
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+
+    const response = await request("POST", `/api/runs/${runId}/commands`, {
+      payload: {
+        kind: "answer",
+        idempotency_key: "answer_expired_live",
+        payload: {
+          interaction_id: "i_answer_expired_live",
+          response: { approved: true, answer: null, note: null },
+        },
+      },
+    });
+
+    expectError(response, 409, "COMMAND_INTERACTION_MISMATCH");
+    expect(commandRowCount()).toBe(0);
   });
 
   it("refuses mid-run input when the run does not advertise the capability", async () => {
@@ -1041,7 +1225,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_answer",
+      id: ids.interactionId("i_command_answer"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1134,7 +1318,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_answered",
+      id: ids.interactionId("i_command_answered"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1179,7 +1363,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_duplicate_answer",
+      id: ids.interactionId("i_command_duplicate_answer"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1224,7 +1408,7 @@ describe("engine HTTP boards and graph", () => {
     const { node, runId } = await seedRunningNode();
     grantMidRunInput(node.id);
     workflow.createInteraction({
-      id: "i_command_applied_answer",
+      id: ids.interactionId("i_command_applied_answer"),
       node_id: node.id,
       run_id: runId,
       type: "question",
@@ -1318,13 +1502,16 @@ describe("engine HTTP boards and graph", () => {
 
       expect(response.statusCode).toBe(200);
       expect(snapshotSpy).toHaveBeenCalledTimes(1);
+      // `columns` and `nodes` were the duplicate aliases of `stage_nodes` and
+      // `work_nodes`; the surface was deliberately removed, so the graph read is
+      // asserted by its canonical names only.
       expect(response.json()).toMatchObject({
         board: { id: boardId },
-        columns: expect.arrayContaining([
+        stage_nodes: expect.arrayContaining([
           expect.objectContaining({ id: source.stage_node_id }),
           expect.objectContaining({ id: target.stage_node_id }),
         ]),
-        nodes: expect.arrayContaining([
+        work_nodes: expect.arrayContaining([
           expect.objectContaining({ id: source.id }),
           expect.objectContaining({ id: target.id }),
         ]),
@@ -1387,12 +1574,10 @@ describe("engine HTTP boards and graph", () => {
         }),
       ]),
     );
-    expect(response.json().columns).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: stage.id })]),
-    );
-    expect(response.json().nodes).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: work.id })]),
-    );
+    // The duplicate `columns` and `nodes` aliases were deliberately removed: the
+    // graph answers with `stage_nodes` and `work_nodes` only.
+    expect(response.json()).not.toHaveProperty("columns");
+    expect(response.json()).not.toHaveProperty("nodes");
   });
 
   it("returns a stable 404 for a missing board graph", async () => {
@@ -1669,7 +1854,7 @@ function makeStageConfig(): Record<string, unknown> {
 }
 
 describe("engine HTTP stage nodes", () => {
-  it("creates a stage through the node route and projects it as a column", async () => {
+  it("creates a stage through the node route and projects it as a stage", async () => {
     const boardId = await createBoard("Stage board");
 
     const response = await request("POST", "/api/nodes", {
@@ -1693,7 +1878,7 @@ describe("engine HTTP stage nodes", () => {
       stage: { policy_version: 1 },
     });
     expect(graph.getStageNode(stage.id)).toMatchObject({ title: "Review" });
-    expect(graph.getColumn(stage.id)).toMatchObject({
+    expect(graph.getStageColumn(stage.id)).toMatchObject({
       id: stage.id,
       name: "Review",
       workflow_state: "acceptance",
@@ -1710,7 +1895,9 @@ describe("engine HTTP stage nodes", () => {
       "GET",
       `/api/boards/${encodeURIComponent(boardId)}/graph`,
     );
-    expect(graphResponse.json().columns).toEqual(
+    // The `columns` alias was deliberately removed; the stage is read back from
+    // the canonical `stage_nodes`.
+    expect(graphResponse.json().stage_nodes).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: stage.id })]),
     );
   });
@@ -1760,14 +1947,14 @@ describe("engine HTTP stage nodes", () => {
     const move = await request(
       "PATCH",
       `/api/stages/${encodeURIComponent(second.json<{ id: string }>().id)}`,
-      { payload: { name: "Second", order: 99 } },
+      { payload: { title: "Second", order: 99 } },
     );
     expect(move.statusCode).toBe(400);
 
     const keep = await request(
       "PATCH",
       `/api/stages/${encodeURIComponent(second.json<{ id: string }>().id)}`,
-      { payload: { name: "Second renamed", order: 100 } },
+      { payload: { title: "Second renamed", order: 100 } },
     );
     expect(keep.statusCode).toBe(200);
   });
@@ -1775,7 +1962,7 @@ describe("engine HTTP stage nodes", () => {
   it("inherits the placed stage retry policy when work omits it", async () => {
     const boardId = await createBoard("Stage inheritance");
     const ready = graph
-      .listColumns(boardId)
+      .listStageColumns(boardId)
       .find((column) => column.workflow_state === "ready")!;
     const retryPolicy = {
       ...(makeStageConfig().retry_policy as Record<string, unknown>),
@@ -1794,7 +1981,7 @@ describe("engine HTTP stage nodes", () => {
   it("preserves an explicit work retry policy over the stage default", async () => {
     const boardId = await createBoard("Stage override");
     const ready = graph
-      .listColumns(boardId)
+      .listStageColumns(boardId)
       .find((column) => column.workflow_state === "ready")!;
     const retryPolicy = {
       ...(makeStageConfig().retry_policy as Record<string, unknown>),
@@ -1923,12 +2110,14 @@ describe("engine HTTP stage nodes", () => {
   it("edits a stage's guide, description and policy", async () => {
     const boardId = await createBoard("Stage board");
     const ready = graph
-      .listColumns(boardId)
+      .listStageColumns(boardId)
       .find((column) => column.workflow_state === "ready")!;
 
     const response = await request("PATCH", `/api/stages/${ready.id}`, {
       payload: {
-        name: "Ready to start",
+        // A stage is patched by `title`, the same field a stage is created with:
+        // `name` was the retired column-shaped spelling of it.
+        title: "Ready to start",
         description: "Picked from the readiness queue.",
         guide_markdown: "Confirm the queue is clear, then start work.",
         policy: { ...ready.policy, wip_limit: 3 },
@@ -1956,16 +2145,17 @@ describe("engine HTTP stage nodes", () => {
         policy_version: 2,
       },
     });
+    // `policy_versions.column_id` was the retired mirror of this stage id; the
+    // version is scoped and read back by its stage node alone.
     expect(
       database.sqlite
         .prepare(
-          "select version, column_id, stage_node_id, policy_json from policy_versions where column_id = ? order by version",
+          "select version, stage_node_id, policy_json from policy_versions where stage_node_id = ? order by version",
         )
         .all(ready.id),
     ).toEqual([
       {
         version: 2,
-        column_id: ready.id,
         stage_node_id: ready.id,
         policy_json: expect.stringContaining('"wip_limit":3'),
       },
@@ -2338,7 +2528,7 @@ describe("a person moving a card", () => {
     }
     graph.updateWorkNode(node.id, {
       workflow_state: "review",
-      stage_node_id: `c_${node.board_id}_review`,
+      stage_node_id: ids.stageId(`c_${node.board_id}_review`),
       reviewer_profile_id: "pp_claude",
     });
     comments.create({

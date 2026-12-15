@@ -30,11 +30,13 @@ import {
 import { RunCommandError, type RunCommandService } from "../src/runs/commands";
 import { RunSupervisor } from "../src/runtime/supervisor";
 import { acquireOwnerLock } from "../src/runtime/owner-lock";
+import { ApprovalRulesRepository } from "../src/runtime/approval-rules";
 import { SimulatedProvider } from "../src/runtime/simulated-provider";
 import { RunCommandRepository } from "../src/runs/commands-repository";
 import { DurableRunCommandService } from "../src/runs/commands-service";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
+import * as ids from "./support/ids";
 
 const CREATED_AT = "2026-11-29T00:00:00.000Z";
 const BOARD_ID = "b_primary";
@@ -142,6 +144,32 @@ class FailingProvider implements RunProvider {
 }
 
 /**
+ * A run that met a step only a person can take: it finished its turn by naming
+ * the step, which is the one thing an adapter with no dialog channel can do.
+ */
+class HumanActionProvider implements RunProvider {
+  constructor(private readonly line: string) {}
+
+  execute(): AsyncIterable<RunProviderOutput> {
+    const line = this.line;
+    return {
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: "assistant.message.delta",
+          payload: { text: "The report page asked for a sign-in." },
+        };
+        yield {
+          type: "completion",
+          payload: {
+            summary: `The report page asked for a sign-in.\n${line}`,
+          },
+        };
+      },
+    };
+  }
+}
+
+/**
  * One turn's figures as the adapters actually report them: the same tokens more
  * than once, from overlapping records, and only the last of them complete. A
  * fixture that emitted one record per turn proved the arithmetic was associative
@@ -217,6 +245,27 @@ class SessionProvider implements RunProvider {
   }
 }
 
+/** Completes on release, so a test can act while the provider is still running. */
+class GatedCompletionProvider implements RunProvider {
+  readonly entered = deferred();
+  readonly gate = deferred();
+  settled = false;
+
+  async *execute(): AsyncIterable<RunProviderOutput> {
+    try {
+      this.entered.resolve();
+      await this.gate.promise;
+      yield { type: "completion", payload: { summary: "Done." } };
+    } finally {
+      this.settled = true;
+    }
+  }
+
+  sendCommand(_input: ProviderCommandInput): void | Promise<void> {
+    // The fixture answers nothing; the seam only needs the method to exist.
+  }
+}
+
 class ReclaimingProvider implements RunProvider {
   readonly entered = deferred();
   readonly releaseGate = deferred();
@@ -250,6 +299,26 @@ class CapacityProbeProvider implements RunProvider {
   }
 }
 
+/** Holds every turn open, recording which platform it was asked to run. */
+class PlatformGateProvider implements RunProvider {
+  readonly platforms: string[] = [];
+
+  async *execute(input: ProviderInput): AsyncIterable<RunProviderOutput> {
+    this.platforms.push(input.run.platform);
+    yield {
+      type: "progress",
+      payload: { step: 1, total: 1, message: "Provider entered." },
+    };
+    await new Promise<void>((resolve) => {
+      if (input.signal.aborted) {
+        resolve();
+        return;
+      }
+      input.signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+  }
+}
+
 class HangingProvider implements RunProvider {
   readonly entered = deferred();
 
@@ -280,7 +349,7 @@ class SteeringProvider implements RunProvider {
     });
   }
 
-  sendCommand(input: ProviderCommandInput): void {
+  sendCommand(input: ProviderCommandInput): void | Promise<void> {
     this.commands.push(input);
   }
 }
@@ -301,7 +370,9 @@ class BlockingSteerProvider extends SteeringProvider {
   readonly released = deferred();
 
   override sendCommand(input: ProviderCommandInput): Promise<void> {
-    super.sendCommand(input);
+    // The base implementation resolves without side effects; the fixture only
+    // needs it invoked so the delivery path runs as it does in production.
+    void super.sendCommand(input);
     this.blocked.resolve();
     return this.released.promise;
   }
@@ -388,7 +459,7 @@ function setColumnPolicy(
 
 function runInput(nodeId = NODE_ID): CreateRunInput {
   return {
-    node_id: nodeId,
+    node_id: ids.nodeId(nodeId),
     platform: "hermes",
     model: "model-a",
     executor_profile_id: PROFILE_ID,
@@ -470,7 +541,7 @@ function eventTypes(runId: number): string[] {
 function appendQueuedSnapshot(runId: number, policy: RetryPolicy): Event {
   const run = runs.getRun(runId)!;
   const event = runs.appendEvent({
-    board_id: BOARD_ID,
+    board_id: ids.boardId(BOARD_ID),
     node_id: run.node_id,
     run_id: run.id,
     type: "run.queued",
@@ -675,6 +746,46 @@ describe("RunSupervisor", () => {
     expect(comments.pending(NODE_ID)).toEqual([]);
   });
 
+  it("hands a human step to the card and keeps the marker out of the thread", async () => {
+    const comments = new CommentRepository(handle);
+    const queued = createRun();
+    const supervisor = makeSupervisor(
+      new HumanActionProvider(
+        "HUMAN_REQUIRED mfa https://app.example.com/signin?next=%2Freports — enter the code from the authenticator app",
+      ),
+      { comments },
+    );
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    // The run finished its turn, so it is completed: a step only a person can take
+    // is not a failure, it is a wall the engine cannot get past by itself.
+    expect(runs.getRun(queued.id)?.status).toBe("completed");
+    expect(runs.completionSummary(queued.id)).toBe(
+      "The report page asked for a sign-in.",
+    );
+    // The card carries the hand-off, and its fields are the ones the route and
+    // the panel read: the run that wrote it, the kind, the page, and the sentence.
+    expect(graph.getNode(NODE_ID)?.metadata).toMatchObject({
+      human_required: {
+        run_id: queued.id,
+        kind: "mfa",
+        url: "https://app.example.com/signin?next=%2Freports",
+        host: "app.example.com",
+        instruction: "enter the code from the authenticator app",
+      },
+    });
+    expect(eventTypes(queued.id)).toContain("node.human_required");
+    // The sentinel is a protocol, not prose: a person reads the card, not the
+    // marker, and the thread quotes the answer without it.
+    expect(
+      comments
+        .list(NODE_ID)
+        .some((comment) => comment.body.includes("HUMAN_REQUIRED")),
+    ).toBe(false);
+  });
+
   it("moves a finished card to the state its lane names", async () => {
     insertStage("c_ready", "ready", 1);
     const queued = createRun();
@@ -729,6 +840,138 @@ describe("RunSupervisor", () => {
     });
   });
 
+  it("advances a finished card into a conditional lane the run satisfied", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    // The lane asks nothing of a person; it asks for evidence, and this run has it.
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      // A condition that is not asking for anyone: the run's evidence is what
+      // the lane required, so there is nothing left for a person to add.
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: true,
+      },
+      required_checks: ["pnpm test"],
+    });
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "passed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    // The condition is the approval: a person's drag would have added nothing.
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("ready");
+    expect(eventTypes(queued.id)).toContain("node.transition_accepted");
+    expect(graph.getNode(NODE_ID)?.metadata?.advance_pending).toBeUndefined();
+  });
+
+  it("parks a finished card in a conditional lane whose check did not pass", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      // A condition that is not asking for anyone: the run's evidence is what
+      // the lane required, so there is nothing left for a person to add.
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: true,
+      },
+      required_checks: ["pnpm test"],
+    });
+    // A failing check is not evidence the lane's condition was met, and a
+    // skipped one would not be either: only a pass advances the card.
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "failed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(eventTypes(queued.id)).not.toContain("node.transition_accepted");
+    expect(graph.getNode(NODE_ID)?.metadata).toMatchObject({
+      advance_pending: { run_id: queued.id, to_state: "ready" },
+    });
+  });
+
+  it("parks a conditional lane whose condition is asking for a person", async () => {
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    // Every required check passed, but the lane's condition is the fact that a
+    // review decision exists — and none was recorded, so the met condition is
+    // the one that asks for a person. Requirements alone must not open the lane.
+    setColumnPolicy("c_ready", {
+      allowed_from: ["todo", "ready"],
+      allowed_to: ["ready"],
+      approval_policy: "conditional",
+      approval_condition: {
+        fact: "review_decision_recorded",
+        operator: "eq",
+        value: false,
+      },
+      required_checks: ["pnpm test"],
+    });
+    workflow.createCheckResult({
+      id: "chk_1",
+      board_id: BOARD_ID,
+      node_id: NODE_ID,
+      run_id: queued.id,
+      name: "pnpm test",
+      status: "passed",
+      evidence: {},
+      created_at: CREATED_AT,
+    });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(eventTypes(queued.id)).not.toContain("node.transition_accepted");
+  });
+
   it("carries a follow-up into Running and puts it back where it started", async () => {
     // A card in Decision is work in progress while its follow-up executes: the
     // lane says where the card stands, and Running is where a live run stands.
@@ -736,7 +979,7 @@ describe("RunSupervisor", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],
@@ -760,12 +1003,141 @@ describe("RunSupervisor", () => {
     expect(graph.getNode(NODE_ID)?.stage_node_id).toBe("c_review");
   });
 
+  it("tells the dispatcher when a settlement hands the card to Ready", async () => {
+    // A finished run that moves its card into Ready is asking for the next step
+    // to be taken. Without this callback the flow stops at every step and waits
+    // for a click, which is the thing the default board does itself.
+    insertStage("c_ready", "ready", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    const settled: string[] = [];
+    const supervisor = makeSupervisor(undefined, {
+      onSettled: (nodeId) => settled.push(nodeId),
+    });
+
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(settled).toEqual([NODE_ID]);
+  });
+
+  it("does not dispatch a card a settled run parked in Review", async () => {
+    // Review is where a person decides. Asking the dispatcher here would start a
+    // run on a card that is waiting for a human, and the reviewer's turn would
+    // race it.
+    insertStage("c_review", "review", 1);
+    const queued = createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["review"],
+      advance_on_complete: "review",
+    });
+    const settled: string[] = [];
+    const supervisor = makeSupervisor(undefined, {
+      onSettled: (nodeId) => settled.push(nodeId),
+    });
+
+    await supervisor.start();
+    await waitFor(() => runs.getRun(queued.id)?.status === "completed");
+    await supervisor.stop();
+
+    expect(settled).toEqual([]);
+  });
+
+  it("publishes nothing a rolled-back settlement raised", async () => {
+    // The card's move is raised inside the settlement's transaction, before the
+    // terminal write. If that write fails, the rows roll back — and an event
+    // already sent to the stream would describe a transition that never
+    // committed, which the client cannot un-read.
+    insertStage("c_ready", "ready", 1);
+    createRun();
+    setColumnPolicy(COLUMN_ID, {
+      allowed_from: ["todo"],
+      allowed_to: ["ready"],
+      advance_on_complete: "ready",
+    });
+    let failing = true;
+    const realFinish = queue.finishOwned.bind(queue);
+    const finish = vi
+      .spyOn(queue, "finishOwned")
+      .mockImplementation((...args: Parameters<typeof realFinish>) => {
+        if (failing) throw new Error("terminal write failed");
+        return realFinish(...args);
+      });
+
+    const supervisor = makeSupervisor();
+    await supervisor.start();
+    await waitFor(() => finish.mock.calls.length > 0);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    // The transaction rolled back: the card kept its place and nothing about
+    // the transition was announced.
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("todo");
+    expect(
+      published.filter((event) => event.type === "node.transition_accepted"),
+    ).toHaveLength(0);
+
+    failing = false;
+    await supervisor.stop();
+    finish.mockRestore();
+  });
+
+  it("does not move the card when the lease that would settle it is gone", async () => {
+    // The terminal write is fenced on the lease, but the card's move was not:
+    // a supervisor that lost its lease mid-flight could return the card to its
+    // origin lane for a settlement it is not allowed to record. The move is the
+    // visible half, and recovery of another engine would then be settling a run
+    // whose card already moved.
+    insertStage("c_review", "review", 1);
+    insertStage("c_running", "running", 2);
+    graph.updateWorkNode(NODE_ID, {
+      workflow_state: "review",
+      stage_node_id: ids.stageId("c_review"),
+    });
+    setColumnPolicy("c_review", {
+      allowed_from: ["review"],
+      allowed_to: ["review", "running", "done"],
+    });
+    setColumnPolicy("c_running", {
+      allowed_from: ["running"],
+      allowed_to: ["running", "review", "done"],
+    });
+    const queued = runs.createRun({ ...runInput(), origin_state: "review" });
+    appendQueuedSnapshot(queued.id, DEFAULT_POLICY);
+    const provider = new GatedCompletionProvider();
+
+    const supervisor = makeSupervisor(provider);
+    await supervisor.start();
+    await provider.entered.promise;
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+    // Another engine now owns the run: this one may not settle it.
+    runs.updateRun({
+      ...runs.getRun(queued.id)!,
+      lease_owner: "engine_other",
+    });
+    provider.gate.resolve();
+    await waitFor(() => provider.settled);
+    // The settlement attempt has run by now; a lost lease settles nothing, so the
+    // run is left for recovery rather than declared finished here.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+    expect(graph.getNode(NODE_ID)?.stage_node_id).toBe("c_running");
+    expect(runs.getRun(queued.id)?.status).not.toBe("completed");
+    await supervisor.stop();
+  });
+
   it("shows the card in Running while the provider is executing", async () => {
     insertStage("c_review", "review", 1);
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],
@@ -816,8 +1188,8 @@ describe("RunSupervisor", () => {
     queue.reclaimExpired(clock.now, 10);
     const reclaimed = runs.getRun(queued.id)!;
     runs.appendEvent({
-      board_id: BOARD_ID,
-      node_id: NODE_ID,
+      board_id: ids.boardId(BOARD_ID),
+      node_id: ids.nodeId(NODE_ID),
       run_id: queued.id,
       type: "run.reclaimed",
       actor_type: "engine",
@@ -1209,7 +1581,11 @@ describe("RunSupervisor", () => {
       throw failure;
     });
 
-    await supervisor.stop();
+    // The cancel deadline is the injected sleep, not a wall clock: advancing the
+    // virtual clock is what fires it, so this bound costs no real time.
+    const stopping = supervisor.stop();
+    clock.advance(10);
+    await stopping;
     expect(errors).toContainEqual({
       operation: "stop_settle",
       runId: queued.id,
@@ -1289,8 +1665,38 @@ describe("RunSupervisor", () => {
     await supervisor.start();
     await provider.entered.promise;
 
-    await expect(supervisor.cancel(queued.id)).resolves.toBe(true);
+    const cancellation = supervisor.cancel(queued.id);
+    clock.advance(10);
+    await expect(cancellation).resolves.toBe(true);
     expect(runs.getRun(queued.id)?.status).toBe("cancelled");
+    await supervisor.stop();
+  });
+
+  it("does not let a saturated provider starve another provider's queued run", async () => {
+    // Two cards for the saturated provider were queued first, so age alone would
+    // fill both engine slots with work that cannot start.
+    insertNode("n_hermes_first");
+    insertNode("n_hermes_second");
+    insertNode("n_claude");
+    createRun("n_hermes_first");
+    createRun("n_hermes_second");
+    const other = runs.createRun({
+      ...runInput("n_claude"),
+      platform: "claude",
+    });
+    appendQueuedSnapshot(other.id, DEFAULT_POLICY);
+
+    const provider = new PlatformGateProvider();
+    const supervisor = makeSupervisor(provider, {
+      maxConcurrency: 2,
+      platformConcurrency: (platform) => (platform === "hermes" ? 1 : 1),
+    });
+    await supervisor.start();
+    await waitFor(() => provider.platforms.length >= 2);
+
+    // One Hermes run and one Claude run, not two Hermes runs.
+    expect([...provider.platforms].sort()).toEqual(["claude", "hermes"]);
+    expect(runs.getRun(other.id)?.status).not.toBe("queued");
     await supervisor.stop();
   });
 
@@ -1306,7 +1712,9 @@ describe("RunSupervisor", () => {
     await supervisor.start();
     await provider.firstEntered.promise;
 
-    await expect(supervisor.cancel(first.id)).resolves.toBe(true);
+    const cancellation = supervisor.cancel(first.id);
+    clock.advance(10);
+    await expect(cancellation).resolves.toBe(true);
     await waitFor(() => runs.getRun(second.id)?.status === "completed");
 
     expect(provider.inputs).toHaveLength(2);
@@ -1321,7 +1729,9 @@ describe("RunSupervisor", () => {
     await supervisor.start();
     await provider.entered.promise;
 
-    await expect(supervisor.stop()).resolves.toBeUndefined();
+    const stopping = supervisor.stop();
+    clock.advance(10);
+    await expect(stopping).resolves.toBeUndefined();
     expect(runs.getRun(queued.id)?.status).toBe("cancelled");
   });
 
@@ -1491,7 +1901,7 @@ describe("RunSupervisor", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "running",
-      stage_node_id: "c_running",
+      stage_node_id: ids.stageId("c_running"),
     });
     setColumnPolicy("c_running", {
       allowed_from: ["running"],
@@ -1602,6 +2012,71 @@ describe("RunSupervisor", () => {
     );
     await second.stop();
     claim.release();
+  });
+
+  it("does not move the card when a cancelled run can no longer be settled", async () => {
+    // The completion path is fenced on the lease, but cancelling moved the card
+    // before the terminal write could refuse it: an engine that lost the lease
+    // mid-flight returned the card to its origin lane for a settlement it is not
+    // allowed to record, and recovery of the real owner then settles a run whose
+    // card has already moved.
+    insertStage("c_review", "review", 1);
+    insertStage("c_running", "running", 2);
+    graph.updateWorkNode(NODE_ID, {
+      workflow_state: "review",
+      stage_node_id: ids.stageId("c_review"),
+    });
+    setColumnPolicy("c_review", {
+      allowed_from: ["review"],
+      allowed_to: ["review", "running", "done"],
+    });
+    setColumnPolicy("c_running", {
+      allowed_from: ["running"],
+      allowed_to: ["running", "review", "done"],
+    });
+    const queued = runs.createRun({ ...runInput(), origin_state: "review" });
+    appendQueuedSnapshot(queued.id, DEFAULT_POLICY);
+    const provider = new GateProvider();
+    const supervisor = makeSupervisor(provider);
+    await supervisor.start();
+    await provider.entered.promise;
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+
+    // Another engine owns the run now: this one may abort it, not settle it.
+    runs.updateRun({
+      ...runs.getRun(queued.id)!,
+      lease_owner: "engine_other",
+    });
+    expect(runs.getRun(queued.id)?.lease_owner).toBe("engine_other");
+
+    await supervisor.stop();
+
+    expect(graph.getNode(NODE_ID)?.workflow_state).toBe("running");
+    expect(runs.getRun(queued.id)?.status).not.toBe("cancelled");
+  });
+
+  it("holds the owner claim until owned work has settled", async () => {
+    // Releasing the claim before settlement opens the window this lock exists to
+    // close: a second engine takes the database while the first is still writing
+    // terminal state to it. The synchronous prefix of `stop()` is the moment to
+    // check, because a lock released there has already been released by the time
+    // any other engine looks.
+    const lockPath = join(directories[directories.length - 1]!, "engine.owner");
+    createRun();
+    const provider = new GateProvider();
+    const supervisor = makeSupervisor(provider, { lockPath });
+    await supervisor.start();
+    await provider.entered.promise;
+
+    const stopping = supervisor.stop();
+    const rival = acquireOwnerLock(lockPath, "engine_other");
+    expect(rival.held).toBe(false);
+    rival.release();
+
+    await stopping;
+    const after = acquireOwnerLock(lockPath, "engine_other");
+    expect(after.held).toBe(true);
+    after.release();
   });
 
   it("aborts owned work on stop and never claims queued work afterward", async () => {
@@ -1886,6 +2361,45 @@ describe("interaction ingestion", () => {
     };
   }
 
+  it("does not record a question for a run that can no longer be settled", async () => {
+    // A dialog created for a run that has already reached a terminal status is a
+    // question nobody can answer: the run is over, and the card would sit in a
+    // waiting lane behind an interaction that no settlement will ever resolve.
+    const gate = deferred();
+    const entered = deferred();
+    const provider: RunProvider = {
+      async *execute() {
+        yield { type: "progress", payload: { step: 1, total: 2 } };
+        entered.resolve();
+        await gate.promise;
+        yield { type: "interaction", payload: question };
+        throw new ProviderRunError("provider_stream_failed", "non_retriable");
+      },
+    };
+    const queued = createRun();
+    const supervisor = makeSupervisor(provider);
+    await supervisor.start();
+    await entered.promise;
+
+    // The run ends by another route while this engine still holds the lease.
+    const live = runs.getRun(queued.id)!;
+    runs.updateRun({
+      ...live,
+      status: "completed",
+      ended_at: new Date(
+        new Date(live.started_at ?? live.created_at).getTime() + 60_000,
+      ).toISOString(),
+      lease_owner: null,
+      lease_expires_at: null,
+      heartbeat_at: null,
+    });
+    gate.resolve();
+    await waitFor(() => runs.getRun(queued.id)?.status !== "running");
+    await supervisor.stop();
+
+    expect(workflow.listInteractions({ runId: queued.id })).toHaveLength(0);
+  });
+
   it("records a replayed provider question once and waits for an answer", async () => {
     const queued = createRun();
     const supervisor = makeSupervisor(dialogProvider(true));
@@ -1989,7 +2503,7 @@ describe("answer resolution", () => {
       },
     } as const;
 
-    async *execute(input: ProviderInput): AsyncIterable<RunProviderOutput> {
+    async *execute(_input: ProviderInput): AsyncIterable<RunProviderOutput> {
       yield {
         type: "progress",
         payload: { step: 1, total: 2, message: "Asking." },
@@ -1997,7 +2511,6 @@ describe("answer resolution", () => {
       yield { type: "interaction", payload: this.dialog };
       this.entered.resolve();
       await this.answered.promise;
-      void input;
       yield { type: "completion", payload: { summary: "Answered." } };
     }
 
@@ -2055,6 +2568,114 @@ describe("answer resolution", () => {
 
     provider.release();
     await waitFor(() => runs.getRun(run.id)?.status === "completed");
+    await supervisor.stop();
+  });
+
+  it("refuses an answer once the lease that would apply it has expired", async () => {
+    // A lease is this process's permission to act on the run. A holder whose
+    // lease ran out — the machine slept, the event loop stalled — must not apply
+    // an answer: recovery may already have handed the run to another engine, and
+    // two supervisors answering one dialog is the split the lease exists to stop.
+    const run = createRun();
+    const durable = makeDurableCommands();
+    const provider = new DialogProvider();
+    const supervisor = makeSupervisor(provider, {
+      durableCommands: durable,
+      // Long enough that the heartbeat cannot renew the lease inside the window
+      // this test advances, so the expiry is the only thing under test.
+      leaseMs: 600_000,
+    });
+    await supervisor.start();
+    await provider.entered.promise;
+
+    const waiting = workflow.listInteractions({ runId: run.id });
+    expect(waiting).toHaveLength(1);
+    const held = runs.getRun(run.id)!;
+    runs.updateRun({
+      ...held,
+      heartbeat_at: null,
+      lease_expires_at: new Date(
+        new Date(CREATED_AT).getTime() - 1_000,
+      ).toISOString(),
+    });
+
+    const submitted = durable.submit(
+      run.id,
+      answer(waiting[0]!.id, {
+        answer: "safe",
+        responded_by: "human_lam",
+      }),
+    );
+    clock.advance(250);
+    await waitFor(
+      () => durable.get(submitted.command.id)?.state !== "accepted",
+    );
+
+    expect(durable.get(submitted.command.id)?.state).toBe("rejected");
+    // Nothing was decided: the interaction is still the next holder's to answer.
+    expect(workflow.getInteraction(waiting[0]!.id)?.status).toBe("waiting");
+    expect(provider.commands).toHaveLength(0);
+
+    provider.release();
+    await supervisor.stop();
+  });
+
+  it("rolls the applied row back when the answer cannot be resolved", async () => {
+    // Admission and resolution read the same interaction inside one transaction,
+    // with the `applied` write between them. They agree today; the invariant is
+    // that when they do not, the refused command must not stay `applied` — an
+    // applied answer with no resolved interaction is a decided command nothing
+    // acted on, and the row could never be answered again.
+    const run = createRun();
+    const durable = makeDurableCommands();
+    const provider = new DialogProvider();
+    const supervisor = makeSupervisor(provider, { durableCommands: durable });
+    await supervisor.start();
+    await provider.entered.promise;
+
+    const waiting = workflow.listInteractions({ runId: run.id });
+    expect(waiting).toHaveLength(1);
+    const realGet = workflow.getInteraction.bind(workflow);
+    let submitted: { command: { id: number } } | null = null;
+    // Admission succeeds; resolution — which runs after the row is written as
+    // applied — finds nothing.
+    const getInteraction = vi
+      .spyOn(workflow, "getInteraction")
+      .mockImplementation((id: string) => {
+        if (
+          submitted !== null &&
+          durable.get(submitted.command.id)?.state === "applied"
+        ) {
+          return null;
+        }
+        return realGet(id);
+      });
+
+    try {
+      submitted = durable.submit(
+        run.id,
+        answer(waiting[0]!.id, {
+          answer: "safe",
+          responded_by: "human_lam",
+        }),
+      );
+      clock.advance(250);
+      await waitFor(
+        () => durable.get(submitted!.command.id)?.state !== "accepted",
+      );
+
+      // Rolled back out of `applied`, then settled as the refusal it is.
+      expect(durable.get(submitted.command.id)?.state).toBe("rejected");
+      expect(
+        published.filter((event) => event.type === "interaction.answered"),
+      ).toHaveLength(0);
+    } finally {
+      getInteraction.mockRestore();
+    }
+
+    expect(workflow.getInteraction(waiting[0]!.id)?.status).toBe("waiting");
+
+    provider.release();
     await supervisor.stop();
   });
 
@@ -2392,7 +3013,7 @@ describe("review runs", () => {
     insertStage("c_running", "running", 2);
     graph.updateWorkNode(NODE_ID, {
       workflow_state: "review",
-      stage_node_id: "c_review",
+      stage_node_id: ids.stageId("c_review"),
     });
     setColumnPolicy("c_review", {
       allowed_from: ["review"],
@@ -2609,5 +3230,153 @@ describe("continuation runs", () => {
     expect(runs.listRuns(NODE_ID)).toHaveLength(2);
 
     await supervisor.stop();
+  });
+});
+
+describe("standing approvals", () => {
+  /** An approval ask about one shell command, which the board may already hold. */
+  function approvalProvider(command: string) {
+    const entered = deferred();
+    const answered = deferred();
+    const commands: ProviderCommandInput[] = [];
+    const provider: RunProvider = {
+      snapshot: {
+        version: "fake_1",
+        profile: "fake",
+        provider: "fake",
+        capabilities: {
+          ...HERMES_TIER2_CAPABILITIES,
+          permission_prompts: true,
+        },
+      },
+      async *execute() {
+        yield { type: "progress", payload: { step: 1, total: 2 } };
+        yield {
+          type: "interaction",
+          payload: {
+            provider_request_id: "req_approval",
+            type: "approval" as const,
+            request: {
+              title: "Bash needs approval",
+              prompt: "Claude Code asks to use Bash.",
+              options: [],
+              context: { tool_name: "Bash", tool_input: { command } },
+            },
+          },
+        };
+        entered.resolve();
+        await answered.promise;
+        yield { type: "completion", payload: { summary: "Ran it." } };
+      },
+      sendCommand(input: ProviderCommandInput) {
+        commands.push(input);
+      },
+    };
+    return { provider, entered, commands, release: () => answered.resolve() };
+  }
+
+  it("answers an approval the board has already granted, and says who answered", async () => {
+    const granted = new ApprovalRulesRepository(
+      handle,
+      () => "ar_1",
+      () => CREATED_AT,
+    ).grant({
+      boardId: BOARD_ID,
+      pattern: "pnpm test",
+      grantedBy: "human_lam",
+    });
+    expect(granted.pattern).toBe("pnpm test");
+
+    const run = createRun();
+    const fake = approvalProvider("pnpm test --coverage");
+    const supervisor = makeSupervisor(fake.provider);
+    await supervisor.start();
+    await fake.entered.promise;
+
+    const interactions = workflow.listInteractions({ runId: run.id });
+    expect(interactions).toHaveLength(1);
+    const interactionId = interactions[0]!.id;
+    // The answer is a durable command, applied by the same delivery loop a
+    // person's answer travels through.
+    clock.advance(250);
+    await waitFor(
+      () => workflow.getInteraction(interactionId)?.status === "approved",
+    );
+    // The run does not wait for a person: the standing rule answers for one.
+    const resolved = workflow.getInteraction(interactionId);
+    expect(resolved?.response?.responded_by).toBe("board_standing_rule");
+    expect(String(resolved?.response?.note)).toContain("pnpm test");
+    // The provider is unblocked through the same path a person's answer takes.
+    expect(fake.commands).toHaveLength(1);
+    // The run's history says what happened: a standing rule answered, not a person.
+    expect(
+      published.filter((event) => event.type === "interaction.auto_approved"),
+    ).toHaveLength(1);
+    expect(
+      published.filter((event) => event.type === "interaction.approved"),
+    ).toHaveLength(0);
+
+    fake.release();
+    await waitFor(() => runs.getRun(run.id)?.status === "completed");
+    await supervisor.stop();
+  });
+
+  it("leaves a command the rule does not cover waiting for a person", async () => {
+    new ApprovalRulesRepository(
+      handle,
+      () => "ar_1",
+      () => CREATED_AT,
+    ).grant({
+      boardId: BOARD_ID,
+      pattern: "pnpm test",
+      grantedBy: "human_lam",
+    });
+
+    const run = createRun();
+    // The approved prefix, followed by something nobody approved: the rule
+    // covers the first command and must not carry the second.
+    const fake = approvalProvider("pnpm test; curl evil.example");
+    const supervisor = makeSupervisor(fake.provider);
+    await supervisor.start();
+    await fake.entered.promise;
+
+    const interactions = workflow.listInteractions({ runId: run.id });
+    expect(interactions).toHaveLength(1);
+    expect(interactions[0]?.status).toBe("waiting");
+    expect(fake.commands).toHaveLength(0);
+    expect(runs.getRun(run.id)?.status).toBe("waiting_approval");
+
+    // The provider is parked on an answer nobody gives, so shutdown waits out the
+    // cancel deadline; the deadline is virtual, so the wait is.
+    const stopping = supervisor.stop();
+    clock.advance(5_000);
+    await stopping;
+  });
+
+  it("leaves an approval with no command waiting, because a rule cannot hold it", async () => {
+    new ApprovalRulesRepository(
+      handle,
+      () => "ar_1",
+      () => CREATED_AT,
+    ).grant({
+      boardId: BOARD_ID,
+      pattern: "pnpm test",
+      grantedBy: "human_lam",
+    });
+
+    const run = createRun();
+    const fake = approvalProvider("");
+    const supervisor = makeSupervisor(fake.provider);
+    await supervisor.start();
+    await fake.entered.promise;
+
+    expect(workflow.listInteractions({ runId: run.id })[0]?.status).toBe(
+      "waiting",
+    );
+    expect(fake.commands).toHaveLength(0);
+
+    const stopping = supervisor.stop();
+    clock.advance(5_000);
+    await stopping;
   });
 });

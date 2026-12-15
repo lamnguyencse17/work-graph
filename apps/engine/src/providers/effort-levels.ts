@@ -1,54 +1,39 @@
-import { PROVIDER_EFFORT_LEVELS } from "@work-graph/contracts";
 import type { ProviderEffort } from "@work-graph/contracts";
 import { ProviderRunError } from "../runtime/provider";
+import type { ProviderDescriptor } from "./registry";
 
 /**
- * The reasoning-effort levels each platform documents in `--help` today. One
- * table serves the adapters and the detection endpoint, so a level a CLI grows
- * cannot show in a picker the adapter then refuses.
- */
-export const EFFORT_LEVELS = PROVIDER_EFFORT_LEVELS;
-
-export type EffortPlatform = keyof typeof EFFORT_LEVELS;
-
-/** The flag that carries a level on each platform. */
-export const EFFORT_FLAGS: Record<EffortPlatform, string> = {
-  hermes: "--reasoning",
-  claude: "--effort",
-};
-
-export function effortLevelsFor(
-  platform: EffortPlatform,
-): readonly ProviderEffort[] {
-  return EFFORT_LEVELS[platform];
-}
-
-export function effortFlagFor(platform: EffortPlatform): string {
-  return EFFORT_FLAGS[platform];
-}
-
-/**
- * The argv tokens a level adds. `null` adds nothing and leaves the CLI its own
- * default; a level the platform does not advertise refuses the run instead of
- * being dropped, because a setting that cannot be applied is still a setting
- * someone asked for.
+ * The argv tokens a reasoning-effort level adds.
+ *
+ * The levels and the flag are the descriptor's own facts, so an adapter that
+ * grows a level and the picker that offers it read the same list. `null` adds
+ * nothing and leaves the CLI its own default; a level the descriptor does not
+ * declare refuses the run instead of being dropped, because a setting that
+ * cannot be applied is still a setting someone asked for.
  */
 export function effortArguments(
-  platform: EffortPlatform,
+  descriptor: ProviderDescriptor,
   effort: string | null,
 ): string[] {
   if (effort === null) return [];
-  const levels: readonly string[] = EFFORT_LEVELS[platform];
-  if (!levels.includes(effort)) {
+  const levels: readonly string[] = descriptor.effort_levels;
+  if (!levels.includes(effort) || descriptor.effort_flag === null) {
     throw new ProviderRunError(
       "invalid_provider_configuration",
       "non_retriable",
       {
-        platform,
+        platform: descriptor.platform,
         effort,
-        flag: EFFORT_FLAGS[platform],
+        flag: descriptor.effort_flag,
       },
     );
   }
-  return [EFFORT_FLAGS[platform], effort];
+  return [descriptor.effort_flag, effort];
+}
+
+/** The levels a platform offers, for a form that has not asked the engine yet. */
+export function effortLevelsFor(
+  descriptor: ProviderDescriptor,
+): readonly ProviderEffort[] {
+  return descriptor.effort_levels;
 }

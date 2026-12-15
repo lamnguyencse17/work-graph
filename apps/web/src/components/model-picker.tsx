@@ -1,12 +1,22 @@
 "use client";
 
 import { Check, ChevronDown, Search } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 
 export interface PickableModel {
   id: string;
-  label?: string | null;
-  provider?: string | null;
+  // `| undefined` because the contract's model carries the key as optional, and
+  // under exactOptionalPropertyTypes an optional-with-undefined is not the same
+  // shape as a narrower optional.
+  label?: string | null | undefined;
+  provider?: string | null | undefined;
 }
 
 /**
@@ -65,6 +75,8 @@ export function ModelPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const listId = useId();
 
   useEffect(() => {
@@ -105,12 +117,64 @@ export function ModelPicker({
     setQuery("");
   }
 
+  /**
+   * The picker owns its own keys while it is open.
+   *
+   * Escape closes the list and stops there: the picker is opened inside
+   * Settings, and the dialog's own Escape handler is on `document`, so a key
+   * that bubbled would close the surface the person is still working in. The
+   * arrows walk the options, which is the only way to choose a model without a
+   * mouse in a list this long.
+   */
+  function onPopoverKeyDown(
+    event: ReactKeyboardEvent<HTMLInputElement | HTMLUListElement>,
+  ): void {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      // The dialog that holds this picker listens for Escape on `document`, and
+      // React's root listener can be that same node: a synthetic stop alone
+      // would leave the dialog's handler running.
+      event.nativeEvent.stopImmediatePropagation();
+      setOpen(false);
+      setQuery("");
+      trigger.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const options = [
+      ...(popover.current?.querySelectorAll<HTMLElement>("[role=option]") ??
+        []),
+    ];
+    if (options.length === 0) return;
+    event.preventDefault();
+    const current = options.indexOf(document.activeElement as HTMLElement);
+    if (current === -1) {
+      // From the search field: down enters the list at the top, up at the end.
+      (event.key === "ArrowDown" ? options[0] : options.at(-1))?.focus();
+      return;
+    }
+    if (event.key === "ArrowUp" && current === 0) {
+      // Up from the first row goes back to the field the person was typing in.
+      popover.current
+        ?.querySelector<HTMLElement>("input[type=search]")
+        ?.focus();
+      return;
+    }
+    const next =
+      event.key === "ArrowDown"
+        ? Math.min(current + 1, options.length - 1)
+        : Math.max(current - 1, 0);
+    options[next]?.focus();
+  }
+
   return (
     <div className="model-picker" ref={root}>
       <span className="model-picker-label" id={`${listId}-label`}>
         {label}
       </span>
       <button
+        ref={trigger}
         type="button"
         className="model-picker-trigger"
         aria-haspopup="listbox"
@@ -144,19 +208,27 @@ export function ModelPicker({
         </span>
       )}
       {open ? (
-        <div className="model-picker-popover">
+        <div className="model-picker-popover" ref={popover}>
           <div className="model-picker-search">
             <Search size={14} />
             <input
-              autoFocus
+              ref={(node) => {
+                node?.focus();
+              }}
               type="search"
               aria-label={`Search ${label.toLowerCase()} models`}
               placeholder="Search by name or provider"
               value={query}
+              onKeyDown={onPopoverKeyDown}
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
           </div>
-          <ul className="model-picker-list" role="listbox" aria-label={label}>
+          <ul
+            className="model-picker-list"
+            role="listbox"
+            aria-label={label}
+            onKeyDown={onPopoverKeyDown}
+          >
             <li>
               <button
                 type="button"

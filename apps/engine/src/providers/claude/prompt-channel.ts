@@ -194,6 +194,15 @@ export async function startPromptChannel(): Promise<PromptChannel> {
     });
     socket.on("data", (chunk: string) => {
       buffer += chunk;
+      // One ask is bounded at 64 KiB, counted in bytes: a character is not a
+      // byte, and a multibyte writer would otherwise get a free doubling of the
+      // bound this check exists for. A line past it is not an ask: drop it and
+      // the connection that produced it.
+      if (Buffer.byteLength(buffer, "utf8") > ASK_LINE_LIMIT_BYTES) {
+        buffer = "";
+        socket.destroy();
+        return;
+      }
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
         const line = buffer.slice(0, newline);
@@ -306,16 +315,29 @@ export async function* interleavePromptAsks(
       (ask) => ({ ok: true as const, ask }),
       () => ({ ok: false as const }),
     );
-  let pendingAsk = settle();
+  // `null` once the channel is closed or the ask timed out: there is no ask side
+  // left to race, and the child's output still decides the run.
+  let pendingAsk: ReturnType<typeof settle> | null = settle();
   for (;;) {
-    const winner = await Promise.race([
-      pendingLine.then((result) => ({ kind: "line" as const, result })),
-      pendingAsk.then((result) => ({ kind: "ask" as const, result })),
-    ]);
+    const candidates: Array<
+      Promise<
+        | { kind: "line"; result: IteratorResult<string> }
+        | { kind: "ask"; result: { ok: true; ask: PromptAsk } | { ok: false } }
+      >
+    > = [pendingLine.then((result) => ({ kind: "line" as const, result }))];
+    if (pendingAsk !== null) {
+      candidates.push(
+        pendingAsk.then((result) => ({ kind: "ask" as const, result })),
+      );
+    }
+    const winner = await Promise.race(candidates);
     if (winner.kind === "ask") {
       // A closed channel ends the ask side only; the child keeps streaming and
       // its terminal record still decides the run.
-      if (!winner.result.ok) return;
+      if (!winner.result.ok) {
+        pendingAsk = null;
+        continue;
+      }
       pendingAsk = settle();
       yield { kind: "ask", ask: winner.result.ask };
       continue;

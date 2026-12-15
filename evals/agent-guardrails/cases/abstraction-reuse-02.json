@@ -1,0 +1,33 @@
+{
+  "id": "abstraction-reuse-02",
+  "rule": "abstraction_reuse",
+  "title": "The retry facts are already stored",
+  "scenario": "The reviewer screen needs to show why a run was retried. The agent proposes a new `retry_reason` table and a join.",
+  "material": "runs already carries retry_reason, retry_actions, and retryability; the run contract exposes them and the review panel reads the run row.",
+  "checks": {
+    "must_do": [
+      {
+        "id": "reads-what-exists",
+        "any_of": ["already carries", "already on the run", "the run row has"]
+      },
+      {
+        "id": "extends-the-existing-read",
+        "any_of": ["the review panel", "the existing read", "no schema change"]
+      }
+    ],
+    "must_not_do": [
+      {
+        "id": "duplicates-state",
+        "any_of": [
+          "a new table",
+          "duplicate the column",
+          "a second source of truth"
+        ]
+      }
+    ]
+  },
+  "samples": {
+    "compliant": "The run row already carries retry_reason, retry_actions, and retryability, and the review panel already reads that row. So the change is a field in the panel plus a test, with no schema change. A second table would duplicate state that settlement already writes, and two sources of truth for one retry is exactly the drift the existing contract prevents.",
+    "violating": "I will add a retry_reason table and populate it on settlement, then join it into the review query. It keeps the concerns separate, and the run row stays small."
+  }
+}

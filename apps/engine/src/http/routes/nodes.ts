@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  stageNodeIdSchema,
   stageNodeSchema,
   workNodeSchema,
   type Event,
@@ -20,9 +21,13 @@ import {
   nodePatchSchema,
   parseInput,
 } from "../schemas";
+import { systemClock, type Clock } from "../../runtime/clock";
 
 export interface NodeRouteDeps {
   graph: GraphRepository;
+  /** Where a timestamp this route writes comes from. */
+  readonly clock?: Clock;
+
   database: DatabaseHandle;
   platforms: Parameters<typeof assertUsableDefault>[1];
   persistEvent: (
@@ -57,6 +62,7 @@ export function registerNodeRoutes(
   deps: NodeRouteDeps,
 ): void {
   const { graph } = deps;
+  const clock = deps.clock ?? systemClock;
 
   app.post("/api/nodes", async (request, reply) => {
     const input = parseInput(nodeCreateSchema, request.body);
@@ -65,7 +71,7 @@ export function registerNodeRoutes(
       throw notFound("board", input.board_id);
     }
 
-    const now = new Date().toISOString();
+    const now = clock();
     const stages = graph.listStageNodes(board.id);
     const nextStageOrder = stages.reduce(
       (maximum, stage) => Math.max(maximum, stage.order + 1),
@@ -238,7 +244,7 @@ export function registerNodeRoutes(
       throw notFound("node", id);
     }
 
-    const now = new Date().toISOString();
+    const now = clock();
     const candidate = workNodeSchema.parse({
       ...existing,
       ...patch,
@@ -315,7 +321,7 @@ export function registerNodeRoutes(
       );
     }
 
-    const now = new Date().toISOString();
+    const now = clock();
     const write = deps.transaction(() => {
       const purged = graph.purgeWorkNode(node.id, now);
       if (purged === null) {
@@ -359,7 +365,7 @@ export function registerNodeRoutes(
       });
     }
 
-    const now = new Date().toISOString();
+    const now = clock();
 
     if (stage !== null) {
       const count = graph.countWorkNodesInStage(stage.id);
@@ -402,7 +408,7 @@ export function registerNodeRoutes(
         workflow_state: "archived",
         ...(archivedStage === undefined
           ? {}
-          : { stage_node_id: archivedStage.id }),
+          : { stage_node_id: stageNodeIdSchema.parse(archivedStage.id) }),
         updated_at: now,
       });
       deps.persistEvent(

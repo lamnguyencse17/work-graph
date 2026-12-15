@@ -52,15 +52,22 @@ test("shows on the card the numbers its lane shows", async ({ page }) => {
     .locator(".column-summary .active")
     .allTextContents();
   const active =
-    laneActive.length === 0 ? 0 : Number.parseInt(laneActive[0], 10);
+    laneActive.length === 0 ? 0 : Number.parseInt(laneActive[0] ?? "0", 10);
   expect(Number.isNaN(active)).toBe(false);
 
   await page.getByRole("button", { name: "Graph", exact: true }).click();
   const card = page.locator(".stage-node", { hasText: "Triage" });
   await expect(card.locator(".stage-count-total")).toHaveText(`${total} total`);
-  await expect(card.locator(".stage-count-active")).toHaveText(
-    `${active} active`,
-  );
+  // The card hides a counter that reads zero, because a lane saying "0 active"
+  // four times is four lines of nothing. The contract is agreement: whatever the
+  // lane prints, the card prints — including nothing.
+  if (active === 0) {
+    await expect(card.locator(".stage-count-active")).toHaveCount(0);
+  } else {
+    await expect(card.locator(".stage-count-active")).toHaveText(
+      `${active} active`,
+    );
+  }
 });
 
 test("draws no card and no edge for a work node's dependency", async ({
@@ -75,7 +82,7 @@ test("draws no card and no edge for a work node's dependency", async ({
   await createNode(page, "Downstream work");
 
   const workspace = await openInspector(page, "Upstream work");
-  await workspace.getByRole("button", { name: "Dependencies" }).click();
+  await workspace.getByRole("tab", { name: "Dependencies" }).click();
   await workspace.getByLabel("Target node").selectOption({
     label: "Downstream work",
   });

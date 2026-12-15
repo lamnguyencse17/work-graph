@@ -115,12 +115,18 @@ fn main() {
         .with_env("WORK_GRAPH_HERMES_ENABLED", "1")
         .with_env("WORK_GRAPH_CLAUDE_ENABLED", "1")
         // The ceiling the bundle starts its profiles under: the groups a profile saved
-        // in this app can ask for. `file` and `web` come from the filesystem scope and
-        // the network switch; `terminal` is there because reading a ticket or a repo
-        // needs the CLI the person already has installed (acli, gh). A profile that
-        // grants no shell gets no shell — the ceiling only bounds, it never grants.
-        // `delegation` stays out until an operator raises it.
-        .with_env("WORK_GRAPH_HERMES_TOOLSETS", "file,web,terminal")
+        // in this app can ask for, plus the two a lane grants. `file` and `web` come
+        // from the filesystem scope and the network switch; `terminal` is there because
+        // reading a ticket or a repo needs the CLI the person already has installed
+        // (acli, gh); `browser` and `skills` are what a column's own browser and skill
+        // access resolve to, so a lane grant is not refused for a ceiling the bundle
+        // never offered. A profile or lane that grants nothing gets nothing — the
+        // ceiling only bounds, it never grants. `delegation` stays out until an
+        // operator raises it.
+        .with_env(
+            "WORK_GRAPH_HERMES_TOOLSETS",
+            "file,web,browser,skills,terminal",
+        )
         // A review reads a ticket and the codebase it touches; five minutes is a
         // tool-call round trip, not a review. The engine still kills a wedged child.
         .with_env("WORK_GRAPH_HERMES_RUN_BUDGET_SECONDS", "1800")

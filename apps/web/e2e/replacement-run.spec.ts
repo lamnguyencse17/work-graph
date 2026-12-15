@@ -20,21 +20,26 @@ test("replaces a settled run on the node's executor, once", async ({
   await openSeededBoard(page);
   const workspace = await openInspector(page, seedNodeTitle);
 
-  // The console is the workspace's sibling, not part of the inspector aside.
+  // The console is a tab of the workspace, not a panel stacked under the form.
+  await workspace.getByRole("tab", { name: "Run" }).click();
   const console_ = page.getByRole("region", { name: "Run console" });
   await expect(console_.getByText("Attempt 1")).toBeVisible();
 
+  // The retry sits in the overview, beside the readiness that justifies it; the
+  // console that records what the attempt did is its own tab.
+  await workspace.getByRole("tab", { name: "Overview" }).click();
   const retry = workspace.getByRole("button", {
     name: "Retry run #1 on Claude Code",
   });
   await expect(retry).toBeVisible();
   await retry.click();
 
-  // Attempt 2 is the replacement of attempt 1, on the executor the node names.
-  await expect(console_.getByText("Attempt 2")).toBeVisible();
-  await expect(console_.getByText("Retry of run #1")).toBeVisible();
-
   // Once the replacement is queued, it is the newest run: a second button would
   // start a third run nobody asked for.
   await expect(retry).toHaveCount(0);
+
+  // Attempt 2 is the replacement of attempt 1, on the executor the node names.
+  await workspace.getByRole("tab", { name: "Run" }).click();
+  await expect(console_.getByText("Attempt 2")).toBeVisible();
+  await expect(console_.getByText("Retry of run #1")).toBeVisible();
 });

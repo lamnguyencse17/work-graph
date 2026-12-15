@@ -37,6 +37,9 @@ vi.mock("../../src/components/board-context", () => ({
 
 vi.mock("@dnd-kit/core", () => ({
   DndContext: ({ children }: { children: ReactNode }) => children,
+  // The board renders the dragged card in an overlay; the perf budget is about
+  // the stage grid, so the overlay renders its child and nothing else.
+  DragOverlay: ({ children }: { children: ReactNode }) => children,
   KeyboardSensor: vi.fn(),
   PointerSensor: vi.fn(),
   useSensor: vi.fn(),
