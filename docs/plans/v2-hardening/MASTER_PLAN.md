@@ -112,38 +112,38 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 
 |                Track                 | Branch                            |                       Status                        | Owner / Worktree |   Checkpoint verified    |
 | :----------------------------------: | :-------------------------------- | :-------------------------------------------------: | :--------------- | :----------------------: |
-|              Pre-flight              | `feat/v2-hardening-ux-automation` |                  Done (`237d570`)                   | Main checkout    |  Yes: 120 files / 2,264  |
-|                 `1A`                 | `feat/v2-1a-docs-tokens`          |                 Merged (`9f1d35a`)                  | removed          |     Yes: 121 / 2,268     |
-|                 `1B`                 | `feat/v2-1b-static-gates`         |                 Merged (`604957d`)                  | removed          |     Yes: 120 / 2,264     |
-|                 `1C`                 | `feat/v2-1c-runtime-bugs`         |      Merged (`9d1e2a7`) + `401e9df`, `a3e126e`      | removed          |     Yes: 124 / 2,310     |
-|                 `1D`                 | `feat/v2-1d-autoflow-briefs`      | Merged (`1a94fe5`, `62b2a21`, `982df2f`, `27eb8a6`) | removed          |     Yes: 123 / 2,307     |
-|                 `1E`                 | `feat/v2-1e-css-attention`        |                 Merged (`204383b`)                  | removed          | Yes: 122 / 2,277, e2e 13 |
+|              Pre-flight              | `feat/v2-hardening-ux-automation` |                  Done (`1f03426`)                   | Main checkout    |  Yes: 120 files / 2,264  |
+|                 `1A`                 | `feat/v2-1a-docs-tokens`          |                 Merged (`e5f1a5b`)                  | removed          |     Yes: 121 / 2,268     |
+|                 `1B`                 | `feat/v2-1b-static-gates`         |                 Merged (`89382f0`)                  | removed          |     Yes: 120 / 2,264     |
+|                 `1C`                 | `feat/v2-1c-runtime-bugs`         |      Merged (`ebf84f6`) + `50fa1b4`, `fe97632`      | removed          |     Yes: 124 / 2,310     |
+|                 `1D`                 | `feat/v2-1d-autoflow-briefs`      | Merged (`a8a999c`, `e1ad4d2`, `8bb7f0e`, `f74e9eb`) | removed          |     Yes: 123 / 2,307     |
+|                 `1E`                 | `feat/v2-1e-css-attention`        |                 Merged (`002d786`)                  | removed          | Yes: 122 / 2,277, e2e 13 |
 | **Open inside merged tracks:** none. |
 
-| `2A` | `feat/v2-2a-shared-contracts` | Merged (`a44d108`, `93368c8`), closed on the branch by `51b10cd` (response + SSE validation) and `9488904` (branded ids) | removed | Yes: 128 / 2,334, e2e 13 |
-| `2B` | `feat/v2-2b-eslint-ci-hooks` | Merged (`37a4d08`, `1a4af6e`, `c8b9427`) into `3458d55` | removed | Yes: 128 / 2,350, `pnpm knip` clean, invariants green |
+| `2A` | `feat/v2-2a-shared-contracts` | Merged (`2670867`, `1fee406`), closed on the branch by `1e231d8` (response + SSE validation) and `7cc38b3` (branded ids) | removed | Yes: 128 / 2,334, e2e 13 |
+| `2B` | `feat/v2-2b-eslint-ci-hooks` | Merged (`37c9f5e`, `8984b92`, `ec145ae`) into `565ed6f` | removed | Yes: 128 / 2,350, `pnpm knip` clean, invariants green |
 | `2C` | `feat/v2-2c-test-depth` | Pending | `../wg-wt-2c` | No |
-| `2D` | `feat/v2-2d-core-ux` | Merged `e1f66f2` | removed | Yes |
-| `2E` | `feat/v2-2e-scoped-approvals` | Merged at `f6b655c` | removed | No |
-| `3A` | `feat/v2-3a-arch-cleanup` | Merged at `d90b79f` (`31e1da5`, `d084e80`, `7499f1f`) | removed | Yes: 139 / 2,471 unchanged, e2e 15 |
-| `3B` | `feat/v2-3b-dst-watchdog` | Merged at `dbeed22` (`11ae7b9`, `5ddb204`, `333f51f`, `e51bbe2`, `fe20879`) | removed | Yes: 144 / 2,533, DST 120 seeds 3.5s, desktop 15 cargo tests |
-| `3C` | `feat/v2-3c-provider-diversity` | Merged at `c084b40` | removed | Yes: 143 / 2,606 after conflict resolution, e2e 15 |
-| `3D` | `feat/v2-3d-workbench-ux` | Merged at `d7ee222` | removed | Yes: 140 / 2,507, e2e 30, walk 80/2 |
-| `3E` | `feat/v2-3e-evals-worktrees-sdk` | Merged at `f47f76a` | removed | Yes: 144 / 2,648, eval dry-run 25/25 |
+| `2D` | `feat/v2-2d-core-ux` | Merged `439b351` | removed | Yes |
+| `2E` | `feat/v2-2e-scoped-approvals` | Merged at `dc0f5d4` | removed | No |
+| `3A` | `feat/v2-3a-arch-cleanup` | Merged at `f269208` (`995d0ca`, `41dadba`, `474ec88`) | removed | Yes: 139 / 2,471 unchanged, e2e 15 |
+| `3B` | `feat/v2-3b-dst-watchdog` | Merged at `35c7ad6` (`be75c1c`, `7c6d78e`, `62aeee7`, `dfc3912`, `66a1006`) | removed | Yes: 144 / 2,533, DST 120 seeds 3.5s, desktop 15 cargo tests |
+| `3C` | `feat/v2-3c-provider-diversity` | Merged at `11b8f67` | removed | Yes: 143 / 2,606 after conflict resolution, e2e 15 |
+| `3D` | `feat/v2-3d-workbench-ux` | Merged at `f4fa745` | removed | Yes: 140 / 2,507, e2e 30, walk 80/2 |
+| `3E` | `feat/v2-3e-evals-worktrees-sdk` | Merged at `426a54d` | removed | Yes: 144 / 2,648, eval dry-run 25/25 |
 
 **Phase 1 is complete.** Every track and every follow-up inside it is merged.
 Checkpoint 1 gates (`pnpm check`, `pnpm check:desktop`, `pnpm e2e`, `pnpm perf`,
-`pnpm walk:ux`) run against `a3e126e`; results are recorded in `STATUS.md`.
+`pnpm walk:ux`) run against `fe97632`; results are recorded in `STATUS.md`.
 
 **Post-merge hardening on this branch.** Found while auditing the merged Phase 1
 tracks; each fix carries a regression test that was proven failing first.
-`dfb34e3` — answer idempotency, late answers, `stop()` claim ordering, fenced
-settlement moves in all three paths. `25ee691` — a closed ask channel no longer
-ends the run's stdout, and the ask bound counts bytes. `832f574` — boot repairs
+`38b607c` — answer idempotency, late answers, `stop()` claim ordering, fenced
+settlement moves in all three paths. `eb46290` — a closed ask channel no longer
+ends the run's stdout, and the ask bound counts bytes. `1ba25cc` — boot repairs
 run only under the owner claim, the escalate hand-over is one transaction, and
-the SSE teardown case asserts what it claims. `2485134` — the delta brief carries
+the SSE teardown case asserts what it claims. `ec61146` — the delta brief carries
 approvals and new artifacts; the hand-off section ships only with browser access.
-Gate at `2485134`: `pnpm check` 128 files / 2,350 tests.
+Gate at `ec61146`: `pnpm check` 128 files / 2,350 tests.
 
 Two items inside the merged `1D` track are still open, recorded here rather than
 left as a silent gap: the bounded auto-retry defaults (`auto_retry`,
