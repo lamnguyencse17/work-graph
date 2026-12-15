@@ -126,10 +126,10 @@ Phase 3 (Wave 3, starts after Checkpoint 2):
 | `2D` | `feat/v2-2d-core-ux` | Merged `e1f66f2` | removed | Yes |
 | `2E` | `feat/v2-2e-scoped-approvals` | Merged at `f6b655c` | removed | No |
 | `3A` | `feat/v2-3a-arch-cleanup` | Merged at `d90b79f` (`31e1da5`, `d084e80`, `7499f1f`) | removed | Yes: 139 / 2,471 unchanged, e2e 15 |
-| `3B` | `feat/v2-3b-dst-watchdog` | Running | `../wg-wt-3b` | No |
-| `3C` | `feat/v2-3c-provider-diversity` | Running | `../wg-wt-3c` | No |
+| `3B` | `feat/v2-3b-dst-watchdog` | Merged at `dbeed22` (`11ae7b9`, `5ddb204`, `333f51f`, `e51bbe2`, `fe20879`) | removed | Yes: 144 / 2,533, DST 120 seeds 3.5s, desktop 15 cargo tests |
+| `3C` | `feat/v2-3c-provider-diversity` | Merged at `c084b40` | removed | Yes: 143 / 2,606 after conflict resolution, e2e 15 |
 | `3D` | `feat/v2-3d-workbench-ux` | Merged at `d7ee222` | removed | Yes: 140 / 2,507, e2e 30, walk 80/2 |
-| `3E` | `feat/v2-3e-evals-worktrees-sdk` | Running | `../wg-wt-3e` | No |
+| `3E` | `feat/v2-3e-evals-worktrees-sdk` | Merged at `f47f76a` | removed | Yes: 144 / 2,648, eval dry-run 25/25 |
 
 **Phase 1 is complete.** Every track and every follow-up inside it is merged.
 Checkpoint 1 gates (`pnpm check`, `pnpm check:desktop`, `pnpm e2e`, `pnpm perf`,
