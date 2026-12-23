@@ -116,9 +116,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      # The repository's own gate, not a second copy of its steps: it also knows
+      # that the bundle's resource globs point at assets a clean checkout does not
+      # have, which a bare `cargo clippy` fails on before it reaches the code.
+      - run: pnpm check:desktop
 
   audit:
     name: dependency audit

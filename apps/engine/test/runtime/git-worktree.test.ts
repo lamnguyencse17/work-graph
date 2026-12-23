@@ -37,9 +37,7 @@ let root: string;
 let repoPath: string;
 
 beforeEach(() => {
-  root = realpathSync(
-    mkdtempSync(join(tmpdir(), "work-graph-worktree-")),
-  );
+  root = realpathSync(mkdtempSync(join(tmpdir(), "work-graph-worktree-")));
   repoPath = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "main", repoPath], {
     stdio: "ignore",

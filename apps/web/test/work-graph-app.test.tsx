@@ -326,8 +326,16 @@ describe("the keyboard workbench", () => {
     render(<WorkGraphApp />);
     await screen.findByRole("heading", { name: "Test board" });
 
-    fireEvent.keyDown(document, { key: "n" });
-    const dialog = await screen.findByRole("dialog", { name: "Add task" });
+    // The new-task shortcut is inert until the board's stages have loaded, and the
+    // heading arrives before they do on a loaded runner. Press until the dialog
+    // exists rather than racing the fetch: the assertion is unchanged.
+    const dialog = await waitFor(
+      () => {
+        fireEvent.keyDown(document, { key: "n" });
+        return screen.getByRole("dialog", { name: "Add task" });
+      },
+      { timeout: 5_000 },
+    );
     const title = within(dialog).getByLabelText("Title");
     fireEvent.change(title, { target: { value: "Typed with the keyboard" } });
 

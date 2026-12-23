@@ -560,9 +560,7 @@ function appendQueuedSnapshot(runId: number, policy: RetryPolicy): Event {
 }
 
 beforeEach(() => {
-  const directory = mkdtempSync(
-    join(tmpdir(), "work-graph-supervisor-"),
-  );
+  const directory = mkdtempSync(join(tmpdir(), "work-graph-supervisor-"));
   directories.push(directory);
   workspaceRoot = join(directory, "workspaces");
   clock = new ManualClock();
