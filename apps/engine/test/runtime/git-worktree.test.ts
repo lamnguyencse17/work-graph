@@ -319,11 +319,13 @@ describe("removeNodeWorktree", () => {
       alias = join(link, "b_1", "n_1", "run-1");
     }
 
+    // The directory's own spelling, taken while it still exists: git prints the
+    // long form of a path the environment may have handed over short.
+    const canonical = realpathSync.native(created.path);
+
     const removed = removeNodeWorktree({ repoPath, worktreePath: alias });
 
-    // git prints the registered path in its own separators; the identity is the
-    // directory, not the string.
-    expect(resolve(removed.path)).toBe(resolve(created.path));
+    expect(resolve(removed.path)).toBe(canonical);
     expect(existsSync(created.path)).toBe(false);
   });
 
