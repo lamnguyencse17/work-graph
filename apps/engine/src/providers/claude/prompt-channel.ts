@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,6 +24,7 @@ import { join } from "node:path";
 /** The tool the CLI is told to call; `mcp__<server>__<tool>` is its naming. */
 export const ASK_TOOL_QUALIFIED = "mcp__work-graph__ask_permission";
 const SERVER_NAME = "work-graph";
+const WINDOWS = process.platform === "win32";
 const ASK_LINE_LIMIT_BYTES = 64 * 1024;
 const ANSWER_TIMEOUT_MS = 10 * 60 * 1_000;
 
@@ -157,7 +159,12 @@ export async function startPromptChannel(): Promise<PromptChannel> {
   // macOS caps a unix socket path near 104 bytes, so the directory is created
   // under the OS temp root rather than inside a deep workspace path.
   const dir = mkdtempSync(join(tmpdir(), "wg-ask-"));
-  const socketPath = join(dir, "ask.sock");
+  // Windows has no unix sockets: net binds a named pipe there, and a name in the
+  // pipe namespace is what both this server and the bridge connect to. The name
+  // carries its own nonce because a pipe is not scoped by a directory.
+  const socketPath = WINDOWS
+    ? `\\\\.\\pipe\\wg-ask-${randomUUID()}`
+    : join(dir, "ask.sock");
   const bridgePath = join(dir, "ask-server.mjs");
   const configPath = join(dir, "mcp.json");
   writeFileSync(bridgePath, BRIDGE_SOURCE, { mode: 0o600 });
@@ -253,7 +260,9 @@ export async function startPromptChannel(): Promise<PromptChannel> {
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socketPath, () => {
-      chmodSync(socketPath, 0o600);
+      // A named pipe is private to this process's user by construction; the mode is
+      // only meaningful for the unix socket file.
+      if (!WINDOWS) chmodSync(socketPath, 0o600);
       resolve();
     });
   });

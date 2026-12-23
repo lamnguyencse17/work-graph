@@ -507,6 +507,11 @@ export async function startEngineServer(
       // Before the database closes: a question in flight writes its own row, and
       // a close that runs first turns that write into an error nobody reads.
       await questionRunner?.stop();
+      // The server opened this handle, so closing the server closes it: a caller
+      // that only closes the app still releases the SQLite file. Windows refuses to
+      // delete or replace a database another handle holds, so a leaked one turns a
+      // shutdown into a directory that cannot be removed. Closing twice is safe.
+      closeDatabase(database);
     });
     // Listen before recovery, not after. The port is what makes "one engine per install"
     // true, and a launch that cannot bind has to fail before it touches another engine's

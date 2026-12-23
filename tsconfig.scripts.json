@@ -19,6 +19,7 @@
   "include": [
     "eslint.config.mjs",
     "scripts/**/*.mjs",
+    "apps/desktop/scripts/**/*.mjs",
     "apps/engine/scripts/**/*.mjs",
     "apps/engine/test/spikes/**/*.mjs",
     "apps/web/e2e/**/*.mjs",

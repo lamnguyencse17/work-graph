@@ -68,6 +68,39 @@ The system is built for one local user. Hermes is the first-class execution adap
 8. Claude Code stream-json adapter.
 9. Optional Tauri shell.
 
+## Working on Windows
+
+The repository is developed on macOS and runs on Windows. The gate scripts are
+Node programs, and CI runs lint, format, typecheck, invariants and the test suite
+on a `windows-latest` runner alongside the Ubuntu and macOS jobs.
+
+1. Node 22.22 or newer (`.node-version`) and the pnpm version `packageManager` names:
+   `npm install -g pnpm@8.10.2`, or `corepack enable pnpm`.
+2. `pnpm install`. No Visual Studio build tools are needed: better-sqlite3 ships a
+   win32 prebuild, and `pnpm.neverBuiltDependencies` in the root manifest stops pnpm
+   from attempting the node-gyp rebuild that a machine with only Python 3.13 cannot
+   complete.
+3. `pnpm check` (lint, format, typecheck, invariants, tests) and `pnpm e2e` take the
+   same form as on macOS.
+
+What differs, and why:
+
+- The checkout is LF. `.gitattributes` says so, which is what keeps prettier's `lf`
+  default from failing `pnpm format:check` on every file of a CRLF working tree.
+- Provider CLIs are resolved through `PATH`/`PATHEXT` and spawned through `cmd.exe`
+  when they are `.cmd` shims, which is how npm installs them. A native `.exe`
+  (Hermes' installer, Claude Code's native installer) is spawned directly.
+- A killed run ends its whole process tree with `taskkill /T`: Windows has no
+  process group to signal, and the process the engine holds may be the shell rather
+  than the CLI.
+- `pnpm check:desktop` runs the Tauri shell's Rust gate and needs a Rust toolchain.
+  Bundling needs the Tauri CLI (`cargo install tauri-cli --version "^2"`, or
+  `pnpm dlx @tauri-apps/cli build`); `pnpm verify:app` builds and launches the
+  release binary and probes it the same way it does on macOS.
+- The desktop shell keeps its data in the platform's app-data directory
+  (`%APPDATA%\dev.workgraph.desktop\engine` on Windows); without the shell, the
+  engine writes to `WORK_GRAPH_DATA_ROOT`.
+
 ## Current state
 
 The repository is a pnpm TypeScript monorepo: strict contracts, deterministic graph and workflow packages, migration-first SQLite persistence, an authenticated Fastify engine that owns runs over SSE, and a Next.js board, graph and inspector. Hermes and Claude Code are adapters behind one provider contract; the Tauri shell starts the engine, loads the local UI, and stops it on close. Credentials live in the environment or in the provider's own login and never in SQLite, and no runtime database is committed.

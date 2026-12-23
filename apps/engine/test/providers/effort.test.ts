@@ -1,14 +1,12 @@
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Run, RunProviderOutput } from "@work-graph/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -23,6 +21,7 @@ import {
   type HermesProfileSnapshot,
 } from "../../src/providers/hermes/discovery";
 import { HermesProvider } from "../../src/providers/hermes/provider";
+import { writeFakeBinary } from "../support/fake-binary";
 import { ProviderRunError } from "../../src/runtime/provider";
 
 const PROFILE: HermesProfileSnapshot = {
@@ -72,9 +71,12 @@ function scratch(): string {
   return root;
 }
 
-function executable(path: string, script: string): void {
-  writeFileSync(path, script);
-  chmodSync(path, 0o700);
+function executable(path: string, script: string): string {
+  return writeFakeBinary({
+    directory: dirname(path),
+    name: basename(path),
+    source: script,
+  });
 }
 
 afterEach(() => {
@@ -141,8 +143,7 @@ describe("effortArguments", () => {
 describe("ClaudeProvider effort", () => {
   it("passes --effort with the configured level", async () => {
     const root = scratch();
-    const binary = join(root, "claude");
-    executable(binary, CLAUDE_SCRIPT);
+    const binary = executable(join(root, "claude"), CLAUDE_SCRIPT);
     const workspace = join(root, "workspace");
     mkdirSync(workspace);
     const capturePath = join(root, "capture.json");
@@ -181,8 +182,7 @@ describe("ClaudeProvider effort", () => {
 
   it("refuses an unadvertised level before any child is spawned", () => {
     const root = scratch();
-    const binary = join(root, "claude");
-    executable(binary, CLAUDE_SCRIPT);
+    const binary = executable(join(root, "claude"), CLAUDE_SCRIPT);
 
     expect(
       () =>
@@ -207,8 +207,7 @@ describe("ClaudeProvider effort", () => {
 describe("HermesProvider effort", () => {
   it("passes --reasoning with the configured level", async () => {
     const root = scratch();
-    const binary = join(root, "hermes");
-    executable(binary, HERMES_SCRIPT);
+    const binary = executable(join(root, "hermes"), HERMES_SCRIPT);
     const workspace = join(root, "workspace");
     mkdirSync(workspace);
     const rawRoot = join(root, "raw");
@@ -246,8 +245,7 @@ describe("HermesProvider effort", () => {
 
   it("refuses an unadvertised level before the child is spawned", async () => {
     const root = scratch();
-    const binary = join(root, "hermes");
-    executable(binary, HERMES_SCRIPT);
+    const binary = executable(join(root, "hermes"), HERMES_SCRIPT);
     const workspace = join(root, "workspace");
     mkdirSync(workspace);
     const capturePath = join(root, "capture.json");

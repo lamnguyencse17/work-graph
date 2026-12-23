@@ -1,0 +1,11 @@
+# The repository is authored with LF endings, and a Windows checkout must produce
+# the same bytes as a macOS one: prettier's default `endOfLine` is `lf`, so a
+# CRLF working tree fails `pnpm format:check` on every file at once. Naming the
+# rule here means the checkout honours it whatever `core.autocrlf` says.
+* text=auto eol=lf
+
+# Binary assets: never converted, never diffed as text.
+*.png binary
+*.ico binary
+*.icns binary
+*.node binary

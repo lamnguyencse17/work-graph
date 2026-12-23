@@ -16,8 +16,8 @@
     "invariants": "node scripts/check-invariants.mjs",
     "knip": "knip --include files,dependencies,unlisted,binaries",
     "check:fast": "eslint . && pnpm typecheck && vitest run --changed",
-    "check:desktop": "bash scripts/verify-desktop.sh",
-    "verify:app": "bash scripts/verify-desktop.sh --build --launch",
+    "check:desktop": "node scripts/verify-desktop.mjs",
+    "verify:app": "node scripts/verify-desktop.mjs --build --launch",
     "perf": "vitest run --config vitest.perf.config.ts",
     "e2e": "pnpm --filter @work-graph/web run test:e2e",
     "eval:guardrails": "tsx evals/agent-guardrails/src/cli.ts",
@@ -51,5 +51,10 @@
   "engines": {
     "node": ">=22.22.1",
     "pnpm": ">=8.10.2"
+  },
+  "pnpm": {
+    "neverBuiltDependencies": [
+      "better-sqlite3"
+    ]
   }
 }

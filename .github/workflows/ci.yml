@@ -79,6 +79,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm perf
 
+  windows:
+    name: windows (install, types, tests)
+    runs-on: windows-latest
+    # The engine spawns CLIs, binds sockets and deletes its own temp trees, and each
+    # of those is a different call on Windows. This job is what keeps the platform
+    # support from rotting: it installs, lints, types, checks the invariants and runs
+    # the suite on a runner nobody has a login on.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm invariants
+      - run: pnpm test
+
   desktop:
     name: desktop shell (macOS)
     runs-on: macos-latest

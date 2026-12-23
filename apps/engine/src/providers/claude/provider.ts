@@ -27,6 +27,7 @@ import {
   terminateChild,
   type CloseResult,
 } from "../shared/process";
+import { spawnTarget } from "../shared/spawn-command";
 import { claudeChildEnvironment } from "./environment";
 import {
   CLAUDE_LINE_LIMIT_BYTES,
@@ -548,12 +549,16 @@ export class ClaudeProvider implements RunProvider {
 
     let child: ClaudeChild;
     try {
-      child = spawn(this.binary, args, {
+      // A Windows batch shim is a batch file, not an image: ask for the command line
+      // cmd.exe can run rather than the file Node cannot spawn.
+      const target = spawnTarget(this.binary, args);
+      child = spawn(target.command, target.args, {
         cwd: workspacePath,
         env: claudeChildEnvironment(this.environment()),
         stdio: ["pipe", "pipe", "pipe"] as const,
         shell: false,
         detached: process.platform !== "win32",
+        windowsVerbatimArguments: target.windowsVerbatimArguments,
       });
     } catch {
       channel?.close();

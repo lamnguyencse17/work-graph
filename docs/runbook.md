@@ -121,6 +121,24 @@ stopped before the database is copied or the bundle replaced.
 
 Never write the live SQLite while the app or its engine is running.
 
+## Windows
+
+The recovery steps above name POSIX tools. The same facts are read this way on
+Windows, without changing what any of them mean.
+
+| Question | POSIX | Windows |
+| -------- | ----- | ------- |
+| What holds a port | `lsof -ti TCP:<port> -sTCP:LISTEN` | `netstat -ano -p tcp`, then the pid of the row whose local address ends in the port and whose state is LISTENING |
+| What a pid is | `ps -p <pid>` | `Get-CimInstance Win32_Process -Filter 'ProcessId = <pid>'` |
+| What a pid listens on | `lsof -nP -a -p <pid> -iTCP -sTCP:LISTEN` | `Get-NetTCPConnection -OwningProcess <pid> -State Listen` |
+| Stop a pid | `kill -TERM <pid>` | `taskkill /pid <pid> /t` (add `/f` to insist) |
+| Where the app keeps state | `~/Library/Application Support/dev.workgraph.desktop` | `%APPDATA%\dev.workgraph.desktop` |
+
+Two Windows-only details matter for recovery. A file another process still holds
+open cannot be removed or replaced, which is why the installed app is stopped
+before its database is copied; and a killed shell does not take its engine with it,
+so `taskkill /t` is the form that ends a tree rather than one process.
+
 ## When to stop and ask
 
 Stop rather than improvise when the fix would change what a run _means_: forging a

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import {
   createRunWorkspace,
   validateRunWorkspace,
 } from "../src/runtime/workspace";
+import { linkDirectory } from "./support/symlink";
 
 /**
  * The workspace boundary is the only thing standing between a provider child and
@@ -64,7 +65,7 @@ describe("workspace containment", () => {
     // The path looks contained and only the resolved target leaves the root, which
     // is why containment is checked after `realpathSync`.
     const link = join(workspace.path, "escape");
-    symlinkSync(outside, link);
+    linkDirectory(outside, link);
 
     expect(() =>
       validateRunWorkspace({
@@ -93,6 +94,13 @@ describe("workspace containment", () => {
     const workspace = seededWorkspace();
     // 0700 on the workspace and its parents: a run's transcript and artifacts are
     // readable by the operator, not by every process on the machine.
+    if (process.platform === "win32") {
+      // Windows has no mode bits to read: privacy there is the profile's ACL, not
+      // a value on the entry. The directory is still created by the same call, so
+      // what the mode check proves elsewhere is proven here by its existence.
+      expect(statSync(workspace.path).isDirectory()).toBe(true);
+      return;
+    }
     expect(statSync(workspace.path).mode & 0o077).toBe(0);
   });
 });

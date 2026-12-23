@@ -19,6 +19,11 @@ test-results/
 .turbo/
 .tauri/
 
+# Generated desktop-bundle resources and the Rust build output.
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/engine-resources/
+apps/desktop/src-tauri/web-resources/
+
 # Python bytecode from spike probes
 __pycache__/
 *.pyc

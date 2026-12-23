@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -15,6 +14,8 @@ import { join } from "node:path";
 import type { Run } from "@work-graph/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { HermesProvider } from "../../src/providers/hermes/provider";
+import { writeFakeBinary } from "../support/fake-binary";
+import { linkDirectory } from "../support/symlink";
 import type { HermesProfileSnapshot } from "../../src/providers/hermes/discovery";
 import {
   parseProviderCapabilityManifest,
@@ -124,14 +125,16 @@ function fixture(
 ) {
   const root = mkdtempSync(join(tmpdir(), "work-graph-hermes-"));
   roots.push(root);
-  const binary = join(root, "fake-hermes");
+  const binary = writeFakeBinary({
+    directory: root,
+    name: "fake-hermes",
+    source: FAKE_SCRIPT,
+  });
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
   const rawRoot = join(root, "raw");
   const capturePath = join(root, "capture.json");
   const pidPath = join(root, "pid");
-  writeFileSync(binary, FAKE_SCRIPT);
-  chmodSync(binary, 0o700);
   const provider = new HermesProvider({
     binary,
     profile: PROFILE,
@@ -163,6 +166,7 @@ function fixture(
   };
   return {
     provider,
+    binary,
     root,
     workspace,
     rawRoot,
@@ -617,7 +621,7 @@ describe("HermesProvider", () => {
     const target = join(setup.root, "outside");
     mkdirSync(target, { recursive: true });
     mkdirSync(setup.rawRoot, { recursive: true });
-    symlinkSync(target, join(setup.rawRoot, "1"), "dir");
+    linkDirectory(target, join(setup.rawRoot, "1"));
 
     await expect(collect(setup.provider)).rejects.toMatchObject({
       reason: "invalid_raw_root",
@@ -625,20 +629,25 @@ describe("HermesProvider", () => {
     expect(readdirSync(target)).toEqual([]);
   });
 
-  it("rejects a planted raw-stream symlink without touching its target", async () => {
-    const setup = fixture();
-    fixtureWorkspace = setup.workspace;
-    const target = join(setup.root, "target.txt");
-    const runDirectory = join(setup.rawRoot, "1");
-    mkdirSync(runDirectory, { recursive: true });
-    writeFileSync(target, "keep");
-    symlinkSync(target, join(runDirectory, "stream.jsonl"));
+  // A file symlink needs a privilege Windows CI does not have (a directory link has
+  // its junction), so the planted-link case is proved where a link can be made.
+  it.skipIf(process.platform === "win32")(
+    "rejects a planted raw-stream symlink without touching its target",
+    async () => {
+      const setup = fixture();
+      fixtureWorkspace = setup.workspace;
+      const target = join(setup.root, "target.txt");
+      const runDirectory = join(setup.rawRoot, "1");
+      mkdirSync(runDirectory, { recursive: true });
+      writeFileSync(target, "keep");
+      symlinkSync(target, join(runDirectory, "stream.jsonl"));
 
-    await expect(collect(setup.provider)).rejects.toMatchObject({
-      reason: "invalid_raw_root",
-    });
-    expect(readFileSync(target, "utf8")).toBe("keep");
-  });
+      await expect(collect(setup.provider)).rejects.toMatchObject({
+        reason: "invalid_raw_root",
+      });
+      expect(readFileSync(target, "utf8")).toBe("keep");
+    },
+  );
 
   it("rejects an unavailable executable as a start failure", async () => {
     const setup = fixture();
@@ -663,7 +672,7 @@ describe("HermesProvider", () => {
     const setup = fixture("hang");
     fixtureWorkspace = setup.workspace;
     setup.provider = new HermesProvider({
-      binary: join(setup.root, "fake-hermes"),
+      binary: setup.binary,
       profile: PROFILE,
       toolsets: () => "file",
       maxTurns: 2,

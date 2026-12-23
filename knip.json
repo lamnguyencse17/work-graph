@@ -2,7 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["drizzle.config.ts", "scripts/*.mjs", "*.config.mjs"]
+      "entry": [
+        "drizzle.config.ts",
+        "scripts/*.mjs",
+        "apps/desktop/scripts/*.mjs",
+        "*.config.mjs"
+      ]
     },
     "apps/engine": {
       "entry": ["scripts/*.ts", "test/spikes/**/*.mjs"]
@@ -11,6 +16,7 @@
       "entry": [
         "src/app/**/*.{ts,tsx}",
         "e2e/**/*.ts",
+        "e2e/**/*.mjs",
         "test/**/*.{ts,tsx}",
         "*.config.ts"
       ]
@@ -25,6 +31,6 @@
       "entry": ["test/**/*.ts"]
     }
   },
-  "ignoreDependencies": ["drizzle-kit"],
-  "ignoreBinaries": ["playwright"]
+  "ignoreDependencies": ["drizzle-kit", "lefthook"],
+  "ignoreBinaries": ["playwright", "where.exe", "netstat"]
 }

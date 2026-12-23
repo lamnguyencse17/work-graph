@@ -423,6 +423,13 @@ fn terminate_child(child: &mut Child, grace: Duration) {
         }
     }
 
+    #[cfg(not(unix))]
+    {
+        // Windows has no SIGTERM to ask with, so there is no grace period to keep:
+        // the child is ended outright. Stated rather than silently ignored.
+        let _ = grace;
+    }
+
     if let Err(error) = child.kill() {
         eprintln!("work-graph-desktop: could not kill the engine: {error}");
     }
@@ -1093,7 +1100,14 @@ mod tests {
             Some("<title>Work Graph</title>"),
             "readiness needs the marker, not just a 200"
         );
-        assert_eq!(config.args, vec!["/opt/web/server.js".to_string()]);
+        // Joined, not spelled: the same tree is a different string on Windows.
+        assert_eq!(
+            config.args,
+            vec![Path::new("/opt/web")
+                .join("server.js")
+                .to_string_lossy()
+                .into_owned()]
+        );
         assert_eq!(config.workdir.as_deref(), Some(Path::new("/opt/web")));
         let env: Vec<(&str, &str)> = config
             .extra_env

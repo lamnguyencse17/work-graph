@@ -1,12 +1,6 @@
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -17,6 +11,7 @@ import {
 } from "../../src/db/client";
 import { buildServer } from "../../src/http/server";
 import type { PlatformDetectionOptions } from "../../src/providers/detection";
+import { writeFakeBinary } from "../support/fake-binary";
 
 const PROFILE_LIST = ` Profile          Model                        Gateway
  ───────────────    ───────────────────────────    ───────────
@@ -24,6 +19,8 @@ const PROFILE_LIST = ` Profile          Model                        Gateway
 `;
 
 let home: string;
+/** Where the fixture CLI landed: a script on POSIX, a batch shim on Windows. */
+let hermesBinary: string;
 let database: DatabaseHandle;
 let app: FastifyInstance;
 
@@ -33,18 +30,27 @@ function write(path: string, content: string): void {
   writeFileSync(target, content);
 }
 
+/** Writes a stand-in CLI into the fixture home and returns the path to spawn. */
+function writeCli(path: string, source: string): string {
+  const target = join(home, path);
+  mkdirSync(dirname(target), { recursive: true });
+  return writeFakeBinary({
+    directory: dirname(target),
+    name: basename(target),
+    source,
+  });
+}
+
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "wg-platforms-"));
   // A fake CLI under the directory the lookup already knows, so the configured
   // source is exercised without this machine's install.
-  write(
+  hermesBinary = writeCli(
     ".local/bin/hermes",
-    `#!/bin/sh
-cat <<'LIST'
-${PROFILE_LIST}LIST
+    `#!/usr/bin/env node
+process.stdout.write(${JSON.stringify(PROFILE_LIST)});
 `,
   );
-  chmodSync(join(home, ".local/bin/hermes"), 0o700);
   write(".hermes/config.yaml", "model:\n  default: configured-default\n");
   write(
     ".hermes/cache/endpoint_model_metadata.json",
@@ -117,7 +123,7 @@ describe("GET /api/platforms", () => {
         {
           platform: "hermes",
           binary: {
-            path: join(home, ".local/bin/hermes"),
+            path: hermesBinary,
             source: "known_directory",
           },
           models: [
@@ -187,11 +193,12 @@ describe("GET /api/platforms", () => {
   });
 
   it("keeps the aliases Claude's help names and drops the rest", async () => {
-    write(
+    writeCli(
       ".local/bin/claude",
-      "#!/bin/sh\nprintf 'Usage: claude [options]\\n  --model <alias>  sonnet, opus\\n'\n",
+      `#!/usr/bin/env node
+process.stdout.write("Usage: claude [options]\\n  --model <alias>  sonnet, opus\\n");
+`,
     );
-    chmodSync(join(home, ".local/bin/claude"), 0o700);
     app = await start(
       detection({ enabled: ["claude"], claudeBinary: "claude" }),
     );

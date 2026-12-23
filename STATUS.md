@@ -57,6 +57,12 @@ and the canvas are two views of it.
 | `pnpm perf`                     | 4 cases passed (board render at 50/100/200 stages) | checkpoint 3, `426a54d`                   |
 | `pnpm walk:ux`                  | 80 pass, 2 `live`, 0 failed                        | checkpoint 3, `426a54d`                   |
 | `live:providers`, `live:dialog` | measured 2026-12-08, Claude 2.1.339                | needs authorization: costs provider turns |
+| `pnpm check` (Windows)          | lint, format, invariants, 152 files / 2,647 tests  | 2026-12-22, win32 x64                     |
+| `pnpm knip` (Windows)           | clean                                              | 2026-12-22                                |
+| `pnpm perf` (Windows)           | 4 cases passed                                     | 2026-12-22                                |
+| `pnpm check:desktop` (Windows)  | cargo check, fmt, clippy `-D warnings`, 13 tests   | 2026-12-22                                |
+| `pnpm e2e` (Windows)            | 30 specs passed, 1.6m                              | 2026-12-22                                |
+| `pnpm walk:ux` (Windows)        | 80 pass, 2 live, 0 not proved                      | 2026-12-22                                |
 
 The mutation floor is a ratchet at 78 - the measurement rounded down - so it can only
 rise. It measured 78.82 at checkpoint 3 on `426a54d`, still below the 78.87 recorded at
@@ -72,6 +78,15 @@ unrelated decisions used to add 69,390 bytes to every brief; now none.
 
 `pnpm e2e` and `pnpm walk:ux` need `env -u PLAYWRIGHT_BROWSERS_PATH` on a machine
 that pins it to a directory without a headless build.
+
+The Windows rows were measured on win32 x64 with Node 24.14.1 and pnpm 8.10.2, on a
+machine with no Visual Studio build tools. One case is skipped there: `HermesProvider
+rejects a planted raw-stream symlink`, because a file symlink needs Developer Mode or
+elevation; the directory-link containment cases run on Windows through a junction.
+The `0700` mode assertion in `security-workspace-containment` is replaced on Windows
+by an existence check, because the platform has no mode bits to read. Not yet
+measured on Windows: `pnpm test:coverage`, `pnpm mutate:core`, a bundled Windows
+installer, and the live provider gates.
 
 ## Open decisions
 

@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Writable } from "node:stream";
 import {
   providerProfileSchema,
@@ -456,7 +456,9 @@ describe("engine HTTP security and health", () => {
       toolsets: "file",
       maxTurns: 2,
       runBudgetSeconds: 120,
-      rawRoot: "/tmp/work-graph-raw",
+      // The engine resolves the root it was given, so the expectation spells the
+      // same path through the same call rather than assuming a separator.
+      rawRoot: resolve("/tmp/work-graph-raw"),
     });
   });
 

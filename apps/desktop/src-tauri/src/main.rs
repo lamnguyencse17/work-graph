@@ -156,10 +156,14 @@ fn main() {
                 .app_data_dir()
                 .map(|directory| directory.join("engine"))
                 .unwrap_or_else(|_| {
-                    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                        .join("Library")
-                        .join("Application Support")
-                        .join("work-graph")
+                    // The fallback is only reached when the platform's own app-data
+                    // directory is unavailable, so it names no platform's layout: a
+                    // hidden directory under the profile, whichever the OS calls home.
+                    let home = std::env::var("HOME")
+                        .or_else(|_| std::env::var("USERPROFILE"))
+                        .unwrap_or_default();
+                    std::path::PathBuf::from(home)
+                        .join(".work-graph")
                         .join("engine")
                 });
             if let Err(error) = std::fs::create_dir_all(&data_root) {

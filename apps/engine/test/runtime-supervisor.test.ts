@@ -4,7 +4,6 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
-  symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 import {
@@ -33,6 +32,7 @@ import { acquireOwnerLock } from "../src/runtime/owner-lock";
 import { ApprovalRulesRepository } from "../src/runtime/approval-rules";
 import { SimulatedProvider } from "../src/runtime/simulated-provider";
 import { RunCommandRepository } from "../src/runs/commands-repository";
+import { linkDirectory } from "./support/symlink";
 import { DurableRunCommandService } from "../src/runs/commands-service";
 import { RunRepository, type CreateRunInput } from "../src/runs/repository";
 import { WorkflowMetadataRepository } from "../src/workflow/repository";
@@ -1646,7 +1646,7 @@ describe("RunSupervisor", () => {
     const outside = join(workspaceRoot, "..", "outside");
     mkdirSync(outside);
     rmSync(workspacePath, { recursive: true });
-    symlinkSync(outside, workspacePath, "dir");
+    linkDirectory(outside, workspacePath);
     const provider = new GateProvider();
     const queued = createRun();
     const supervisor = makeSupervisor(provider);
