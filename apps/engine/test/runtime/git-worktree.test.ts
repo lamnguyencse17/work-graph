@@ -5,10 +5,11 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -299,6 +300,31 @@ describe("removeNodeWorktree", () => {
     expect(git(["branch", "--list", "wg/n_1"], repoPath).trim()).toContain(
       "wg/n_1",
     );
+  });
+
+  it("removes a worktree named in another spelling of the same path", () => {
+    const created = createNodeWorktree({
+      repoPath,
+      worktreePath: worktreePath(),
+      nodeId: "n_1",
+    });
+    // One directory has more than one spelling: Windows ignores case and also
+    // hands out 8.3 short names, and a link is the POSIX equivalent of addressing
+    // the same tree by another route. Comparing spellings would refuse a real
+    // worktree, which is the failure this pins.
+    let alias = created.path.toUpperCase();
+    if (process.platform !== "win32") {
+      const link = join(root, "alias-workspaces");
+      symlinkSync(join(root, "workspaces"), link, "dir");
+      alias = join(link, "b_1", "n_1", "run-1");
+    }
+
+    const removed = removeNodeWorktree({ repoPath, worktreePath: alias });
+
+    // git prints the registered path in its own separators; the identity is the
+    // directory, not the string.
+    expect(resolve(removed.path)).toBe(resolve(created.path));
+    expect(existsSync(created.path)).toBe(false);
   });
 
   it("refuses a directory git does not call a worktree", () => {

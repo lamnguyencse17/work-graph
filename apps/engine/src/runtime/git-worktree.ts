@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -253,7 +254,9 @@ export function createNodeWorktree(
       `The worktree path must be absolute: ${input.worktreePath}`,
     );
   }
-  if (worktreePath === repoPath) {
+  // Compared canonically: two spellings of one directory (a short name, a different
+  // case) must not slip past the guard that keeps a worktree off the repository.
+  if (canonicalPath(worktreePath) === canonicalPath(repoPath)) {
     throw new GitWorktreeError(
       "worktree_path_exists",
       "The worktree path cannot be the repository itself.",
@@ -443,6 +446,24 @@ export function listWorktrees(
   return entries;
 }
 
+/**
+ * One directory's canonical spelling, for comparing two paths.
+ *
+ * Windows hands out 8.3 short names from its own environment variables
+ * (`C:\Users\RUNNER~1\…`) while git prints the long form of the same directory,
+ * so comparing the two spellings says "different" about one path. The filesystem
+ * is the only thing that knows which spelling it is; a path that no longer exists
+ * keeps its resolved form, because a stale worktree entry still has to compare.
+ */
+function canonicalPath(path: string): string {
+  const resolved = resolve(path);
+  try {
+    return realpathSync.native(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 export interface RemoveWorktreeInput {
   readonly repoPath: string;
   readonly worktreePath: string;
@@ -466,10 +487,11 @@ export interface RemoveWorktreeInput {
 export function removeNodeWorktree(input: RemoveWorktreeInput): WorktreeEntry {
   const git = input.git ?? defaultGitExecutor;
   const repoPath = resolve(input.repoPath);
-  const worktreePath = resolve(input.worktreePath);
+  const requested = resolve(input.worktreePath);
+  const worktreePath = canonicalPath(requested);
   assertGitRepository(repoPath, git);
   const entry = listWorktrees(repoPath, git).find(
-    (candidate) => resolve(candidate.path) === worktreePath,
+    (candidate) => canonicalPath(candidate.path) === worktreePath,
   );
   if (entry === undefined) {
     throw new GitWorktreeError(
