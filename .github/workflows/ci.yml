@@ -5,8 +5,12 @@ name: ci
 # checked, linted, typed, verified against the invariants, tested with coverage,
 # exercised end to end, measured for performance, and audited for dependencies.
 on:
+  # A branch with a pull request is checked by that pull request's run. Pushing a
+  # branch that has one used to start a second, identical run, and the duplicate's
+  # macOS job was the one that got dropped — a cancelled check on a green change is
+  # worse than no check at all.
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
   pull_request:
 
 concurrency:
