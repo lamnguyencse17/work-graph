@@ -5,6 +5,7 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   retryPolicySchema,
@@ -560,7 +561,7 @@ function appendQueuedSnapshot(runId: number, policy: RetryPolicy): Event {
 
 beforeEach(() => {
   const directory = mkdtempSync(
-    join(process.env.TMPDIR!, "work-graph-supervisor-"),
+    join(tmpdir(), "work-graph-supervisor-"),
   );
   directories.push(directory);
   workspaceRoot = join(directory, "workspaces");

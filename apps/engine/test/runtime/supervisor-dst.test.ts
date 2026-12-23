@@ -1,4 +1,5 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   retryPolicySchema,
@@ -1394,7 +1395,7 @@ beforeAll(() => {
   // One migrated database, copied per seed: migrating 120 times is the only thing
   // here that would cost real seconds, and the migrations have their own tests.
   const directory = mkdtempSync(
-    join(process.env.TMPDIR!, `${DIRECTORY_PREFIX}template-`),
+    join(tmpdir(), `${DIRECTORY_PREFIX}template-`),
   );
   const path = join(directory, "template.sqlite");
   const handle = openDatabase(path);
@@ -1413,7 +1414,7 @@ describe("supervisor deterministic simulation", () => {
   it("holds every invariant across seeded simulations", async () => {
     if (template === null) throw new Error("no template database");
     const root = mkdtempSync(
-      join(process.env.TMPDIR!, `${DIRECTORY_PREFIX}run-`),
+      join(tmpdir(), `${DIRECTORY_PREFIX}run-`),
     );
     const coverage = new Map<ScenarioName, number>();
     // A failing seed is reproduced on its own: `DST_SEED=73 pnpm exec vitest run ...`.

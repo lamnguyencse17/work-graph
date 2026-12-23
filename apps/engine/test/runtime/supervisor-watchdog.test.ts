@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   retryPolicySchema,
@@ -270,7 +271,7 @@ function eventsOf(runId: number, type: Event["type"]): Event[] {
 }
 
 beforeEach(() => {
-  directory = mkdtempSync(join(process.env.TMPDIR!, "work-graph-watchdog-"));
+  directory = mkdtempSync(join(tmpdir(), "work-graph-watchdog-"));
   handle = openDatabase(join(directory, "watchdog.sqlite"));
   clock = new ManualClock();
   runs = new RunRepository(handle, { clock: clock.clock });

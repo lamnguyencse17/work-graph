@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -37,7 +38,7 @@ let repoPath: string;
 
 beforeEach(() => {
   root = realpathSync(
-    mkdtempSync(join(process.env.TMPDIR!, "work-graph-worktree-")),
+    mkdtempSync(join(tmpdir(), "work-graph-worktree-")),
   );
   repoPath = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "main", repoPath], {
