@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   retryPolicySchema,
@@ -256,9 +257,7 @@ async function runToSettlement(
 }
 
 beforeEach(() => {
-  root = realpathSync(
-    mkdtempSync(join(process.env.TMPDIR!, "work-graph-worktree-run-")),
-  );
+  root = realpathSync(mkdtempSync(join(tmpdir(), "work-graph-worktree-run-")));
   repoPath = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "main", repoPath], {
     stdio: "ignore",

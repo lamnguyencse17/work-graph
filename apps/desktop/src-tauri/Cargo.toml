@@ -13,7 +13,10 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-notification = "2"
 serde_json = "1"
-# Signals: a supervised child is asked to stop before it is killed.
+
+# Signals: a supervised child is asked to stop before it is killed. Windows has no
+# SIGTERM to send, so the crate is not built there at all.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [profile.release]

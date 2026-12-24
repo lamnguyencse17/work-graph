@@ -322,7 +322,16 @@ export default tseslint.config(
     // what `tsconfig.scripts.json` is: lint-only, `allowJs`, no checking.
     files: ["**/*.mjs"],
     languageOptions: {
-      globals: { console: "readonly", process: "readonly" },
+      // Node own globals, named rather than pulled in: the gate scripts reach for
+      // the platform API (fetch, an abort signal, a timer) and nothing else.
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        fetch: "readonly",
+        AbortSignal: "readonly",
+        setTimeout: "readonly",
+        Buffer: "readonly",
+      },
       parserOptions: {
         projectService: false,
         project: ["./tsconfig.scripts.json"],

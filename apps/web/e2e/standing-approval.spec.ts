@@ -496,19 +496,29 @@ async function readHandoff(
  * own finding rather than as a missing interaction a few lines down.
  */
 async function replayAsk(): Promise<ProbeResult> {
-  const { stdout } = await execFileAsync(
-    "pnpm",
-    ["exec", "tsx", "scripts/standing-approval-probe.ts"],
-    {
-      cwd: engineDir,
-      env: {
-        ...process.env,
-        WORK_GRAPH_DATA_ROOT: dataRoot,
-        E2E_STANDING_COMMAND: standingCommand,
-      },
-      timeout: 60_000,
+  // pnpm is a shell script on POSIX and a batch shim on Windows, and only the
+  // command processor can run the shim.
+  const [probeCommand, probeArgs] =
+    process.platform === "win32"
+      ? [
+          process.env.ComSpec ?? "cmd.exe",
+          [
+            "/d",
+            "/s",
+            "/c",
+            "pnpm exec tsx scripts/standing-approval-probe.ts",
+          ],
+        ]
+      : ["pnpm", ["exec", "tsx", "scripts/standing-approval-probe.ts"]];
+  const { stdout } = await execFileAsync(probeCommand, probeArgs, {
+    cwd: engineDir,
+    env: {
+      ...process.env,
+      WORK_GRAPH_DATA_ROOT: dataRoot,
+      E2E_STANDING_COMMAND: standingCommand,
     },
-  );
+    timeout: 60_000,
+  });
   const printed = stdout
     .split("\n")
     .map((line) => line.trim())

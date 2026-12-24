@@ -14,7 +14,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, dirname } from "node:path";
+import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,7 +31,9 @@ function parseRows(text) {
   const rows = [];
   let section = "";
   let lastFile = null;
-  for (const line of text.split("\n")) {
+  // Split on either ending: a Windows checkout hands this file CRLF, and a
+  // trailing carriage return is enough to make a separator row look like content.
+  for (const line of text.split(/\r?\n/)) {
     const heading = SECTION.exec(line);
     if (heading !== null) {
       section = heading[1];
@@ -70,15 +72,42 @@ function parseRows(text) {
   return rows;
 }
 
+/** A path as the acceptance map writes it: relative to the repository, POSIX. */
+function repoRelative(path) {
+  return relative(REPO, path).split("\\").join("/");
+}
+
 function git(args) {
   return execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
+}
+
+/**
+ * Runs pnpm and returns its stdout.
+ *
+ * pnpm is a shell script on POSIX and a batch shim on Windows, and Node refuses to
+ * spawn the shim without a shell: the command processor runs it instead, with every
+ * argument quoted so a Windows temp path survives the trip.
+ */
+function pnpm(args, options) {
+  if (process.platform !== "win32") {
+    return execFileSync("pnpm", args, options);
+  }
+  const line = ["pnpm", ...args]
+    .map((argument) =>
+      /[\s"]/.test(argument) ? `"${argument.replaceAll('"', '""')}"` : argument,
+    )
+    .join(" ");
+  return execFileSync(
+    process.env.ComSpec ?? "cmd.exe",
+    ["/d", "/s", "/c", line],
+    options,
+  );
 }
 
 function vitestResults(files) {
   const out = join(mkdtempSync(join(tmpdir(), "wg-ux-")), "vitest.json");
   try {
-    execFileSync(
-      "pnpm",
+    pnpm(
       [
         "exec",
         "vitest",
@@ -96,7 +125,10 @@ function vitestResults(files) {
   const byName = new Map();
   const ranFiles = new Set();
   for (const file of report.testResults ?? []) {
-    const relative = file.name.replace(`${REPO}/`, "");
+    // The report names files by absolute path, in the platform's own separators.
+    // Both are folded to a repo-relative POSIX path, which is how the map cites
+    // them, so a Windows run matches the same rows a macOS run does.
+    const relative = repoRelative(file.name);
     if ((file.assertionResults ?? []).length > 0) ranFiles.add(relative);
     for (const assertion of file.assertionResults ?? []) {
       byName.set(`${relative}::${assertion.title}`, assertion.status);
@@ -120,16 +152,12 @@ function playwrightResults(specs) {
 
   let stdout;
   try {
-    stdout = execFileSync(
-      "pnpm",
-      ["exec", "playwright", "test", ...specs, "--reporter=json"],
-      {
-        cwd: join(REPO, "apps/web"),
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: 32 * 1024 * 1024,
-      },
-    );
+    stdout = pnpm(["exec", "playwright", "test", ...specs, "--reporter=json"], {
+      cwd: join(REPO, "apps/web"),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 32 * 1024 * 1024,
+    });
   } catch (error) {
     // A red run still prints its report; the verdicts are read from stdout.
     stdout = String(error.stdout ?? "");
@@ -361,7 +389,7 @@ function main() {
   ];
   writeFileSync(RECORD, lines.join("\n"));
 
-  console.log(`walk:ux wrote ${RECORD.replace(`${REPO}/`, "")} at ${head}`);
+  console.log(`walk:ux wrote ${repoRelative(RECORD)} at ${head}`);
   for (const [verdict, count] of Object.entries(counts)) {
     console.log(`  ${count} ${verdict}`);
   }

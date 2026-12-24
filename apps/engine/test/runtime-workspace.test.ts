@@ -1,15 +1,10 @@
-import {
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-} from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRunWorkspace } from "../src/runtime/workspace";
 import type { WorkspaceRecord } from "../src/types";
+import { linkDirectory } from "./support/symlink";
 
 const roots: string[] = [];
 
@@ -95,7 +90,7 @@ describe("createRunWorkspace", () => {
     const parent = root();
     const outside = root();
     const workspaceRoot = join(parent, "root");
-    symlinkSync(outside, workspaceRoot, "dir");
+    linkDirectory(outside, workspaceRoot);
     const workspace = createRunWorkspace({
       workspaceRoot,
       boardId: "b_1",

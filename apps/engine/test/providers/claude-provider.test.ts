@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,6 +16,7 @@ import {
   type ClaudeCapabilities,
 } from "../../src/providers/claude/discovery";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
+import { writeFakeBinary } from "../support/fake-binary";
 
 const PROMPT = "Read the workspace and summarize it.";
 const SESSION = "8e7d1c2a-4b3f-4c5d-8e9f-0a1b2c3d4e5f";
@@ -275,9 +275,11 @@ function fixture(
   const root = mkdtempSync(join(tmpdir(), "wg-claude-"));
   workspaces.push(root);
   const workspace = join(root, "workspace");
-  const binary = join(root, "claude");
-  writeFileSync(binary, FAKE_SCRIPT, { mode: 0o700 });
-  chmodSync(binary, 0o700);
+  const binary = writeFakeBinary({
+    directory: root,
+    name: "claude",
+    source: FAKE_SCRIPT,
+  });
 
   const capturePath = join(root, "capture.json");
   const stdinPath = join(root, "stdin.log");

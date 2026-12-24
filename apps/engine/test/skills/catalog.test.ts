@@ -1,10 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -15,6 +9,7 @@ import {
   parseSkillFrontmatter,
   type SkillRoot,
 } from "../../src/skills/catalog";
+import { linkDirectory } from "../support/symlink";
 
 let directory: string;
 let skillsRoot: string;
@@ -146,7 +141,7 @@ describe("crawlSkills", () => {
         "\n",
       ),
     );
-    symlinkSync(outside, join(skillsRoot, "planted"), "dir");
+    linkDirectory(outside, join(skillsRoot, "planted"));
 
     expect(crawlSkills([{ source: "hermes", path: skillsRoot }])).toEqual([]);
   });
@@ -178,17 +173,21 @@ describe("crawlSkills", () => {
 
 describe("defaultSkillRoots", () => {
   it("reads the adapters' trees, the shared conventions, and a project tree", () => {
-    const roots = defaultSkillRoots("/home/someone", "/repos/project");
+    const home = "/home/someone";
+    const project = "/repos/project";
+    const roots = defaultSkillRoots(home, project);
 
+    // Paths are joined, not spelled: the same tree is a different string on
+    // Windows, and the root names the platform's separator by construction.
     expect(roots).toEqual([
-      { source: "hermes", path: "/home/someone/.hermes/skills" },
-      { source: "claude", path: "/home/someone/.claude/skills" },
+      { source: "hermes", path: join(home, ".hermes", "skills") },
+      { source: "claude", path: join(home, ".claude", "skills") },
       // The vendor-neutral location and the two other CLI conventions: a
       // person's skills are not only where one adapter happens to keep them.
-      { source: "agents", path: "/home/someone/.agents/skills" },
-      { source: "codex", path: "/home/someone/.codex/skills" },
-      { source: "gemini", path: "/home/someone/.gemini/skills" },
-      { source: "project", path: "/repos/project/.skills" },
+      { source: "agents", path: join(home, ".agents", "skills") },
+      { source: "codex", path: join(home, ".codex", "skills") },
+      { source: "gemini", path: join(home, ".gemini", "skills") },
+      { source: "project", path: join(project, ".skills") },
     ]);
   });
 

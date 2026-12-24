@@ -1,11 +1,9 @@
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +17,7 @@ import {
 } from "../../src/providers/claude/discovery";
 import { HermesProvider } from "../../src/providers/hermes/provider";
 import type { HermesProfileSnapshot } from "../../src/providers/hermes/discovery";
+import { writeFakeBinary } from "../support/fake-binary";
 import {
   runProviderConformanceSuite,
   type ConformanceCase,
@@ -239,9 +238,11 @@ function stagedPaths(
   roots.push(root);
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
-  const binary = join(root, binaryName);
-  writeFileSync(binary, script);
-  chmodSync(binary, 0o700);
+  const binary = writeFakeBinary({
+    directory: root,
+    name: binaryName,
+    source: script,
+  });
   return {
     root,
     binary,

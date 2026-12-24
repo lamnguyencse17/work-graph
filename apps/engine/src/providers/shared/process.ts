@@ -1,4 +1,5 @@
 import { ProviderRunError } from "../../runtime/provider";
+import { spawnSync } from "node:child_process";
 import type { Readable } from "node:stream";
 
 /**
@@ -26,14 +27,50 @@ export interface SignalableChild {
   kill(signal: NodeJS.Signals): boolean;
 }
 
+/**
+ * Ends a Windows process and everything it started.
+ *
+ * Windows has no signals and no process group to signal: the child of a spawned
+ * command is a separate process with its own lifetime, and terminating only the
+ * one we hold leaves the provider CLI — and anything the CLI started — running
+ * with the pipes we are waiting to close. That is a hang, not a cleanup detail,
+ * so the tree is what gets ended. `cmd`-shim launches make this the common case:
+ * the process we hold is the shell, not the CLI.
+ */
+function killWindowsTree(pid: number): boolean {
+  try {
+    const result = spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    return result.status === 0;
+  } catch {
+    // taskkill is absent only on an unusual Windows install.
+    return false;
+  }
+}
+
 export function signalGroup(
   child: SignalableChild,
   signal: NodeJS.Signals,
 ): void {
   if (child.pid === undefined) return;
+  if (process.platform === "win32") {
+    // There is nothing graceful to ask for: a console child has no SIGTERM to
+    // handle, so both signals end the tree. The handle is the fallback for a
+    // machine with no taskkill, where only the process we hold can be ended.
+    if (!killWindowsTree(child.pid)) {
+      try {
+        // Windows maps this to TerminateProcess on the one process we hold.
+        child.kill("SIGKILL");
+      } catch {
+        // The child may have closed between the check and the kill.
+      }
+    }
+    return;
+  }
   try {
-    if (process.platform === "win32") child.kill(signal);
-    else process.kill(-child.pid, signal);
+    process.kill(-child.pid, signal);
   } catch {
     // The process may have closed between the liveness check and the signal.
   }

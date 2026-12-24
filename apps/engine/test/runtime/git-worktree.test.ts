@@ -5,9 +5,11 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -36,9 +38,7 @@ let root: string;
 let repoPath: string;
 
 beforeEach(() => {
-  root = realpathSync(
-    mkdtempSync(join(process.env.TMPDIR!, "work-graph-worktree-")),
-  );
+  root = realpathSync(mkdtempSync(join(tmpdir(), "work-graph-worktree-")));
   repoPath = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "main", repoPath], {
     stdio: "ignore",
@@ -300,6 +300,33 @@ describe("removeNodeWorktree", () => {
     expect(git(["branch", "--list", "wg/n_1"], repoPath).trim()).toContain(
       "wg/n_1",
     );
+  });
+
+  it("removes a worktree named in another spelling of the same path", () => {
+    const created = createNodeWorktree({
+      repoPath,
+      worktreePath: worktreePath(),
+      nodeId: "n_1",
+    });
+    // One directory has more than one spelling: Windows ignores case and also
+    // hands out 8.3 short names, and a link is the POSIX equivalent of addressing
+    // the same tree by another route. Comparing spellings would refuse a real
+    // worktree, which is the failure this pins.
+    let alias = created.path.toUpperCase();
+    if (process.platform !== "win32") {
+      const link = join(root, "alias-workspaces");
+      symlinkSync(join(root, "workspaces"), link, "dir");
+      alias = join(link, "b_1", "n_1", "run-1");
+    }
+
+    // The directory's own spelling, taken while it still exists: git prints the
+    // long form of a path the environment may have handed over short.
+    const canonical = realpathSync.native(created.path);
+
+    const removed = removeNodeWorktree({ repoPath, worktreePath: alias });
+
+    expect(resolve(removed.path)).toBe(canonical);
+    expect(existsSync(created.path)).toBe(false);
   });
 
   it("refuses a directory git does not call a worktree", () => {

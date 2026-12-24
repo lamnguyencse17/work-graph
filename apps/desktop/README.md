@@ -11,7 +11,7 @@ Phase 9 in `MASTER_PLAN.md` lists four items. Their status here is:
 | Native window    | Implemented and opened: the installed bundle runs the engine and UI  |
 | Engine lifecycle | Implemented in Rust (`src-tauri/src/engine_lifecycle.rs`), exercised |
 | OS notifications | Plugin wiring and capability only; not exercised on a signed build   |
-| Packaging        | `scripts/verify-desktop.sh --build` bundles unsigned; signing is out of scope |
+| Packaging        | `node scripts/verify-desktop.mjs --build` bundles unsigned; signing is out of scope |
 
 ## Layout
 
@@ -72,9 +72,15 @@ WORK_GRAPH_ENGINE_CMD=pnpm WORK_GRAPH_ENGINE_ARGS="--filter @work-graph/engine d
 The shell is outside `pnpm check`, which walks the JS packages only, so it has its own gate:
 
 ```sh
-pnpm check:desktop          # cargo check + cargo fmt --check
+pnpm check:desktop          # cargo check + fmt + clippy + test
 pnpm verify:app             # rebuild the bundle, launch it, probe /health and the window's page
-bash scripts/verify-desktop.sh --launch --force   # relaunch an existing bundle, quitting a running one
+node scripts/verify-desktop.mjs --launch --force   # relaunch an existing bundle, quitting a running one
+
+The gate is plain Node rather than bash so it runs on macOS and Windows alike. The
+platform-specific parts are only the three questions it has to ask the OS: which
+bundle was built (a macOS `.app` or a release `.exe`), what the app's
+children are, and what those children are listening on (`lsof` on POSIX,
+`Get-NetTCPConnection` on Windows).
 ```
 
 `verify:app` is the gate that catches what `pnpm check` cannot see: a relative engine path, a
@@ -141,16 +147,20 @@ one. Failures are logged and never take the shell down.
   web app consumes them yet: the prompt is a payload the window can render and an
   OS notification, not a dialog the shell draws itself. A wedged engine still
   needs a person to restart the app; there is no self-restart path yet.
-- **Single platform.** macOS only is configured (`.app`, `.dmg`, min 11.0).
+- **Two platforms configured, one exercised.** The bundle targets are `all`, so a
+  macOS build produces `.app` + `.dmg` (min 11.0) and a Windows build produces
+  NSIS + MSI installers from `icons/icon.ico`. The Windows bundle has not been
+  built on a Windows machine yet; `pnpm check:desktop` (cargo check, fmt, clippy,
+  test) is what has run there.
 - **No auto-update, tray icon, menu, deep links, or crash reporting.**
 - **No Rust test suite.** The health probe and state machine are proven by
-  `scripts/verify-desktop.sh` (bundle builds, launches, its engine answers), not
+  `scripts/verify-desktop.mjs` (bundle builds, launches, its engine answers), not
   by unit tests.
 
 ## Verified on this machine
 
-`scripts/verify-desktop.sh --build` runs `cargo check`, `cargo fmt --check`,
+`node scripts/verify-desktop.mjs --build` runs `cargo check`, `cargo fmt --check`,
 copies the web build into the bundle's resources, and bundles with
-`cargo tauri build --bundles app`. The installed bundle launches, starts the
-engine, and its window reaches the engine's port; `scripts/verify-desktop.sh
---launch` asserts exactly that, and the engine it starts reports `/health` 200.
+`cargo tauri build`. The installed bundle launches, starts the engine, and its
+window reaches the engine's port; `node scripts/verify-desktop.mjs --launch`
+asserts exactly that, and the engine it starts reports `/health` 200.

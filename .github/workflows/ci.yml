@@ -5,8 +5,12 @@ name: ci
 # checked, linted, typed, verified against the invariants, tested with coverage,
 # exercised end to end, measured for performance, and audited for dependencies.
 on:
+  # A branch with a pull request is checked by that pull request's run. Pushing a
+  # branch that has one used to start a second, identical run, and the duplicate's
+  # macOS job was the one that got dropped — a cancelled check on a green change is
+  # worse than no check at all.
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
   pull_request:
 
 concurrency:
@@ -63,7 +67,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      # The browser is a dependency of the web app, not of the workspace root:
+      # running it from the root resolves no binary and fails before the suite.
+      - run: pnpm --filter @work-graph/web exec playwright install --with-deps chromium
       - run: pnpm e2e
 
   perf:
@@ -79,6 +85,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm perf
 
+  windows:
+    name: windows (install, types, tests)
+    runs-on: windows-latest
+    # The engine spawns CLIs, binds sockets and deletes its own temp trees, and each
+    # of those is a different call on Windows. This job is what keeps the platform
+    # support from rotting: it installs, lints, types, checks the invariants and runs
+    # the suite on a runner nobody has a login on.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm invariants
+      - run: pnpm test
+
   desktop:
     name: desktop shell (macOS)
     runs-on: macos-latest
@@ -93,9 +120,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      # The repository's own gate, not a second copy of its steps: it also knows
+      # that the bundle's resource globs point at assets a clean checkout does not
+      # have, which a bare `cargo clippy` fails on before it reaches the code.
+      - run: pnpm check:desktop
 
   audit:
     name: dependency audit

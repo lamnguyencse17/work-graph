@@ -1,11 +1,4 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { Agent, request as httpRequest, type IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,6 +14,8 @@ import {
   HERMES_TIER2_CAPABILITIES,
   HermesDiscoveryError,
 } from "../src/providers/hermes/discovery";
+import { writeFakeBinary } from "./support/fake-binary";
+import { removeTree } from "./support/temp";
 
 const HERMES_CAPABILITIES = HERMES_TIER2_CAPABILITIES;
 
@@ -214,7 +209,7 @@ afterEach(async () => {
   await running?.app.close();
   running = undefined;
   for (const path of directories.splice(0)) {
-    rmSync(path, { recursive: true, force: true });
+    removeTree(path);
   }
 });
 
@@ -274,13 +269,13 @@ describe("engine runtime integration", () => {
   });
 
   it("does not launder a failed session through a changed Hermes profile", async () => {
-    const binary = join(directory, "fake-hermes");
     const rawRoot = join(directory, "raw");
     const capturePath = join(directory, "argv.jsonl");
     const markerPath = join(directory, "failed-once");
-    writeFileSync(
-      binary,
-      `#!/usr/bin/env node
+    const binary = writeFakeBinary({
+      directory,
+      name: "fake-hermes",
+      source: `#!/usr/bin/env node
 const fs = require("node:fs");
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 fs.appendFileSync(${JSON.stringify(capturePath)}, JSON.stringify(process.argv.slice(2)) + "\\n");
@@ -294,8 +289,7 @@ if (!fs.existsSync(${JSON.stringify(markerPath)})) {
   emit({ type: "result", session_id: "fresh-session", exit_code: 0, text: "fresh completion", tokens: {} });
 }
 `,
-    );
-    chmodSync(binary, 0o700);
+    });
     let providerName = "provider-a";
     await startRuntime({
       binary,
@@ -370,13 +364,13 @@ if (!fs.existsSync(${JSON.stringify(markerPath)})) {
   });
 
   it("clears a session rejected by the provider so the next manual run is fresh", async () => {
-    const binary = join(directory, "fake-hermes");
     const rawRoot = join(directory, "raw");
     const capturePath = join(directory, "argv.jsonl");
     const markerPath = join(directory, "first-run");
-    writeFileSync(
-      binary,
-      `#!/usr/bin/env node
+    const binary = writeFakeBinary({
+      directory,
+      name: "fake-hermes",
+      source: `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
@@ -389,8 +383,7 @@ emit({ type: "system", subtype: "init", model: "runtime-model", session_id: sess
 emit({ type: "result", session_id: session, exit_code: first ? 1 : 0, text: first ? "failed" : "completed", tokens: {} });
 if (first) process.exitCode = 1;
 `,
-    );
-    chmodSync(binary, 0o700);
+    });
     await startRuntime({
       binary,
       profile: "default",
@@ -449,9 +442,11 @@ if (first) process.exitCode = 1;
   });
 
   it("fails closed when the immutable executor profile is missing", async () => {
-    const binary = join(directory, "fake-hermes");
-    writeFileSync(binary, FAKE_HERMES);
-    chmodSync(binary, 0o700);
+    const binary = writeFakeBinary({
+      directory,
+      name: "fake-hermes",
+      source: FAKE_HERMES,
+    });
     const config: HermesRuntimeConfig = {
       binary,
       profile: "default",
@@ -579,10 +574,12 @@ if (first) process.exitCode = 1;
   });
 
   it("runs the Hermes adapter through the real Fastify and SSE path", async () => {
-    const binary = join(directory, "fake-hermes");
     const rawRoot = join(directory, "raw");
-    writeFileSync(binary, FAKE_HERMES);
-    chmodSync(binary, 0o700);
+    const binary = writeFakeBinary({
+      directory,
+      name: "fake-hermes",
+      source: FAKE_HERMES,
+    });
     await startRuntime({
       binary,
       profile: "default",

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { isRecord } from "@work-graph/contracts";
@@ -9,6 +10,7 @@ import {
   type BinaryLookupOptions,
   type BinarySource,
 } from "./binary-lookup";
+import { spawnTarget } from "./shared/spawn-command";
 import {
   parseHermesProfileList,
   type HermesCommandResult,
@@ -121,11 +123,15 @@ function readJson(path: string): unknown {
 function createProbe(binary: string, timeoutMs = COMMAND_TIMEOUT_MS) {
   return async (args: string[]): Promise<HermesCommandResult> => {
     try {
-      const result = await execFileAsync(binary, args, {
+      // A Windows install is a batch shim as often as an image, and only the command
+      // processor can run one; the probe asks for the command line it can run.
+      const target = spawnTarget(binary, args);
+      const result = await execFileAsync(target.command, [...target.args], {
         encoding: "utf8",
         timeout: timeoutMs,
         maxBuffer: COMMAND_OUTPUT_LIMIT,
         shell: false,
+        windowsVerbatimArguments: target.windowsVerbatimArguments,
       });
       return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
     } catch (error) {
@@ -422,7 +428,8 @@ export async function detectPlatforms(
   options: PlatformDetectionOptions = {},
   descriptors: readonly DetectedPlatformDescriptor[],
 ): Promise<PlatformsResponse> {
-  const home = options.homeDirectory ?? process.env.HOME ?? "";
+  // HOME is a POSIX convention; homedir() knows where a Windows profile lives.
+  const home = options.homeDirectory ?? homedir();
   const enabled = new Set<PlatformName>(
     options.enabled ?? descriptors.map((descriptor) => descriptor.platform),
   );
